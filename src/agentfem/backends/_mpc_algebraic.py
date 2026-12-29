@@ -44,7 +44,8 @@ class PreparedAlgebraicMPCLinearProblem:
             raise ValueError(
                 "Algebraic periodic projection supports homogeneous strong constraints only."
             )
-        self.a, self.L = fem.form(bilinear_form), fem.form(linear_form)
+        from ..assembly import make_form
+        self.a, self.L = fem.form(bilinear_form), make_form(linear_form)
         self.prefix = petsc_options_prefix
         self.closed = False
         self.last_solve_info = None

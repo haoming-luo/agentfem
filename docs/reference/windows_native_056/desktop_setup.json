@@ -1,0 +1,128 @@
+{
+  "candidate": "ffffa2bcc0ac39815f9c89f49bb552f0e42a12b8",
+  "windows_ci": "https://github.com/haoming-luo/agentfem/actions/runs/50638739937",
+  "clean_windows_11": "pending",
+  "clean_windows_server_core_2025": "passed offline as ContainerUser",
+  "artifacts": {
+    "separate-desktop-review": {
+      "id": 17371760201,
+      "size_in_bytes": 8502569,
+      "digest": "sha256:496be1bf3ebc0ec3d152f4bd9e5580a37ce7d977009012775e5a4d07c5f781c6"
+    },
+    "native-install-candidate": {
+      "id": 17370479049,
+      "size_in_bytes": 85994993,
+      "digest": "sha256:ccfa266b8c8749a4741c3c352b85f401217e6a79c244c0e961cd939d79dbce50"
+    },
+    "installed-inventory": {
+      "id": 17371958377,
+      "size_in_bytes": 111974445,
+      "digest": "sha256:201433309da76c13c6cdcc66b8ba666bc7ed5fe64146b1a56271bc6fc3088f4a"
+    },
+    "returned-runs-powershell": {
+      "id": 17371188224,
+      "size_in_bytes": 171425,
+      "digest": "sha256:125abbf223d412519fc9a040e12abb8b31dde4468e23b654b22d83d30ac6c296"
+    },
+    "returned-runs-pwsh": {
+      "id": 17370984237,
+      "size_in_bytes": 171380,
+      "digest": "sha256:6bd5b1d945ebfc8aae4c2088a7b7b489b5660ae44b5026863d05837856986fce"
+    }
+  },
+  "payload_sha256": "edb482b1b02dfbd60cceb8838fa4a0fcce01d02b4f1c2db4cf57065a10ee01a2",
+  "wheel": "agentfem-0.5.5-cp313-cp313-win_amd64.whl",
+  "forms": 529,
+  "viewer_wheels": 27,
+  "channels": {
+    "conda-forge": {
+      "shell": "5.1.26100.34029",
+      "offline_install": false,
+      "install_seconds": 37.8549778,
+      "accelerators": [
+        "hex_arithmetic",
+        "hill_surface"
+      ],
+      "platform": "native Windows",
+      "packages": 223,
+      "prerequisites": [
+        "available",
+        "unsupported",
+        "unknown"
+      ],
+      "warm_seconds": 2.452,
+      "supervised_timeout_seconds": 2.2281,
+      "steady-heat_first_run_and_verify_seconds": 1.2762759,
+      "static-solid_first_run_and_verify_seconds": 1.3382049999999999,
+      "concurrent_install_rejected": true,
+      "previous_generation_ready": true,
+      "steady-heat_second_run_and_verify_seconds": 1.0969839,
+      "static-solid_second_run_and_verify_seconds": 1.1451181,
+      "repair": "offline"
+    },
+    "tuna": {
+      "shell": "7.6.11",
+      "offline_install": false,
+      "install_seconds": 61.9060648,
+      "accelerators": [
+        "hex_arithmetic",
+        "hill_surface"
+      ],
+      "platform": "native Windows",
+      "packages": 223,
+      "prerequisites": [
+        "available",
+        "unsupported",
+        "unknown"
+      ],
+      "warm_seconds": 3.528,
+      "supervised_timeout_seconds": 2.3060253,
+      "steady-heat_first_run_and_verify_seconds": 1.902781,
+      "static-solid_first_run_and_verify_seconds": 1.8791581,
+      "concurrent_install_rejected": true,
+      "previous_generation_ready": true,
+      "steady-heat_second_run_and_verify_seconds": 1.8308468,
+      "static-solid_second_run_and_verify_seconds": 1.8480753,
+      "repair": "offline"
+    }
+  },
+  "mac_readback": {
+    "control_record": "joint_workflow_parity.json",
+    "control_wheel_sha256": "9ba812f4fefe033d2bf39acafa6169a1bed5c3826862d249bcb79ca30f0144c7",
+    "verified_templates": 7,
+    "verified_full_projects": 26,
+    "template_records": 160,
+    "direct_and_mesh_replay_records": 4081,
+    "matching_adaptive_grid_records": 2288
+  },
+  "mac_mpi": {
+    "axisymmetric_j2": {
+      "name": "comet_j2_axisymmetric_thick_cylinder_first_yield",
+      "mpi_ranks": 2,
+      "acceptable": true,
+      "quantities": {
+        "yield_bracket_error": 0.00625000000000005,
+        "yield_bracket_width": 0.04374999999999998,
+        "maximum_equivalent_plastic_strain": 8.737666288387232e-05,
+        "maximum_displacement": 0.01121116496755986,
+        "final_residual_norm": 5.3460929451729e-12
+      },
+      "tolerances": {
+        "yield_bracket_error": 0.03,
+        "yield_bracket_width": 0.08,
+        "final_residual_norm": 1e-07
+      },
+      "histories": {}
+    },
+    "periodic_j2_cross_rank_exit_codes": {
+      "one-2-write": 0,
+      "one-2-read": 0,
+      "two-2-write": 0,
+      "two-2-read": 0,
+      "one-1-write": 0,
+      "one-1-read": 0,
+      "two-1-write": 0,
+      "two-1-read": 0
+    }
+  }
+}

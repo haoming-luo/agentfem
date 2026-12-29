@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 // SPDX-License-Identifier: Apache-2.0
-// Hill48 plane stress for material axes aligned with the reference surface.
+// Hill48 and Barlat-Lian plane stress for material axes aligned with the reference surface.
 // Solve the same exponential return, eliminating thickness analytically.
-// The local unknowns are D11,D22,D12 and dp. Differentiate through the
+// Hill uses D and dp; Barlat uses M/E and dp. Differentiate through the
 // converged equations w.r.t. the three entries of the surface metric.
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -119,6 +119,32 @@ struct Law {
     }
 };
 
+// Barlat-Lian 1989, even m=6,8. K = mean^2, J = radius^2.
+// Expand in J to avoid differentiating eigenvectors at a repeated root.
+// Work with stress / E. The off-diagonal tensor normal is half dq/dtau.
+struct Flow { Dual q, xx, yy, xy; };
+Flow barlat(Dual x, Dual y, Dual t, const Law &l) {
+    const double a=l.A, h=l.B, pp=l.H*l.H;
+    const Dual k=.5*(x+h*y), d=.5*(x-h*y), K=k*k, J=d*d+pp*t*t;
+    Dual Y, u, v;
+    if (l.S==6) {
+        const double b=a+32*(2-a);
+        Y=a*K*(K*K+15*J*(K+J))+b*J*J*J;
+        u=a*k*(K*K+10*K*J+5*J*J);
+        v=a*(5*K*K+10*K*J)+b*J*J;
+    } else {
+        const double b=a+128*(2-a);
+        Y=a*K*(K*K*K+J*(28*K*K+J*(70*K+28*J)))+b*J*J*J*J;
+        u=a*k*(K*K*K+J*(21*K*K+J*(35*K+7*J)));
+        v=a*K*(7*K*K+J*(35*K+21*J))+b*J*J*J;
+    }
+    if (!(Y.v>0)) return {};
+    double q=std::pow(Y.v,1/l.S);
+    Dual eq=chain(Y,q,q/(l.S*Y.v)), factor=.5*eq/Y;
+    return {eq, factor*(u+d*v), h*factor*(u-d*v), factor*pp*t*v};
+}
+
+template<bool Barlat>
 bool point(const double *t, const double *old, const Law &l, double *out) {
     Mat base{old[0], old[1], old[3], old[4]};
     if (!(old[9] >= 0 && old[8] > 0 && std::abs(base.det().v * old[8] - 1) < 1e-8))
@@ -136,9 +162,21 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
     if (!(G.det().v > 1e-10))
         return false;
     Dual x[4] = {{0, 0}, {0, 1}, {0, 2}, {0, 3}};
-    for (int iter = 0; iter < 20; ++iter) {
+    Dual strain[3];
+    double previous[4]={}, change[4]={}, merit=0, alpha=1;
+    for (int iter = 0; iter < (Barlat ? 100 : 20); ++iter) {
+        Flow flow{};
+        if (Barlat && iter>0) {
+            flow=barlat(x[0],x[1],x[2],l);
+            if (!(flow.q.v>0)) return false;
+            strain[0]=x[3]*flow.xx;
+            strain[1]=x[3]*flow.yy;
+            strain[2]=x[3]*flow.xy;
+        } else {
+            std::copy_n(x,3,strain);
+        }
         // exp(D) = exp(mean) [cosh(r) I + sinhc(r) dev D].
-        Dual mean = .5 * (x[0] + x[1]), h = .5 * (x[0] - x[1]), u = h * h + x[2] * x[2];
+        Dual mean = .5 * (strain[0] + strain[1]), h = .5 * (strain[0] - strain[1]), u = h * h + strain[2] * strain[2];
         Dual ch, sc;
         if (u.v < 1e-6) {
             ch = 1 + u * (.5 + u * (1. / 24 + u / 720));
@@ -149,11 +187,34 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
             sc = chain(u, s, .5 * (c - s) / u.v);
         }
         Dual e = expd(mean);
-        Mat fp = Mat{e * (ch + h * sc), e * sc * x[2], e * sc * x[2], e * (ch - h * sc)} * base;
+        Mat fp = Mat{e * (ch + h * sc), e * sc * strain[2], e * sc * strain[2], e * (ch - h * sc)} * base;
         Mat inv = fp.inverse(), C = inv.transpose() * G * inv;
         // 2D Hencky stress. atanh(sqrt(v))/sqrt(v) is regular at
         // repeated stretches. M33=0 determines log(elastic thickness).
         Dual m = .5 * (C.a + C.d), d = .5 * (C.a - C.d), s = .5 * (C.b + C.c);
+        Dual area;
+        if (!Barlat && iter >= 8) {
+            // Small elastic stretches: Newton can cycle at roundoff when two
+            // O(1) entries of C are subtracted. Evaluate C-I directly, using
+            // Fp = exp(D) base and exp(2D)-I. Same residual, AD and tolerance.
+            const Dual a = chain(2 * mean, std::expm1(2 * mean.v), std::exp(2 * mean.v));
+            const Dual b = a + 2 * (1 + a) * u * sc * sc;
+            const Dual w = 2 * (1 + a) * ch * sc;
+            const Mat shift{b + w*h, w*strain[2], w*strain[2], b - w*h};
+            const Mat old = base.transpose() * base;
+            const Mat delta = base.transpose() * shift * base;
+            const Mat diff{G.a - old.a - delta.a, G.b - old.b - delta.b,
+                           G.c - old.c - delta.c, G.d - old.d - delta.d};
+            const Mat L = inv.transpose() * diff * inv;
+            m = 1 + .5 * (L.a + L.d);
+            d = .5 * (L.a - L.d);
+            s = .5 * (L.b + L.c);
+            const Dual det_shift = L.a + L.d + L.det();
+            area = .5 * chain(det_shift, std::log1p(det_shift.v), 1 / (1 + det_shift.v));
+            C = {1 + L.a, L.b, L.c, 1 + L.d};
+        } else {
+            area = .5 * logd(C.det());
+        }
         Dual v = (d * d + s * s) / (m * m);
         if (!(v.v < .999999 && m.v > 0))
             return false;
@@ -164,24 +225,50 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
             double r = std::sqrt(v.v), a = std::atanh(r) / r;
             k = chain(v, a, .5 * (1 / (1 - v.v) - a) / v.v);
         }
-        Dual area = .5 * logd(C.det());
         Dual pressure = (.5 * l.E / (1 - l.nu)) * area;
         Dual shear = (.5 * l.E / (1 + l.nu)) * k / m;
         Mat M{pressure + shear * d, shear * s, shear * s, pressure - shear * d};
-        Dual n1 = l.A * M.a + l.H * M.d, n2 = l.H * M.a + l.B * M.d;
-        Dual q2 = M.a * n1 + M.d * n2 + l.S * M.b * M.b;
         Dual sy = l.strength(old[9] + x[3]);
-        if (!std::isfinite(q2.v) || !(sy.v > 0))
-            return false;
+        if (!(sy.v > 0)) return false;
         double yield_limit = sy.v + std::max(sy.v * 1e-12, 16 * DBL_EPSILON * l.E);
-        bool elastic = iter == 0 && q2.v <= yield_limit * yield_limit;
+        bool elastic = false;
+        Dual r[4];
+        if (Barlat) {
+            if (iter==0) {
+                Flow trial=barlat(M.a/l.E,M.d/l.E,M.b/l.E,l);
+                if (!std::isfinite(trial.q.v)) return false;
+                elastic=trial.q.v*l.E<=yield_limit;
+                if (!elastic) {
+                    // Start on the old yield locus. Only the values change:
+                    // the 4 independent variables keep their unit AD seeds.
+                    double scale=(sy.v/l.E)/trial.q.v;
+                    x[0].v=scale*M.a.v/l.E;
+                    x[1].v=scale*M.d.v/l.E;
+                    x[2].v=scale*M.b.v/l.E;
+                    continue;
+                }
+            } else {
+                r[0]=x[0]-M.a/l.E;
+                r[1]=x[1]-M.d/l.E;
+                r[2]=x[2]-M.b/l.E;
+                r[3]=flow.q-sy/l.E;
+            }
+        } else {
+            Dual n1 = l.A * M.a + l.H * M.d, n2 = l.H * M.a + l.B * M.d;
+            Dual q2 = M.a * n1 + M.d * n2 + l.S * M.b * M.b;
+            if (!std::isfinite(q2.v)) return false;
+            elastic = iter == 0 && q2.v <= yield_limit * yield_limit;
+            if (!elastic) {
+                if (!(q2.v > 0)) return false;
+                Dual q=root(q2);
+                r[0]=x[0]-x[3]*n1/q;
+                r[1]=x[1]-x[3]*n2/q;
+                r[2]=x[2]-x[3]*(.5*l.S)*M.b/q;
+                r[3]=(q-sy)/l.E;
+            }
+        }
         double dx[4][3] = {};
         if (!elastic) {
-            if (!(q2.v > 0))
-                return false;
-            Dual q = root(q2);
-            Dual r[4] = {x[0] - x[3] * n1 / q, x[1] - x[3] * n2 / q,
-                         x[2] - x[3] * (.5 * l.S) * M.b / q, (q - sy) / l.E};
             double err = 0;
             for (int i = 0; i < 4; ++i) {
                 if (!std::isfinite(r[i].v))
@@ -189,15 +276,33 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
                 err = std::max(err, std::abs(r[i].v));
                 dx[i][0] = -r[i].v;
             }
-            if (iter == 0 || err > 8 * DBL_EPSILON) {
+            // At a barely active trial the projected seed can be within
+            // tolerance with dp=0. Always take the first plastic correction.
+            if (iter == (Barlat ? 1 : 0) || err > 8 * DBL_EPSILON) {
+                if (Barlat) {
+                    double norm=0;
+                    for (auto &ri : r) norm+=ri.v*ri.v;
+                    // Backtrack the *same* backward-Euler endpoint. Never
+                    // advance plastic history on a rejected Newton iterate.
+                    if (iter>1 && (norm >= merit || x[3].v<=0)) {
+                        alpha*=.5;
+                        if (alpha<1.e-10) return false;
+                        for (int i=0;i<4;++i) x[i].v=previous[i]+alpha*change[i];
+                        continue;
+                    }
+                    merit=norm;
+                    alpha=1;
+                }
                 if (!solve(r, dx, 1))
                     return false;
                 for (int i = 0; i < 4; ++i) {
+                    previous[i]=x[i].v;
+                    change[i]=dx[i][0];
                     x[i].v += dx[i][0];
                     if (!(std::abs(x[i].v) < 1))
                         return false;
                 }
-                if (!(x[3].v > 0))
+                if (!Barlat && !(x[3].v > 0))
                     return false;
                 continue;
             }
@@ -209,7 +314,8 @@ bool point(const double *t, const double *old, const Law &l, double *out) {
         }
         // Keep large elastic distortions, large plastic steps and severely
         // ill-conditioned charts on the general 3D stability-checked path.
-        if (!(std::abs(m.v - 1) + std::hypot(d.v, s.v) < .025 && x[3].v < .025 && g[0] + g[1] < 8 &&
+        if (Barlat && !elastic && !(x[3].v>0)) return false;
+        if (!Barlat && !(std::abs(m.v - 1) + std::hypot(d.v, s.v) < .025 && x[3].v < .025 && g[0] + g[1] < 8 &&
               G.det().v > .125 && old[8] > .25 && old[8] < 4))
             return false;
         // P=T S; dP = dT S + T dS. S includes the plastic correction.
@@ -264,12 +370,17 @@ struct Buffer {
     double *data() const { return static_cast<double *>(view.buf); }
 };
 
+template<bool Barlat>
 PyObject *batch(PyObject *, PyObject *args) {
     PyObject *obj[5];
     Law l{};
     if (!PyArg_ParseTuple(args, "OOOOOdddddd", &obj[0], &obj[1], &obj[2], &obj[3], &obj[4], &l.E,
                           &l.nu, &l.A, &l.B, &l.H, &l.S))
         return nullptr;
+    if (Barlat && !(0 < l.A && l.A < 2 && l.B > 0 && l.H > 0 && (l.S==6 || l.S==8))) {
+        PyErr_SetString(PyExc_ValueError, "Invalid Barlat-Lian coefficients or exponent.");
+        return nullptr;
+    }
     Buffer buf[5];
     for (int i = 0; i < 5; ++i)
         if (!buf[i].load(obj[i], i == 4))
@@ -285,13 +396,80 @@ PyObject *batch(PyObject *, PyObject *args) {
     }
     for (Py_ssize_t i = 0; i < count; ++i) {
         double *out = buf[4].data() + 53 * i;
-        if (!point(buf[0].data() + 9 * i, buf[1].data() + 10 * i, l, out))
+        if (!point<Barlat>(buf[0].data() + 9 * i, buf[1].data() + 10 * i, l, out))
             out[52] = 0;
     }
     Py_RETURN_NONE;
 }
 
-PyMethodDef methods[] = {{"batch", batch, METH_VARARGS, nullptr}, {nullptr, nullptr, 0, nullptr}};
+// S = [I, zI]. Compute w S^T p and (w S^T A) S in the original
+// layer order, without materializing 53 doubles per layer or dense GEMMs.
+static bool integrate(const double *g, const double *old, const double *z, const double *w,
+                      Py_ssize_t layers, const Law &law, double *f, double *state,
+                      double *force, double *tangent) {
+    std::fill_n(force,12,0.);
+    std::fill_n(tangent,144,0.);
+    for (Py_ssize_t j=0; j<layers; ++j, f+=9, old+=10, state+=10) {
+        double row[53], a[3], b[3];
+        for (int i=0;i<3;++i) {
+            a[i]=f[3*i]=g[2*i]+z[j]*g[6+2*i];
+            b[i]=f[3*i+1]=g[2*i+1]+z[j]*g[7+2*i];
+        }
+        if (!point<false>(f,old,law,row)) return false;
+        for (int i=0;i<3;++i) {
+            int k=(i+1)%3, l=(i+2)%3;
+            f[3*i+2]=(a[k]*b[l]-a[l]*b[k])*row[52];
+        }
+        std::copy_n(row+42,10,state);
+        for (int i=0;i<12;++i) {
+            const double factor=i<6 ? w[j] : w[j]*z[j];
+            force[i]+=factor*row[i%6];
+            for (int k=0;k<6;++k) {
+                const double v=factor*row[6+6*(i%6)+k];
+                tangent[12*i+k]+=v;
+                tangent[12*i+k+6]+=v*z[j];
+            }
+        }
+    }
+    return true;
+}
+
+// Only rows marked complete may be read. A rejected layer invalidates
+// its entire section, never the other independent sections in the block.
+PyObject *sections(PyObject *, PyObject *args) {
+    PyObject *obj[10];
+    Law l{};
+    if (!PyArg_ParseTuple(args,"OOOOOOOOOOdddddd",&obj[0],&obj[1],&obj[2],&obj[3],&obj[4],
+            &obj[5],&obj[6],&obj[7],&obj[8],&obj[9],&l.E,&l.nu,&l.A,&l.B,&l.H,&l.S))
+        return nullptr;
+    Buffer b[10];
+    for (int i=0;i<10;++i)
+        if (!b[i].load(obj[i],i>=6)) return nullptr;
+    l.ep=b[2].data(); l.sy=b[3].data(); l.n=b[2].size();
+    const Py_ssize_t n=b[0].size()/12, layers=b[4].size();
+    if (l.n<2 || b[3].size()!=l.n || layers<2 || b[5].size()!=layers ||
+        b[0].size()%12 || b[8].size()!=12*n || b[9].size()%144 || b[9].size()/144!=n ||
+        b[1].size()%10 || b[1].size()/10%layers || b[1].size()/10/layers!=n ||
+        b[6].size()/9!=b[1].size()/10 || b[6].size()%9 || b[7].size()!=b[1].size()) {
+        PyErr_SetString(PyExc_ValueError,"Invalid Hill section buffer lengths.");
+        return nullptr;
+    }
+    PyObject *mask=PyBytes_FromStringAndSize(nullptr,n);
+    if (!mask) return nullptr;
+    char *valid=PyBytes_AS_STRING(mask);
+    Py_BEGIN_ALLOW_THREADS
+    for (Py_ssize_t i=0;i<n;++i)
+        valid[i]=integrate(b[0].data()+12*i,b[1].data()+10*i*layers,b[4].data(),b[5].data(),
+                     layers,l,b[6].data()+9*i*layers,b[7].data()+10*i*layers,
+                     b[8].data()+12*i,b[9].data()+144*i);
+    Py_END_ALLOW_THREADS
+    return mask;
+}
+
+PyMethodDef methods[] = {{"batch", batch<false>, METH_VARARGS, nullptr},
+                         {"_section_mask", sections, METH_VARARGS, nullptr},
+                         {"barlat", batch<true>, METH_VARARGS, nullptr},
+                         {nullptr, nullptr, 0, nullptr}};
 PyModuleDef module = {PyModuleDef_HEAD_INIT, "_hill_surface", nullptr, -1, methods};
 } // namespace
 PyMODINIT_FUNC PyInit__hill_surface() { return PyModule_Create(&module); }

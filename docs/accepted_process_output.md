@@ -51,6 +51,47 @@ its endpoint; a restart writes a new continuation segment on the original
 schedule. Missing earlier frames are not reconstructed. Zero-state fields at
 initialization remain the provider's responsibility, not the output adapter's.
 
+### Compare damage and contact without reading every field
+
+For a selected scalar cell field named `damage`, a completed run publishes
+`cells.damage.min`, `.max` and `.positive_cells` at the saved frame times.
+With reference cell volumes it also publishes `.positive_volume_fraction`
+and `.volume_mean`. These use undeformed cell volumes, not scaled mass or a
+smoothed image. Positive means **strictly greater than zero**. On a graded
+mesh, ten small cells need not cover as much material as one large cell.
+
+`agentfem show RUN --summary --json` previews up to four scalar fields under
+`saved_cell_scalars`. A first positive sample brackets a transition between
+saved frames. An already positive initial frame gives no new onset; no
+positive sample means none was observed. For a material threshold in the
+field's units, use the installed example:
+
+```bash
+agentfem capabilities --task "damage onset" --json
+```
+
+For a response step with contact, supply an observation to the **same**
+`execute_step` call. Pick the interval to resolve the contact event:
+
+```python
+project.execute_step(step, context=context, frames=frames,
+    observations={"tools": lambda s: s.accepted_contact_evidence()},
+    policy=project.RunPolicy(field_intervals=40, observation_every=10))
+```
+
+The completed result includes histories such as
+`contact.punch.contact_force_on_structure` for a rigid pair named `punch`.
+The reaction **on the tool** has the opposite sign. Deformable contact uses
+`secondary_force`. Incomplete, duplicated or mistimed samples stay in the
+observation journal; missing forces are never filled with zeros.
+
+Use `agentfem compare A B --history cells.damage.positive_volume_fraction --atol 0`
+for an exact regression at identical times and units. For a sensitivity study,
+choose tolerances before running. Compare one change at a time, at matching
+travel and loading direction. Inspect local fields too: a similar volume can
+hide a different damage location. A partial run keeps its scalar samples in
+the series JSON; it does not publish a completed result.
+
 The series owns its field-selection configuration, including nested component
 selectors. Later edits to the caller's mapping do not change what the series
 means. The first successfully written frame freezes an independent copy of

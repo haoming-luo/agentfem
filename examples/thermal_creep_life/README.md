@@ -1,6 +1,6 @@
 # Temperature, creep and same-point life assessment
 
-Run from this directory with an installed AgentFEM containing the 0.5.1 work:
+With AgentFEM installed, run the following commands from this directory.
 
 ```sh
 agentfem check

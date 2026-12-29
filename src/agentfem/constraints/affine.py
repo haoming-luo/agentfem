@@ -28,7 +28,6 @@ from typing import Mapping
 import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
-from petsc4py import PETSc
 
 from .. import fields as field_api
 from ..mesh.abaqus import AbaqusEquationSet, AbaqusNodeTable
@@ -186,6 +185,7 @@ class AffineReduction:
     independent_full_dofs: np.ndarray
 
     def __post_init__(self) -> None:
+        from petsc4py import PETSc
         row_offsets = np.asarray(self.row_offsets, dtype=PETSc.IntType)
         columns = np.asarray(self.column_indices, dtype=PETSc.IntType)
         coefficients = np.asarray(self.coefficients, dtype=PETSc.ScalarType)
@@ -213,9 +213,10 @@ class AffineReduction:
     def eliminated_count(self) -> int:
         return self.full_size - self.reduced_size
 
-    def matrix(self, comm=PETSc.COMM_SELF):
+    def matrix(self, comm=MPI.COMM_SELF):
         """Create the PETSc sparse transformation matrix ``T``."""
 
+        from petsc4py import PETSc
         return PETSc.Mat().createAIJ(
             size=(self.full_size, self.reduced_size),
             csr=(self.row_offsets, self.column_indices, self.coefficients),
@@ -225,6 +226,7 @@ class AffineReduction:
     def reconstruct(self, reduced_values) -> np.ndarray:
         """Return full values from a NumPy reduced vector."""
 
+        from petsc4py import PETSc
         reduced = np.asarray(reduced_values, dtype=PETSc.ScalarType).reshape(-1)
         if reduced.size != self.reduced_size:
             raise ValueError(
@@ -248,6 +250,7 @@ class AffineReduction:
     ) -> np.ndarray:
         """Sample an affine displacement field at independent dofs."""
 
+        from petsc4py import PETSc
         F = _deformation_gradient(deformation_gradient, block_size)
         coordinates = np.asarray(dof_coordinates, dtype=float)
         values = np.empty(self.reduced_size, dtype=PETSc.ScalarType)
@@ -282,6 +285,7 @@ class AffineMacroGradientLift:
     reference_volume: float
 
     def __post_init__(self) -> None:
+        from petsc4py import PETSc
         values = np.asarray(self.values, dtype=PETSc.ScalarType)
         dimension = int(self.spatial_dimension)
         order = tuple(str(value) for value in self.component_order)
@@ -684,6 +688,7 @@ class AbaqusPeriodicConstraint:
     def _displacement_layout(self):
         """Return full field, collapsed displacement space, and parent map."""
 
+        from petsc4py import PETSc
         if self.is_mixed:
             function = self.target.value
             collapsed, maps = self.target.space.sub(0).collapse()
@@ -954,6 +959,7 @@ class AbaqusPeriodicConstraint:
         not ``0.5 * Q(lambda) * lambda`` inferred from one final state.
         """
 
+        from petsc4py import PETSc
         if getattr(problem, "constraint", None) is not self:
             raise ValueError(
                 "Affine dual evidence requires the problem that consumed this "
@@ -1246,6 +1252,7 @@ class AbaqusPeriodicConstraint:
     ) -> np.ndarray:
         """Sample affine displacement while initializing pressure to zero."""
 
+        from petsc4py import PETSc
         _, displacement_space, parent_map, block_size = self._displacement_layout()
         F = _deformation_gradient(deformation_gradient, block_size)
         coordinates = np.asarray(
@@ -1270,6 +1277,7 @@ class AbaqusPeriodicConstraint:
     def distributed_reduction(self) -> DistributedAffineReduction:
         """Build an ownership-aware correction MPC from ``*EQUATION`` data."""
 
+        from petsc4py import PETSc
         if self.has_free_macro_dofs:
             raise NotImplementedError(
                 "Distributed affine MPC with free macroscopic control dofs is "
@@ -1602,6 +1610,7 @@ def _build_reduction(
     relations: Mapping[int, Mapping[int, float]],
     prescribed: Mapping[int, float],
 ) -> AffineReduction:
+    from petsc4py import PETSc
     slaves = set(relations)
     fixed = set(prescribed)
     invalid = (slaves | fixed) - set(range(full_size))
@@ -1780,6 +1789,7 @@ def _distributed_mixed_parent_dofs(
     The result is a rank-canonical ``semantic -> (global, owner)`` map.
     """
 
+    from petsc4py import PETSc
     comm = parent_space.mesh.comm
     parent_index_map = parent_space.dofmap.index_map
     parent_block_size = int(parent_space.dofmap.index_map_bs)
@@ -1865,6 +1875,7 @@ def _distributed_affine_transformation(
     learning any mesh-specific relation.
     """
 
+    from petsc4py import PETSc
     index_map = space.dofmap.index_map
     block_size = int(space.dofmap.index_map_bs)
     full_size = int(index_map.size_global * block_size)

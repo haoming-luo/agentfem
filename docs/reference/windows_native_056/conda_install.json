@@ -1,0 +1,92 @@
+{
+  "source_commit": "bc5b62b9416dd0fb0a58948aa375c99f2a60306d",
+  "workflow": "https://github.com/haoming-luo/agentfem/actions/runs/50651743435",
+  "package": "agentfem-0.5.6.dev0-py313hf2fc90e_0.conda",
+  "package_bytes": 8813714,
+  "package_sha256": "1b1080f2560141eb2533221104ee39c045f3e8695ca232a3f6ba7ca0254a3f7a",
+  "form_binaries_verified": 529,
+  "form_groups": 24,
+  "python_files": 572,
+  "delivery": "Local AgentFEM candidate only. Manager, VC runtime and all other packages from the one indicated source.",
+  "timer": "Environment creation only. Excludes bootstrap, doctor and subsequent project validation.",
+  "artifacts": {
+    "native-conda-channel": {
+      "id": 17376627167,
+      "sha256": "e0151abeaf3b01fb49771f2d8efec758f08cf13f17020c047bb8cfdc0f03635e"
+    },
+    "conda-evidence-conda-forge": {
+      "id": 17376442946,
+      "sha256": "54716c84743c8d3cd2d94a4a93a9cb358dd4cdcc67a0548075b8f3e3158d1612"
+    },
+    "conda-evidence-tuna": {
+      "id": 17375929067,
+      "sha256": "4108351dee41c6bd445e3af2f4d9696967b6b7b0a560384fed4762201b5288a1"
+    }
+  },
+  "installed": {
+    "conda-forge": {
+      "job": 156297654151,
+      "python": "3.13.18",
+      "powershell": "5.1.26100.34029",
+      "package_count": 251,
+      "create_seconds": 65.42,
+      "solver_ready": true,
+      "environment_consistent": true,
+      "jit_ready": false,
+      "verified_templates": 7,
+      "successful_exits": 7
+    },
+    "tuna": {
+      "job": 156297654148,
+      "python": "3.13.18",
+      "powershell": "7.6.11",
+      "package_count": 251,
+      "create_seconds": 81.49,
+      "solver_ready": true,
+      "environment_consistent": true,
+      "jit_ready": false,
+      "verified_templates": 7,
+      "successful_exits": 7
+    }
+  },
+  "public_availability_tested": false,
+  "windows_11_desktop_tested": false,
+  "template_input_sha256": {
+    "dynamic-results": "10637725d337cf18ad90e00c1af60956f4d51e89c9d3159a68342a972990d133",
+    "heat-campaign": "0a8709aba9acc6f050de28073fc923a7466fbeff65ed8f1452b81d55d363d7fd",
+    "nonlinear-results": "b8a49941b5c3bea236e245f36cf3519693af7e2f777ee8306057e18b0ef94a86",
+    "static-results": "bc008059d5f8e236ebcb600bed2cc2da0f422cc0ab01e80a6f794b996ced8d5e",
+    "static-solid": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+    "steady-heat": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+    "structural-dynamics": "75b11cee05fd35fa982a81a654a8e3648d894059a5ea6567e23e3bcf7a3f5935"
+  },
+  "server_core": {
+    "job": 156297654063,
+    "status": "success",
+    "profile": "ContainerUser, Windows Server Core LTSC 2025",
+    "powershell": "5.1.26100.34029",
+    "channel": "conda-forge",
+    "create_seconds": 101.06,
+    "verified_templates": 7,
+    "absent_at_start": [
+      "Python",
+      "Conda",
+      "MSBuild",
+      "cl",
+      "Windows SDK",
+      "Visual Studio",
+      "registered WSL distribution"
+    ]
+  },
+  "numerical_controls_all_hosts": {
+    "dynamic_peak_residual_N": {
+      "newmark (0.7 0.01)": 8.881784197001252e-16,
+      "newmark (0.7 0.0)": 1.3322676295501878e-15,
+      "newmark (0.0 0.01)": 1.3322676295501878e-15,
+      "generalized_alpha (0.7 0.01)": 1.3322676295501878e-15,
+      "generalized_alpha (0.7 0.0)": 8.881784197001252e-16,
+      "generalized_alpha (0.0 0.01)": 8.881784197001252e-16
+    },
+    "neo_hookean_peak_reaction_difference_N": 1.7789716366678476e-09
+  }
+}

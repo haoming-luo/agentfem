@@ -9,6 +9,7 @@ from dolfinx import fem
 from mpi4py import MPI
 from .. import constraints, operators
 from ..constitutive import elasticity
+from ..backends._compiled_forms import compile_integral
 from ..results import SimulationResult
 
 
@@ -43,6 +44,16 @@ def elastic_engineering_properties(stiffness):
         "poisson_ratios": nu,
         "shear_moduli": 1.0 / np.diag(S)[dim:],
     }
+
+
+def _cell_response(w, macro, material, study, measure):
+    """Fluctuation load, total stress and microscopic work for one phase."""
+    strain = macro + ufl.sym(ufl.grad(w))
+    prescribed = elasticity.stress_from_strain(macro, material, study=study)
+    stress = elasticity.stress_from_strain(strain, material, study=study)
+    test = ufl.TestFunction(w.function_space)
+    return (-ufl.inner(prescribed, ufl.sym(ufl.grad(test))) * measure,
+            stress, ufl.inner(stress, strain) * measure)
 
 
 def periodic_elasticity(
@@ -121,7 +132,7 @@ def periodic_elasticity(
 
     def integral(expr):
         return float(
-            domain.comm.allreduce(fem.assemble_scalar(fem.form(expr)), op=MPI.SUM)
+            domain.comm.allreduce(fem.assemble_scalar(compile_integral(expr, w.function_space)), op=MPI.SUM)
         )
 
     solid_volume = integral(1.0 * ufl.dx(domain=domain))
@@ -136,29 +147,24 @@ def periodic_elasticity(
         [],
         [],
     )
-    test = ufl.TestFunction(w.function_space)
+    # Macro strain and stress component are runtime data, not kernel variants.
+    probe = fem.Constant(domain, np.zeros((dim, dim)))
     for column, (i, j) in enumerate(pairs):
         strain = np.zeros((dim, dim))
         strain[i, j] = amplitude if i == j else amplitude / 2.0
         strain[j, i] = strain[i, j]
-        macro = ufl.as_matrix(strain.tolist())
-        terms, stresses, measures = [], [], []
+        macro = fem.Constant(domain, strain)
+        terms, averages, work = [], [], []
         for assignment in model.materials:
             measure = (
                 assignment.region.measure
                 if assignment.region is not None
                 else ufl.dx(domain=domain)
             )
-            stress_macro = elasticity.stress_from_strain(
-                macro, assignment.item, study=study
-            )
-            terms.append(-ufl.inner(stress_macro, ufl.sym(ufl.grad(test))) * measure)
-            stresses.append(
-                elasticity.stress_from_strain(
-                    macro + ufl.sym(ufl.grad(w)), assignment.item, study=study
-                )
-            )
-            measures.append(measure)
+            load, stress, micro = _cell_response(w, macro, assignment.item, study, measure)
+            terms.append(load)
+            averages.append(ufl.inner(stress, probe) * measure)
+            work.append(micro)
         F = operators.from_ufl(sum(terms), name=f"macrostrain_{column}")
         step = model.step(
             target=target,
@@ -176,21 +182,10 @@ def periodic_elasticity(
             step.problem.last_lifecycle_summary["relative_residual"]
         )
         for row, (a, b) in enumerate(pairs):
-            C[row, column] = (
-                sum(
-                    integral(stress[a, b] * dx)
-                    for stress, dx in zip(stresses, measures)
-                )
-                / volume
-                / amplitude
-            )
-        micro = (
-            sum(
-                integral(ufl.inner(stress, macro + ufl.sym(ufl.grad(w))) * dx)
-                for stress, dx in zip(stresses, measures)
-            )
-            / volume
-        )
+            probe.value[:] = 0.
+            probe.value[a, b] = 1.
+            C[row, column] = sum(map(integral, averages)) / volume / amplitude
+        micro = sum(map(integral, work)) / volume
         macro_work = amplitude**2 * C[column, column]
         energy_errors.append(
             abs(micro - macro_work)
@@ -277,11 +272,11 @@ def apparent_poisson_ratio(
 
     def mean(region, axis):
         ds = region.measure
-        area = comm.allreduce(fem.assemble_scalar(fem.form(1.0 * ds)), op=MPI.SUM)
+        area = comm.allreduce(fem.assemble_scalar(compile_integral(1.0 * ds, u.function_space)), op=MPI.SUM)
         if area <= 0:
             raise ValueError("Gauge boundary has zero measure.")
         return (
-            comm.allreduce(fem.assemble_scalar(fem.form(u[axis] * ds)), op=MPI.SUM)
+            comm.allreduce(fem.assemble_scalar(compile_integral(u[axis] * ds, u.function_space)), op=MPI.SUM)
             / area
         )
 

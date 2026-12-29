@@ -97,6 +97,14 @@ independent reference appropriate to the claim; do not demand byte identity of
 legitimately reordered arithmetic. Diagnose tolerance failures before deciding
 whether code or the criterion is wrong, and retain both decisions transparently.
 
+## When a larger stable step changes the problem
+
+Changing inertia and time step together screens a candidate; it does not
+isolate either effect. Keep an unscaled control. Compare at the same travel
+and loading direction, including contact transitions. A small energy residual
+can coexist with different forces or damage. Report elapsed time and response
+differences separately. Do not turn a case's mass factor into a default.
+
 ## Primary methodological sources
 
 - [Hoefler and Belli, scientific benchmarking](https://htor.ethz.ch/publications/img/hoefler-scientific-benchmarking.pdf):

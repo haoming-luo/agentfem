@@ -562,3 +562,35 @@ def test_failed_response_publication_preserves_previous_checkpoint(
     restored = make_step()
     restored.load_checkpoint(checkpoint)
     assert restored.time == 1.0
+
+
+def test_editing_relaxation_time_changes_decay_and_invalidates_old_state(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from agentfem import project
+
+    folder = Path(__file__).resolve().parents[1] / "examples/small_strain_relaxation"
+    monkeypatch.syspath_prepend(str(folder))
+    monkeypatch.delitem(sys.modules, "material", raising=False)
+    monkeypatch.setattr(sys, "argv", ["case.py", "--material-point"])
+    try:
+        main = runpy.run_path(str(folder/"case.py"))["main"]
+        for tau in (1., 2.):
+            root = tmp_path/str(tau)
+            root.mkdir()
+            saved = []
+            run = SimpleNamespace(artifact=root.joinpath, publish=saved.append)
+            monkeypatch.setattr(project, "current_run", lambda current=run: current)
+            main(relaxation_time=tau)
+            stress = saved[0].histories["sample.S"]
+            times = np.asarray(stress.abscissa)
+            axial = np.asarray(stress.values).reshape(len(times), -1)[:, 0]
+            long_term = (1000. + 4./3.*100.)*.002
+            hold = axial[(times >= .5) & (times <= 1.5)] - long_term
+            assert len(hold) == 9
+            np.testing.assert_allclose(hold[-1]/hold[0], (1. + .125/tau)**-8, rtol=1.e-9)
+        sys.argv.extend(["--restart", str(tmp_path/"1.0"/"midpoint.checkpoint.json")])
+        with pytest.raises(ValueError, match="material|identity|contract"):
+            main(relaxation_time=2.)
+    finally:
+        sys.modules.pop("material", None)

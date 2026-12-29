@@ -82,6 +82,38 @@ def test_station_paths_are_portable_and_do_not_round_neighbors(tmp_path):
         checkpoints.save(state, float("nan"))
 
 
+@pytest.mark.parametrize("provider_facts", [True, False])
+def test_on_path_carries_only_declared_checkpoint_records(tmp_path, provider_facts):
+    from agentfem import project
+    from agentfem import _checkpoint_payloads
+
+    run = project.current_run(project_root=tmp_path)
+    inputs = tmp_path / "case.py"
+    inputs.write_text("E = 1000")
+    checkpoints = project.StationCheckpoints(run, inputs=[inputs], directory="states",
+                                             coordinate="load", filename="state.json")
+
+    class SavedState(State):
+        def save(self, path, *, path_identity):
+            path.write_text(path_identity)
+            if provider_facts:
+                return _checkpoint_payloads.SavedState(path, "test", "load", self.accepted_time, {})
+            return results.CheckpointRecord("state", path, "test", "load",
+                                            "accepted_time", self.accepted_time)
+
+    state = SavedState()
+    frames = results.AcceptedFields(lambda _: None, section_fields={"S": [1]})
+    path = amplitudes.UniformPath(start=0., extent=1., increment=.25)
+    accepted = frames.on_path(path, every=1., checkpoint=checkpoints.save, checkpoint_every=.5)
+    for tick in range(1, 5):
+        state.accepted_time = tick
+        accepted(state, 0.)
+    assert frames.times == [4]
+    assert [(s.name, s.coordinate_value) for s in frames.checkpoints] == [
+        ("load-0.5", .5), ("load-1", 1.)]
+    assert all(s.coordinate_name == "load" and s.path.is_file() for s in frames.checkpoints)
+
+
 def test_shell_series_does_not_publish_on_interruption(tmp_path):
     result = results.SimulationResult("interrupted")
     path = tmp_path / "fields.xdmf"

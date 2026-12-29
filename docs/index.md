@@ -2,7 +2,7 @@
   <img class="af-home-logo" src="assets/images/AgentFEM_logo.png" alt="AgentFEM logo">
   <div class="af-home-lead__copy">
     <h1>AgentFEM</h1>
-    <p>AgentFEM is an open-source platform for <strong>AI-native finite-element computing</strong>. It provides a readable engineering workflow for defining, solving, inspecting, and reusing finite-element models while keeping the numerical formulation and result evidence accessible.</p>
+    <p>AgentFEM is an open-source platform for <strong>AI-native finite element analysis</strong>. Engineers and AI agents use the same Python model to define loads, solve the equations and check results.</p>
   </div>
 </div>
 
@@ -20,7 +20,8 @@
 [Installation](getting_started.md) ·
 [Examples](examples/index.md) ·
 [Python API](reference/api.md) ·
-[0.5.4 · Steel springback and composite repair](release_054.md) ·
+[0.6.0 · Remote projects](release_060.md) ·
+[0.5.6 · Native Windows installation](release_056.md) ·
 [Release notes](https://github.com/haoming-luo/agentfem/releases) ·
 [Apache-2.0 license](licensing.md)
 
@@ -48,15 +49,13 @@ Study → Model → Mesh/Regions → Fields → Materials → Loads/Constraints
 
 ## Quick installation
 
-**Windows?** Ask your agent to follow the
-[short Windows route](windows_agent_installation.md), optionally adding
-“走镜像通道 / use the mirror channel”. It reuses existing WSL, does permitted
-work, and gives one manual action if blocked. No repository clone is needed.
-The same [copyable agent prompt](get_started/index.md#let-your-agent-install-it)
-also works for Linux/macOS; it selects the appropriate platform path.
+[Install with an AI agent](get_started/index.md#let-your-agent-install-it) ·
+[中文快速入门](get_started/zh.md)
 
-The recommended conda-forge installation provides AgentFEM and its compatible
-FEniCSx/PETSc/MPI foundation together:
+**Windows x64** · [Install the native solver and viewer](windows_agent_installation.md#native-windows-conda)
+in PowerShell. No WSL or compiler is required.
+
+**Linux, macOS and WSL2** · Install the solver with PETSc and MPI.
 
 ```bash
 mamba create -n agentfem-env --override-channels -c conda-forge \
@@ -66,20 +65,14 @@ mamba activate agentfem-env
 agentfem doctor
 ```
 
-This command includes SciPy, Matplotlib and Gmsh. Additional visualization and
-machine-learning integrations are described in the
-[installation and platform guide](getting_started.md). When the canonical
-source is slow, ask an agent to **"use the mirror channel"**; the documented
-route does not change global conda configuration. On WSL, run
-`agentfem workspace --protect` once; the same safe project layout
-is used by both Mamba installations and the Complete Runtime.
-
-Installation is complete when the environment is ready. A first model is an
-optional next step: your agent should ask before creating or running it.
+For the TUNA mirror, [use the mirror command](getting_started.md#mirror-channel).
+On WSL2, run `agentfem workspace --protect` once before creating a project.
+Installation ends when the solver is ready.
 
 ## First finite-element model
 
-Run the installed cantilever template from your project directory:
+On Windows, use the [PowerShell example](get_started/index.md#windows-powershell).
+On Linux, macOS or WSL2, run the cantilever template in the activated environment.
 
 ```bash
 agentfem init beam --template static-solid
@@ -150,9 +143,9 @@ Use the reference according to the question being asked:
 
 ## Humans and agents
 
-AI-native does not mean replacing finite-element computation with AI. Humans,
-scripts, IDEs, future GUIs, and AI agents operate the same public model and
-structured result contract. Advanced users can still reach UFL, DOLFINx,
+An agent can prepare a model, run it and check the output. Engineers can
+inspect the assumptions in `case.py` and compare each result with an
+independent reference. Advanced users can work directly with UFL, DOLFINx,
 PETSc, MPI, and custom constitutive implementations when a problem requires a
 lower layer.
 

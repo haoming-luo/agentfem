@@ -8,7 +8,7 @@ from mpi4py import MPI
 
 from agentfem.constitutive.finite_strain_plasticity import FiniteStrainJ2Logarithmic
 from agentfem.operators._plastic_shell import FlatPlasticShellAssembly
-from test_linear_shell_foundation import roof
+from test_linear_shell_foundation import mitc4_operator, roof, shell_operators
 
 
 def test_shell_frame_reads_only_accepted_kinematics_and_named_layers():
@@ -31,7 +31,7 @@ def test_shell_frame_reads_only_accepted_kinematics_and_named_layers():
 
 
 def test_sub_ulp_translation_increment_is_not_lost_at_checkpoint(tmp_path):
-    from agentfem.operators._shell_local_gradient import compensated_add
+    from agentfem.kernel._local_gradient import compensated_add
     mesh,W,_,_=roof(2,flat=True,comm=MPI.COMM_SELF)
     def build():
         law=FiniteStrainJ2Logarithmic(young=2000.,poisson=.3,yield_stress=10.,hardening_modulus=100.)
@@ -436,8 +436,9 @@ def test_free_shell_on_normal_spring():
     assert shell.accepted_time == 1.
 
 
-def test_plastic_global_virtual_work_linearization():
-    domain, W, _, _ = roof(3, flat=True, distorted=True, comm=MPI.COMM_WORLD)
+@shell_operators
+def test_plastic_global_virtual_work_linearization(operator):
+    domain, W, _, _ = roof(3, flat=True, distorted=True, comm=MPI.COMM_WORLD, operator=operator)
     q, delta, probe = (fem.Function(W) for _ in range(3))
     law = FiniteStrainJ2Logarithmic(young=210000., poisson=.3, yield_stress=250.,
                                    hardening_modulus=1000.)
@@ -487,7 +488,10 @@ def test_joint_shell_checkpoint(tmp_path):
     q.x.scatter_forward()
     assembly.refresh(time=.2, dt=.1)
     path = comm.bcast(str(tmp_path/"joint.json") if comm.rank == 0 else None, root=0)
-    assembly.save(path, path_identity="prescribed-patch")
+    saved = assembly.save(path, path_identity="prescribed-patch")
+    assert saved.coordinate_value == .1 and saved.metadata["accepted_increment"] == 1
+    assert saved.schema == "private-flat-plastic-shell.v1"
+    assert str(saved.path) == path and not saved.portable
     # Same displacement space and path, wrong physical section. The vector
     # bundle can be read before the layer reader notices the mismatch.
     other = FlatPlasticShellAssembly(fem.Function(W), law,
@@ -674,10 +678,47 @@ def _reversing_tool_strip(record_property, tool_surface, *, subdivisions):
     assert max(errors)/absolute_work < .01
 
 
-def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5,local_gradients=False):
+@pytest.mark.parametrize("local", [False, True])
+def test_quad_rigid_rotation_preserves_five_elastic_layers(local):
+    domain, W, _, _ = roof(3, flat=True, distorted=True, comm=MPI.COMM_WORLD,
+                          operator=mitc4_operator)
+    q = fem.Function(W)
+    law = FiniteStrainJ2Logarithmic(young=2000., poisson=.3, yield_stress=10.,
+                                   hardening_modulus=100.)
+    shell = FlatPlasticShellAssembly(q, law, thickness=.1, layers=5, local_gradients=local)
+    angle = 1.9
+    direction = np.array([1., 2., -1.])/np.sqrt(6.)
+    from scipy.spatial.transform import Rotation
+    rotation = Rotation.from_rotvec(angle*direction).as_matrix()
+    q.sub(0).interpolate(lambda x: (rotation-np.eye(3))@x+np.array([[2.], [-3.], [.4]]))
+    q.sub(1).interpolate(lambda x: np.broadcast_to(angle*direction[:, None], x.shape))
+    q.x.scatter_forward()
+    shell.refresh(time=1., dt=1.)
+    trial = shell.section.transaction.trial
+    np.testing.assert_allclose(trial["resultants"].values, 0., atol=1e-10)
+    assert domain.comm.allreduce(fem.assemble_scalar(fem.form(shell.auxiliary_energy))) < 1e-20
+    for layer in shell.section.layers:
+        np.testing.assert_array_equal(layer.trial["equivalent_plastic_strain"].values, 0.)
+
+
+def test_quad_moment_loaded_strip_unloading(tmp_path, record_property):
+    _moment_strip(8, tmp_path, record_property, quad=True)
+
+
+def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5,local_gradients=False,
+                  quad=False):
     from dolfinx import mesh
     comm = MPI.COMM_WORLD
-    domain, W, v, _ = roof(subdivisions, flat=True, comm=comm)
+    if quad:
+        from agentfem import fields
+        from agentfem.mesh import mapped_grid
+        domain = mapped_grid(axes=(np.linspace(0., 1., subdivisions+1), [0., 1.]),
+                             mapping=lambda xy: np.vstack((xy, 0*xy[0])),
+                             cell_type="quadrilateral", comm=comm)
+        W = fields.shell(domain).space
+        v = ufl.TestFunction(W)
+    else:
+        domain, W, v, _ = roof(subdivisions, flat=True, comm=comm)
     q = fem.Function(W)
     zero = fem.Function(W)
     left = mesh.locate_entities_boundary(domain, 1, lambda x: np.isclose(x[0], 0.))
@@ -755,3 +796,64 @@ def _moment_strip(subdivisions, tmp_path, record_property, *, layers=5,local_gra
     np.testing.assert_allclose(fresh.state.x.array, expected, rtol=1e-9, atol=1e-10)
     for name, value in fresh.section.snapshot().items():
         np.testing.assert_allclose(value, history[name], rtol=1e-9, atol=1e-10)
+
+
+def test_joint_tangent_reuses_graph_only_for_cell_terms(monkeypatch):
+    from dolfinx import mesh
+    from agentfem.backends import _serial_linear
+    from agentfem.operators._coupled_shell_tool import _tangent_assembler
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 2, 2)
+    space = fem.functionspace(domain, ("Lagrange", 1))
+    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    scale = fem.Constant(domain, 1.)
+    bulk = fem.form(u * v * ufl.dx)
+    drift = fem.form(scale * u.dx(0) * v * ufl.dx)
+    edge = fem.form(u * v * ufl.ds)
+    terms = ((bulk, "mass"), (drift, "drift"))
+    assemble = _tangent_assembler(terms)
+    for value in (1., 0., -2., 1.):
+        scale.value = value
+        expected = _serial_linear._matrix(terms).toarray()
+        actual = assemble().toarray()
+        np.testing.assert_allclose(actual, expected, atol=1.e-15, rtol=1.e-13)
+        if value:
+            assert not np.allclose(actual, actual.T)
+
+    mixed = (*terms, (edge, "boundary"))
+    expected = _serial_linear._matrix(mixed).toarray()
+    original = _serial_linear._matrix
+    calls = []
+
+    def fallback(forms):
+        calls.append(forms)
+        return original(forms)
+
+    monkeypatch.setattr(_serial_linear, "_matrix", fallback)
+    np.testing.assert_allclose(_tangent_assembler(mixed)().toarray(), expected)
+    assert calls == [mixed]
+
+
+def test_tool_ordering_never_overrides_requested_factor(monkeypatch):
+    import dolfinx
+    from scipy.sparse import csc_matrix, linalg
+    from agentfem.backends._local_lu import solve_columns
+    from agentfem.backends._compiled_forms import UnsupportedForm
+
+    matrix = csc_matrix([[3., 1.], [-1., 2.]])
+    rhs = np.eye(2)
+    calls = []
+    original = linalg.splu
+
+    def record(*args, **kwargs):
+        calls.append(kwargs["permc_spec"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(linalg, "splu", record)
+    for spatial in (False, True):
+        x = solve_columns(matrix, rhs, None, spatial=spatial)
+        np.testing.assert_allclose(matrix @ x, rhs, atol=1.e-14)
+    monkeypatch.setattr(dolfinx, "has_petsc", False)
+    with pytest.raises(UnsupportedForm):
+        solve_columns(matrix, rhs, "unavailable", spatial=True)
+    assert calls == ["COLAMD", "MMD_AT_PLUS_A"]

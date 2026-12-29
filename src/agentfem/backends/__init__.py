@@ -8,9 +8,9 @@ compilation and assembly so future backends can be evaluated against explicit
 scientific semantics instead of being anticipated through generic wrappers.
 """
 
+from importlib import import_module as _import_module
+
 from .base import BACKEND_API_VERSION, BackendAdapter, BackendDescriptor
-from ._additive import AdditiveTangentMatrix, create_additive_tangent_matrix
-from ._fenicsx_nonlinear import FEniCSxTangentAction, fenicsx_tangent_action
 from .fenicsx import FEniCSxBackend
 from .registry import (
     available_backends,
@@ -23,6 +23,19 @@ from .registry import (
 
 
 register_backend("fenicsx", FEniCSxBackend)
+
+_LAZY_EXPORTS = {
+    "AdditiveTangentMatrix": "_additive",
+    "create_additive_tangent_matrix": "_additive",
+    "FEniCSxTangentAction": "_fenicsx_nonlinear",
+    "fenicsx_tangent_action": "_fenicsx_nonlinear",
+}
+
+
+def __getattr__(name):
+    if name not in _LAZY_EXPORTS:
+        raise AttributeError(name)
+    return getattr(_import_module(f".{_LAZY_EXPORTS[name]}", __name__), name)
 
 
 __all__ = [

@@ -11,7 +11,7 @@ import numpy as np
 import ufl
 from dolfinx import fem
 from mpi4py import MPI
-from petsc4py import PETSc
+from dolfinx import default_scalar_type
 
 from . import amplitudes
 from . import _axisymmetric
@@ -167,26 +167,49 @@ class ShellFaceTraction:
     signed_offset: float
     measure: object
     name: str
+    thickness_mode: str = "fixed_nominal"
 
     def form(self, shell, test):
-        face = shell.face_position(signed_offset=self.signed_offset)
+        face = shell.face_position(signed_offset=self.signed_offset, thickness_mode=self.thickness_mode)
         variation = ufl.derivative(face,shell.state,test)
         return ufl.dot(self.value,variation)*self.measure
 
     def summary(self):
         return dict(kind="shell_face_traction",name=self.name,signed_offset=self.signed_offset,
+                    **({} if self.thickness_mode == "fixed_nominal" else {"thickness_mode": self.thickness_mode}),
                     value=describe_value(self.value))
 
 
-def shell_face_traction(value, *, signed_offset, domain, measure=ufl.dx, name="face_traction"):
-    """Apply global force per reference area; the face offset transfers moment."""
+def _shell_load_rejection(load, domain):
+    """Common reference loads for translation and axial rotation."""
+    if isinstance(load, BodyLoad):
+        if (load.value.ufl_shape != (3,) or load.measure.integral_type() != "cell"
+                or load.measure.ufl_domain() not in (None, domain.ufl_domain())
+                or any(d != domain.ufl_domain() for d in ufl.domain.extract_domains(load.value))):
+            return "Shell distributed loads require three force components per reference mesh area."
+    elif isinstance(load, (ShellEdgeMoment, BoundaryLoad)):
+        if getattr(load.location, "domain", None) is not domain:
+            return "Shell edge load belongs to a different mesh or has no edge location."
+        if isinstance(load, BoundaryLoad) and (
+                load.measure.integral_type() != "exterior_facet" or load.value.ufl_shape != (3,)):
+            return "Shell edge tractions require a boundary measure and three global components."
+    else:
+        return "Expected a shell edge moment, edge traction or distributed reference-area load."
+    return None
+
+
+def shell_face_traction(value, *, signed_offset, domain, measure=ufl.dx, name="face_traction",
+                        thickness_mode="fixed_nominal"):
+    """Apply a dead force per reference area using the selected shell face kinematics."""
+    if thickness_mode not in ("fixed_nominal", "isochoric"):
+        raise ValueError("Expected fixed_nominal or isochoric shell face thickness.")
     vector = _as_constant(value,domain=domain)
     if (vector.ufl_shape!=(3,) or not np.isfinite(signed_offset) or domain.geometry.dim!=3
             or domain.topology.dim!=2 or measure.integral_type()!="cell"
             or measure.ufl_domain() not in (None,domain.ufl_domain())
             or any(d!=domain.ufl_domain() for d in ufl.domain.extract_domains(vector))):
         raise ValueError("Shell face traction needs three global components on the selected surface mesh.")
-    return ShellFaceTraction(vector,float(signed_offset),measure(domain=domain),name)
+    return ShellFaceTraction(vector,float(signed_offset),measure(domain=domain),name,thickness_mode)
 
 
 def shell_edge_moment(value, *, on, name="edge_moment"):
@@ -381,7 +404,7 @@ class AmplitudeLoad:
 
     def update(self, time: float) -> float:
         value = self.amplitude(time)
-        self.scale.value = PETSc.ScalarType(value)
+        self.scale.value = default_scalar_type(value)
         return value
 
     def form(self, test_function):
@@ -632,7 +655,7 @@ def with_amplitude(load, amplitude, *, domain=None, name: str | None = None) -> 
         selected_domain = getattr(value, "ufl_domain", lambda: None)()
     if selected_domain is None:
         raise ValueError("with_amplitude requires a load domain.")
-    scale = fem.Constant(selected_domain, PETSc.ScalarType(history(0.0)))
+    scale = fem.Constant(selected_domain, default_scalar_type(history(0.0)))
     return AmplitudeLoad(
         load=load,
         scale=scale,
@@ -993,8 +1016,8 @@ def _is_ufl_like(value) -> bool:
 class NodalForce:
     """Global force per selected node; no surface-area approximation.
 
-    Initial public lowering is small-strain central difference. Other
-    providers must not interpret this object as a distributed traction.
+    Small-strain central difference uses the selected nodal DOFs. Linear
+    static Cartesian solids use vertex work, not distributed traction.
     """
 
     value: tuple[float, ...]
@@ -1028,7 +1051,7 @@ class NodalForce:
 
     def form(self, test_function):
         raise NotImplementedError(
-            "AFM-NODAL-FORCE-PROVIDER: use small-strain central difference; nodal force is not a UFL surface load."
+            "AFM-NODAL-FORCE-PROVIDER: use linear static solid vertices or small-strain central difference."
         )
 
     def bind(self, target):
@@ -1068,19 +1091,15 @@ class _BoundNodalForce:
         return self.load.summary()
 
     def assemble_vector(self):
-        vector = self.target.x.petsc_vec.duplicate()
+        from .backends import _dual
         bs = self.space.dofmap.index_map_bs
-        with vector.localForm() as local:
-            local.set(0)
+
+        def fill(values):
             for node in self.indices:
                 if node >= 0:
-                    local.array[node * bs : (node + 1) * bs] += (
-                        np.asarray(self.load.value) * self.load._scale
-                    )
-        vector.ghostUpdate(
-            addv=PETSc.InsertMode.INSERT_VALUES, mode=PETSc.ScatterMode.FORWARD
-        )
-        return vector
+                    values[node * bs : (node + 1) * bs] += np.asarray(self.load.value) * self.load._scale
+
+        return _dual.assemble(self.target, fill, label="Nodal force", additive=False)
 
 
 def nodal_force(

@@ -7,6 +7,8 @@ import shlex
 import subprocess
 import sys
 
+import pytest
+
 import build_docs
 import build_knowledge
 from agentfem._api_contract import CLI_COMMANDS, MACHINE_COMMANDS, WORKFLOW_STAGES
@@ -14,6 +16,24 @@ from agentfem.cli import build_parser
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_readme_principles_allow_reflow_and_release_edits_but_not_rewrites():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    heading = "## Why AgentFEM"
+    _, body = readme.split(heading, 1)
+    section = heading + "\n" + " ".join(body.split("\n## ", 1)[0].split())
+    wrapped = section.replace("people and AI agents", "people and\n  AI agents")
+    build_docs.check_readme_principles("New release\n" + wrapped + "\n## Install\nNew steps")
+    for changed in (
+        "## Install",
+        section + "\n" + section,
+        section.replace("One Run or Thousands", "Reusable studies"),
+        section.replace("people and AI agents", "AI agents"),
+        section.split("> **Our conviction:**", 1)[0],
+    ):
+        with pytest.raises(SystemExit, match="Why AgentFEM"):
+            build_docs.check_readme_principles(changed)
 
 
 def test_documentation_machine_entrypoints_are_current():
@@ -38,6 +58,26 @@ def test_documentation_machine_entrypoints_are_current():
     assert manifest["commands"] == MACHINE_COMMANDS
     assert tuple(manifest["workflow"]) == WORKFLOW_STAGES
     installation = manifest["installation"]
+    preview = installation["windows_native_candidate"]
+    assert preview["status"] == "check-channel"
+    assert preview["since"] == "0.5.6"
+    assert preview["python"] == "3.13" and preview["ranks"] == 1
+    assert preview["success"]["process_exit_observed"]
+    native = installation["onboarding"]["routes"]["windows-native"]
+    assert native["contract"] == "installation.windows_native_candidate"
+    assert native["guide"] == preview["guide"]
+    assert native["sequence"] == ["inspect", "manager", "environment", "readiness"]
+    assert "WSL" not in str(installation["onboarding"]["progress"]["windows_milestones"])
+    assert "CONDARC" in preview["process_only_unset"]
+    assert "windows_native_candidate" in installation["onboarding"]["detect"]["platform"]
+    assert preview["platform"] == "win-64"
+    assert preview["setup"][-1] == "agentfem"
+    assert "--override-channels" in preview["setup"] and "--no-rc" in preview["setup"]
+    assert preview["check"][-2:] == ["doctor", "--json"]
+    assert preview["success"]["required.precompiled_forms.available"]
+    assert preview["stop_after_readiness"]
+    assert "petsc4py" not in preview["setup"]
+    assert "installation.windows_native_candidate" in build_docs.render_llms_entry()
     assert installation["tested_python"] == "3.11"
     assert installation["tested_dolfinx"] == "0.11"
     assert "fenics-dolfinx=0.11" in installation["recommended"]

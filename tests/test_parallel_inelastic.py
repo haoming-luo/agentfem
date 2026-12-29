@@ -147,8 +147,8 @@ def test_global_creep_step_consumes_complete_regional_material_map():
 
 @pytest.mark.parametrize("failure_type", [RuntimeError, KeyboardInterrupt])
 def test_distributed_creep_late_energy_failure_is_jointly_rejected(monkeypatch, failure_type):
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("requires two MPI ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("requires two or four MPI ranks")
     model, displacement = _model_with_regions(creep=True)
     step = _distributed_step(model, displacement, creep=True)
     step.solve(until=.05)
@@ -228,8 +228,8 @@ def test_creep_elastic_trial_matches_total_strain_with_committed_history():
 
 
 def test_distributed_j2_global_newton_balances_partition_interface():
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("distributed J2 equilibrium acceptance requires two ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("distributed J2 equilibrium acceptance requires two or four ranks")
     model, displacement = _model_with_regions(creep=False)
     step = _distributed_step(model, displacement, creep=False)
     result = step.solve_result()
@@ -240,8 +240,8 @@ def test_distributed_j2_global_newton_balances_partition_interface():
 
 
 def test_public_model_step_dispatches_distributed_j2_without_private_switch():
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("public distributed J2 dispatch acceptance requires two ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("public distributed J2 dispatch acceptance requires two or four ranks")
     model, displacement = _model_with_regions(creep=False)
     step = model.step(
         target=displacement,
@@ -257,8 +257,8 @@ def test_public_model_step_dispatches_distributed_j2_without_private_switch():
 
 
 def test_distributed_creep_global_newton_evolves_regional_state():
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("distributed creep equilibrium acceptance requires two ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("distributed creep equilibrium acceptance requires two or four ranks")
     model, displacement = _model_with_regions(creep=True)
     step = _distributed_step(model, displacement, creep=True)
     result = step.solve_result()
@@ -271,8 +271,8 @@ def test_distributed_creep_global_newton_evolves_regional_state():
 def test_distributed_viscoelastic_global_equilibrium_matches_exact_relaxation(
     tmp_path,
 ):
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("distributed viscoelastic acceptance requires two ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("distributed viscoelastic acceptance requires two or four ranks")
     domain = dolfinx_mesh.create_unit_cube(MPI.COMM_WORLD, 2, 1, 1)
     model = models.create(
         study=studies.viscoelastic_solid(dimension=3),
@@ -342,8 +342,8 @@ def test_distributed_viscoelastic_global_equilibrium_matches_exact_relaxation(
 
 
 def test_distributed_viscoelastic_adaptive_time_path_is_collective():
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("distributed viscoelastic acceptance requires two ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("distributed viscoelastic acceptance requires two or four ranks")
     domain = dolfinx_mesh.create_unit_cube(MPI.COMM_WORLD, 2, 1, 1)
     model = models.create(
         study=studies.viscoelastic_solid(dimension=3),
@@ -403,8 +403,8 @@ def test_distributed_viscoelastic_adaptive_time_path_is_collective():
 
 
 def test_distributed_j2_cutback_rollback_matches_fixed_reference():
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("distributed J2 rollback acceptance requires two ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("distributed J2 rollback acceptance requires two or four ranks")
     cutback_model, cutback_u = _model_with_regions(creep=False, yielding=True)
     cutback = _distributed_step(cutback_model, cutback_u, creep=False)
     cutback.incrementation = steps.automatic(
@@ -472,8 +472,8 @@ def test_portable_quadrature_state_rejects_changed_material_contract(tmp_path):
 
 
 def test_distributed_quadrature_updates_dispatch_regional_j2_and_creep():
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("distributed quadrature acceptance requires two ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("distributed quadrature acceptance requires two or four ranks")
     j2_model, j2_displacement = _model_with_regions(creep=False)
     j2_map = constitutive.QuadratureMaterialMap.from_assignments(
         j2_displacement.value.function_space.mesh,
@@ -512,8 +512,8 @@ def test_distributed_quadrature_updates_dispatch_regional_j2_and_creep():
 
 
 def test_distributed_incomplete_material_coverage_fails_collectively():
-    if MPI.COMM_WORLD.size != 2:
-        pytest.skip("collective material-map failure requires two ranks")
+    if MPI.COMM_WORLD.size not in (2, 4):
+        pytest.skip("collective material-map failure requires two or four ranks")
     model, displacement = _model_with_regions(creep=False)
     with pytest.raises(ValueError, match="do not cover every owned cell"):
         constitutive.QuadratureMaterialMap.from_assignments(
@@ -521,3 +521,30 @@ def test_distributed_incomplete_material_coverage_fails_collectively():
             model.materials[:1],
             material_type=constitutive.J2LinearIsotropicHardening,
         )
+
+
+def test_elastic_matrix_with_yielding_inclusion():
+    """The high-yield matrix remains elastic under this load; only the core flows."""
+    domain = mesh.cuboid((0., 0., 0.), (3., 3., 3.), (3, 3, 3),
+                         cell_type="hexahedron", comm=MPI.COMM_WORLD)
+    model = models.create(study=studies.nonlinear_static(physics="solid_mechanics", dimension=3), mesh=domain)
+    u = model.field(fields.displacement(domain))
+
+    def core(x):
+        return np.all((x > 1.) & (x < 2.), axis=0)
+
+    regions = mesh.partition_cells(domain, matrix=lambda x: ~core(x), inclusion=core)
+    for region, strength in ((regions.matrix, 1.e6), (regions.inclusion, .4)):
+        model.material(constitutive.J2LinearIsotropicHardening(
+            young=1000., poisson=.3, yield_stress=strength, hardening_modulus=100.), region=region)
+    for i, axis in enumerate("xyz"):
+        model.fix(u, on=mesh.face(domain, axis=axis, value=0.), component=i)
+    model.fix(u, on=mesh.face(domain, axis="x", value=3.), component=0, value=.006)
+    step = model.step(target=u, incrementation=steps.fixed(3), progress=False)
+    step.solve()
+    _, plastic = _owned_state_by_cell(step)
+    core_ids = step.material.cell_regions[:len(plastic)] == 2
+    count = domain.comm.allreduce(int(core_ids.sum()), op=MPI.SUM)
+    assert count == 1
+    np.testing.assert_array_equal(plastic[~core_ids], 0.)
+    assert np.all(plastic[core_ids] > 0.)

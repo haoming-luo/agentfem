@@ -76,10 +76,10 @@ class RuntimeReport:
 
     @property
     def solver_ready(self) -> bool:
-        """Whether core imports and the JIT compiler are available (not a solve)."""
+        """Whether the selected runtime can load its required components (not a solve)."""
 
         return bool(
-            self.toolchain["jit_ready"]
+            ("precompiled_forms" in self.required or self.toolchain["jit_ready"])
             and self.packages.get("fenics-dolfinx")
             and self.required
             and all(item["available"] for item in self.required.values())
@@ -104,6 +104,12 @@ class RuntimeReport:
             "workspace": dict(self.workspace),
         }
 
+    def check_requirements(self, names) -> list[dict[str, str]]:
+        """Check explicit runtime prerequisites without importing a project or starting a solve."""
+        from ._runtime_requirements import check_requirements
+
+        return check_requirements(self, names)
+
     def format(self) -> str:
         lines = [self.platform.format(), f"  Python: {self.python}", f"  machine: {self.machine}"]
         lines.append(
@@ -121,21 +127,24 @@ class RuntimeReport:
             if not item["available"]:
                 lines.append(f"  error: {item['code']}: {name}: {item['error']}")
         if any(not item["available"] for item in self.required.values()):
-            lines.append(
-                "  Repair missing/broken dependencies in this active environment "
-                "using its selected package channel; then rerun doctor and a first solve."
-            )
+            if "precompiled_forms" in self.required:
+                lines.append("  Repair the matching native installation and rerun doctor.")
+            else:
+                lines.append("  Repair dependencies in the active environment using its selected channel, "
+                             "then rerun doctor.")
         lines.append(f"  MPI vendor: {self.mpi['vendor']}")
         lines.append(f"  MPI ranks: {self.mpi['rank_count']}")
-        lines.append(f"  PETSc scalar: {self.numerics['petsc_scalar_type']}")
-        lines.append(
-            "  FEniCSx JIT toolchain: "
-            f"{'ready' if self.toolchain['jit_ready'] else 'not ready'}"
-        )
-        lines.append(
-            f"  C compiler: {self.toolchain['c_compiler'] or 'not found'}"
-        )
-        if not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
+        forms = self.required.get("precompiled_forms")
+        if forms is not None:
+            inspection = forms.get("inspection", "unavailable")
+            lines.append(f"  Precompiled forms (serial): {inspection}, "
+                         f"{len(forms.get('scopes', ()))} groups. See required.precompiled_forms in doctor --json.")
+            lines.append("  This route does not use PETSc or compile forms at solve time.")
+        else:
+            lines.append(f"  PETSc scalar: {self.numerics['petsc_scalar_type']}")
+            lines.append(f"  FEniCSx JIT toolchain: {'ready' if self.toolchain['jit_ready'] else 'not ready'}")
+            lines.append(f"  C compiler: {self.toolchain['c_compiler'] or 'not found'}")
+        if forms is None and not self.toolchain["jit_ready"] and self.packages.get("fenics-dolfinx"):
             lines.append(
                 "  error: a C compiler is required to JIT-compile new UFL forms"
             )
@@ -191,6 +200,17 @@ class RuntimeReport:
             lines.append(f"  accelerator {name}: {item['status']}")
             if item.get("error"):
                 lines.append(f"    {item['error']['message']}")
+        compute = self.execution.get("compute")
+        if compute and "gpu_probes" in self.execution:
+            gpu = compute["gpu"]
+            lines.append(f"  compute default: {compute['default']} ({compute['visible_cpus']} visible CPUs)")
+            if gpu["status"] == "visible":
+                lines.append(f"  CUDA {gpu['device']}: {gpu['name']} "
+                             f"({gpu['free_bytes'] / 2**30:.2f} GiB free)")
+        for name, item in self.execution.get("gpu_probes", {}).items():
+            lines.append(f"  optional GPU {name}: {item['status']}")
+            if item.get("reason"):
+                lines.append(f"    {item['reason']}")
         return "\n".join(lines)
 
 
@@ -210,7 +230,7 @@ def support_for(
             level="unsupported",
             evidence=("Microsoft compatibility layer detected without a WSL2 kernel",),
             limitations=(
-                "AgentFEM's Windows route requires the real Linux kernel supplied by WSL2",
+                "AgentFEM's Linux environment on Windows requires WSL2",
             ),
         )
     if selected == "linux" and wsl:
@@ -246,9 +266,10 @@ def support_for(
             system="Windows",
             route="native Windows",
             level="experimental",
-            evidence=("FEniCSx 0.11 has conda-forge win-64 builds",),
+            evidence=("The x64 Conda package uses serial precompiled forms. "
+                      "See required.precompiled_forms.scopes and spaces for installed coverage.",),
             limitations=(
-                "AgentFEM has no native-Windows CI gate",
+                "Unsupported forms require a JIT-enabled runtime. Native Windows uses one rank.",
                 "the current PETSc-based solver path is not available as a standard conda-forge win-64 stack",
                 "dolfinx_mpc 0.11 is unavailable on conda-forge win-64, so the distributed Abaqus equation workflow is excluded",
             ),
@@ -274,11 +295,30 @@ def current_support() -> PlatformSupport:
     )
 
 
-def runtime_report(*, initialize_numerics: bool = True) -> RuntimeReport:
+def compute_report(*, probe_gpu=False):
+    """Inspect local capacity. No project is executed."""
+    from ._compute_profile import hardware
+    return hardware(probe_gpu=probe_gpu)
+
+
+def calibrate_compute(build, *, observe, repeats=3):
+    """Time fresh CPU/GPU Steps. See docs/internal/gpu_execution.md.
+
+    build(device) returns a new model Step for the same workload. observe(result)
+    checks the physics and returns named numeric arrays for cross-device checks.
+    This explicit operation runs one warm-up and at least three timed pairs.
+    """
+    from ._compute_profile import calibrate
+    return calibrate(build, observe=observe, repeats=repeats)
+
+
+def runtime_report(*, initialize_numerics: bool = True, load_kernels: bool = True,
+                   probe_gpu: bool = False) -> RuntimeReport:
     """Return versions and optional integrations useful in issue reports.
 
     Data publication can inspect already loaded modules without starting
     MPI, PETSc or FEniCSx. Explicit readiness checks retain the initializing default.
+    Only probe_gpu requests tiny numerical CUDA checks. They do not affect solver_ready.
     """
 
     # Report the code that is actually executing.  Development checkouts can
@@ -299,7 +339,9 @@ def runtime_report(*, initialize_numerics: bool = True) -> RuntimeReport:
         "scipy",
         "packaging",
     )
-    return RuntimeReport(
+    if probe_gpu and not initialize_numerics:
+        raise ValueError("GPU probes require numerical initialization.")
+    report = RuntimeReport(
         platform=current_support(),
         python=_platform.python_version(),
         machine=_platform.machine(),
@@ -349,11 +391,16 @@ def runtime_report(*, initialize_numerics: bool = True) -> RuntimeReport:
         ),
         execution=_execution_identity(runtime_version=runtime_version),
         workspace=workspace_report().summary(),
-        required=_required_runtime(initialize=initialize_numerics),
+        required=_required_runtime(initialize=initialize_numerics, load_kernels=load_kernels),
     )
+    report.execution["compute"] = compute_report(probe_gpu=probe_gpu)
+    if probe_gpu:
+        from ._gpu_probe import probe
+        report.execution["gpu_probes"] = probe()
+    return report
 
 
-def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]]:
+def _required_runtime(*, initialize: bool = True, load_kernels: bool = True) -> dict[str, dict[str, object]]:
     """Probe actual imports, not just distribution metadata or an installed wheel."""
 
     modules = {
@@ -369,9 +416,15 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
         "packaging": ("packaging.version",),
     }
     records = {}
+    pack_counts = {}
     for package, imports in modules.items():
+        if package == "petsc4py" and getattr(sys.modules.get("dolfinx"), "has_petsc", None) is False:
+            package = "precompiled_forms"
+            imports = ("agentfem.backends._compiled_forms",)
         if not initialize:
-            loaded = all(sys.modules.get(module) is not None for module in imports)
+            loaded = package != "precompiled_forms" and all(
+                sys.modules.get(module) is not None for module in imports
+            )
             records[package] = {
                 "available": True if loaded else None,
                 "code": "AFM-RUNTIME-DEPENDENCY-READY" if loaded else "AFM-RUNTIME-DEPENDENCY-NOT-CHECKED",
@@ -380,7 +433,9 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
             continue
         try:
             for module in imports:
-                import_module(module)
+                imported = import_module(module)
+                if package == "precompiled_forms":
+                    pack_counts = imported.probe(load=load_kernels)
         except Exception as exc:
             records[package] = {
                 "available": False,
@@ -389,6 +444,18 @@ def _required_runtime(*, initialize: bool = True) -> dict[str, dict[str, object]
             }
         else:
             records[package] = {"available": True, "code": "AFM-RUNTIME-DEPENDENCY-READY", "error": None}
+    if "precompiled_forms" in records:
+        records["precompiled_forms"]["scope"] = "serial_q1_steady_heat_convection_float64"
+        if records["precompiled_forms"]["available"]:
+            from .backends._compiled_forms import SCOPES, space_records
+            # Keep the original Q1 scope and geometry_degree for older clients.
+            # The plural fields describe the complete, verified catalogue.
+            spaces = list(space_records())
+            records["precompiled_forms"].update(
+                **pack_counts, inspection="loaded" if load_kernels else "abi_and_hashes",
+                scopes=list(SCOPES), ranks=1, scalar="float64", geometry_degree=1,
+                geometry_degrees=sorted({item["geometry_degree"] for item in spaces}), spaces=spaces,
+            )
     return records
 
 
@@ -478,6 +545,7 @@ def _native_accelerators() -> dict[str, object]:
     records = {}
     for name, module_name, entry_point in (
         ("hex_arithmetic", "agentfem._hex_native", "body_response"),
+        ("hill_surface", "agentfem._hill_surface", "batch"),
         ("material_body_pipeline", "agentfem._body_pipeline", "run"),
         ("q1_geometry", "agentfem._q1_native", None),
     ):
@@ -495,6 +563,9 @@ def _native_accelerators() -> dict[str, object]:
             record.update(status="not_built" if missing else "load_failed",
                           error={"code": "native_extension_missing" if missing else "native_extension_load_failed",
                                  "type": type(error).__name__, "message": str(error)})
+        guard = getattr(sys.modules[__package__], "_native_guard", None)
+        if guard is not None:
+            record.update(guard.details.get(module_name, {}))
         records[name] = record
     return records
 

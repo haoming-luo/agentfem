@@ -6,6 +6,7 @@ from hashlib import sha256
 import numpy as np
 from .constitutive.elasticity import _constant_stiffness_matrix_3d
 from .provenance import collective_call
+from .backends import _dual
 
 
 def _material_partition(model, domain, *, label="Hex8"):
@@ -70,24 +71,22 @@ class _Residual:
 
     def bind_initial_inputs(self, bcs):
         from . import operators
-        from dolfinx.fem import petsc
+        from dolfinx import fem
         from .time.explicit import _owned_dirichlet_dofs
 
         digest = sha256(self.identity.encode())
         if self.external is not None:
             vector = operators.assemble_vector(self.external)
             try:
-                digest.update(vector.array.tobytes())
+                digest.update(_dual.owned(vector).tobytes())
             finally:
-                vector.destroy()
-        vector = self.internal.displacement.x.petsc_vec.duplicate()
-        try:
-            vector.set(0)
-            petsc.set_bc(vector, bcs)
-            digest.update(_owned_dirichlet_dofs(bcs).tobytes())
-            digest.update(vector.array.tobytes())
-        finally:
-            vector.destroy()
+                _dual.release(vector)
+        from .constraints import apply_dirichlet_bcs
+        from .kernel.dofs import owned_array
+        probe = fem.Function(self.internal.displacement.function_space)
+        apply_dirichlet_bcs(probe, bcs)
+        digest.update(_owned_dirichlet_dofs(bcs).tobytes())
+        digest.update(owned_array(probe).tobytes())
         # The checkpoint auxiliary record is shared by all ranks. Retain the
         # ordered partition identities; this is deliberately not portable.
         partitions = self.internal.comm.allgather(digest.hexdigest())
@@ -103,12 +102,12 @@ class _Residual:
             if self.external is not None:
                 force = operators.assemble_vector(self.external)
                 try:
-                    vector.axpy(-1, force)
+                    _dual.accumulate(vector, -1, force)
                 finally:
-                    force.destroy()
+                    _dual.release(force)
 
             def check_finite():
-                if not np.all(np.isfinite(vector.array)):
+                if not np.all(np.isfinite(_dual.owned(vector))):
                     raise ValueError(
                         "Non-finite explicit-body residual or external load."
                     )
@@ -120,22 +119,28 @@ class _Residual:
             )
             return vector
         except Exception:
-            vector.destroy()
+            _dual.release(vector)
             raise
 
-    def snapshot(self):
+    def _identity_record(self):
         return {
-            "schema": getattr(
-                self.internal, "schema", "agentfem.uniform-hex-elastic.v1"
-            ),
+            "schema": getattr(self.internal, "schema", "agentfem.uniform-hex-elastic.v1"),
             "operator_identity": self.identity,
             "cohesive": None if self.cohesive is None else self.cohesive.snapshot(),
-            **(
-                {"material": self.internal.material_batch.snapshot()}
-                if getattr(self.internal, "material_batch", None) is not None
-                else {}
-            ),
         }
+
+    def _snapshot(self, *, transaction):
+        record = self._identity_record()
+        batch = getattr(self.internal, "material_batch", None)
+        if batch is not None:
+            record["material"] = batch.transaction_snapshot() if transaction else batch.snapshot()
+        return record
+
+    def snapshot(self):
+        return self._snapshot(transaction=False)
+
+    def transaction_snapshot(self):
+        return self._snapshot(transaction=True)
 
     def summary(self):
         return {
@@ -152,14 +157,13 @@ class _Residual:
             self.internal.trial_time = float(time)
 
     def restore(self, record):
-        expected = self.snapshot()
-        if {k: v for k, v in record.items() if k != "material"} != {
-            k: v for k, v in expected.items() if k != "material"
-        } or ("material" in record) != ("material" in expected):
+        batch = getattr(self.internal, "material_batch", None)
+        if ({k: v for k, v in record.items() if k != "material"} != self._identity_record()
+                or ("material" in record) != (batch is not None)):
             raise ValueError("Explicit-body checkpoint operator identity mismatch.")
-        if "material" in expected:
-            self.internal.material_batch.restore(record["material"])
-            self.internal.trial_time = self.internal.material_batch.time
+        if batch is not None:
+            batch.restore(record["material"])
+            self.internal.trial_time = batch.time
         if self.cohesive is not None:
             self.cohesive.rollback()
             self.cohesive.restore(record["cohesive"])
@@ -178,6 +182,12 @@ class _Residual:
 
 
 class _Energy:
+    _energy_channels = (
+        "strain_energy", "hourglass_energy", "kinetic_energy", "total_mechanical_energy",
+        "total_discrete_energy", "accounted_internal_kinetic_energy",
+        "cohesive_stored_energy", "material_dissipation",
+    )
+
     def __init__(self, internal, cohesive=None):
         self.internal = internal
         self.cohesive = cohesive

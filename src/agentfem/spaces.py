@@ -60,6 +60,18 @@ def locate_input_nodes(space, input_node_indices):
     return np.frombuffer(selected.tobytes(), dtype=selected.dtype)
 
 
+def _shell_space(domain):
+    domain = _domain(domain)
+    if domain.topology.cell_type.name == "triangle":
+        return triangular_shell_space(domain)
+    if domain.topology.cell_type.name != "quadrilateral" or domain.geometry.dim != 3:
+        raise ValueError("Use a triangle or quadrilateral shell midsurface embedded in 3D.")
+    if domain.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1:
+        raise ValueError("Four-node shells require degree-one quadrilateral geometry.")
+    q = basix.ufl.element("P", "quadrilateral", 1, shape=(3,))
+    return fem.functionspace(domain, basix.ufl.mixed_element([q, q]))
+
+
 def triangular_shell_space(domain):
     """Quadratic displacement and CR1 rotation on a triangle embedded in 3D."""
     domain = _domain(domain)

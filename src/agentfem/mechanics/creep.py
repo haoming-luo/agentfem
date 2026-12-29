@@ -13,11 +13,13 @@ import warnings
 
 import numpy as np
 import ufl
-from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
+from dolfinx import default_scalar_type, fem, has_petsc
 from mpi4py import MPI
-from petsc4py import PETSc
 
+if has_petsc:
+    from dolfinx.fem import petsc as fem_petsc
+
+from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import _axisymmetric
 from .._mpi_collectives import object_allgather
 from .. import amplitudes
@@ -25,7 +27,9 @@ from .. import checkpointing
 from .. import procedures
 from .. import steps as step_controls
 from .._problem_fields import compiled_reaction_field
-from ..assembly import _assemble_newton_rhs
+from ..backends import _newton
+from ..backends._compiled_forms import compile_integral
+from ..forms import _material_equilibrium
 from ..constitutive import elasticity
 from ..constitutive.creep import IsotropicCreepMaterial
 from ..constitutive._creep_plasticity import CreepPlasticityMaterial
@@ -38,7 +42,7 @@ from ..constitutive.quadrature import (
 from ..diagnostics import _step_reporter
 from ..events import SolveEvent
 from ..solvers import NewtonSolverOptions, newton, solve_matrix_system, create_ksp
-from ._incremental_runtime import (
+from ..kernel._incremental_runtime import (
     NewtonCorrection,
     NewtonEvaluation,
     NewtonEvaluationRejection,
@@ -351,6 +355,13 @@ class ImplicitCreepStep:
         self._strain_evaluator = self.state.compile_strain(
             elasticity.strain(self.solution, study=self.study)
         )
+        if self.external_force is not None:
+            expr = self.external_force.expression
+            if has_petsc:
+                self._load_form = fem.form(expr)
+            else:
+                from ..backends._serial_linear import _terms
+                self._load_form = _terms(expr, self.solution.function_space)
         domain = self.solution.function_space.mesh
         element_degree = int(self.solution.function_space.element.basix_element.degree)
         reduced_tensor_rule = (
@@ -395,6 +406,7 @@ class ImplicitCreepStep:
                 channels["TEMP"] = {"shape": [], "unit": "K", "measure": "absolute temperature at the same integration point"}
             self._point_history = _MaterialPointRecorder(
                 self.material_points, self.state.stress, channels=channels, time_unit=self.time_unit,
+                regions=self.material if isinstance(self.material, QuadratureMaterialMap) else None,
                 scientific_identity={"step": self._portable_checkpoint_identity(),
                                      "units": None if self.unit_system is None else self.unit_system.summary()},
             )
@@ -430,7 +442,7 @@ class ImplicitCreepStep:
         # whose accepted point histories they cannot preserve.
         if not self.material_points:
             return {}
-        return {"material_points": [{"name": item.name, "cell": item.cell, "point": item.point}
+        return {"material_points": [item.selection()
                                     for item in self.material_points],
                 "point_history_units": None if self.unit_system is None else self.unit_system.summary()}
 
@@ -461,7 +473,10 @@ class ImplicitCreepStep:
         self._mechanical_solver_options = None
         self._mechanical_matrix = None
         try:
-            return self._solve_path(until=until)
+            # Thermal corrections have their own operator. Share only the
+            # mechanical analysis across the coupled iterations of this run.
+            with _newton.correction_plan(self.solver_options) as plan:
+                return self._solve_path(until=until, plan=plan)
         finally:
             if self._mechanical_ksp is not None:
                 self._mechanical_ksp.destroy()
@@ -475,7 +490,7 @@ class ImplicitCreepStep:
             finally:
                 self._mechanical_solve_active = False
 
-    def _solve_path(self, *, until: float | None = None):
+    def _solve_path(self, *, until: float | None = None, plan=None):
 
         self._validate_point_history()
         selected_until = self.duration if until is None else float(until)
@@ -508,11 +523,15 @@ class ImplicitCreepStep:
             ),
         )
         self._apply_loading(self.accepted_time)
-        self.state.refresh_response(
-            self.state.evaluate_strain(self._strain_evaluator),
-            self.material,
-            temperature_values=self._temperature_values(),
-        )
+        # A resumed window already has an accepted response (also after
+        # checkpoint restore). Recomputing it discards the algorithmic tangent
+        # before the first rollback snapshot.
+        if self.accepted_time == 0.:
+            self.state.refresh_response(
+                self.state.evaluate_strain(self._strain_evaluator),
+                self.material,
+                temperature_values=self._temperature_values(),
+            )
         if not self.energy_history:
             self._initial_elastic_energy = (
                 self._elastic_strain_energy() if self.accepted_time == 0.0 else None
@@ -584,6 +603,7 @@ class ImplicitCreepStep:
                 info = self._solve_increment(
                     increment=increment,
                     attempt=attempt,
+                    shared_plan=plan,
                     start_factor=accepted_factor,
                     target_factor=target_factor,
                     start_time=start_time,
@@ -718,6 +738,8 @@ class ImplicitCreepStep:
                 continue
 
             restore_trial()
+            if plan is not None:
+                plan.close()
             if not isinstance(self.incrementation, step_controls.AutomaticIncrementation):
                 reason = info.rejection_reason or "global Newton did not converge"
                 self._fail(reporter, info,
@@ -897,6 +919,7 @@ class ImplicitCreepStep:
         start_time: float,
         end_time: float,
         reporter,
+        shared_plan=None,
     ) -> CreepIncrementInfo:
         # Search on the affine space of this increment's prescribed values.
         # Otherwise the lifted RHS at an old (inadmissible) displacement can
@@ -914,8 +937,7 @@ class ImplicitCreepStep:
                 self.state.evaluate_strain(self._strain_evaluator)
                 - self.state.creep_strain.values
             )
-        fem_petsc.set_bc(self.solution.x.petsc_vec, self.bcs)
-        self.solution.x.scatter_forward()
+        self._free = _newton.constrain(self.solution, self.bcs, self.solver_options)
         if self._increment_field is not None:
             self._increment_field.x.array[:] = self.solution.x.array - origin
             self._increment_field.x.scatter_forward()
@@ -963,48 +985,14 @@ class ImplicitCreepStep:
         def correct(evaluation, _iteration):
             nonlocal latest_update
             latest_update = evaluation.payload
-            if self._mechanical_matrix is None:
-                self._mechanical_matrix = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
+            if self._free is None and plan is None:
+                direction, reason = self._petsc_direction(evaluation)
             else:
-                self._mechanical_matrix.zeroEntries()
-                fem_petsc.assemble_matrix(self._mechanical_matrix, self.tangent_form, bcs=self.bcs)
-            tangent = self._mechanical_matrix
-            correction = None
-            try:
-                tangent.assemble()
-                correction = evaluation.residual.duplicate()
-                correction.set(0.0)
-                if (self._mechanical_ksp is not None
-                        and self._mechanical_solver_options != self.solver_options.linear_solver):
-                    self._mechanical_ksp.destroy()
-                    self._mechanical_ksp = None
-                if self._mechanical_ksp is None:
-                    self._mechanical_ksp = create_ksp(tangent.comm, self.solver_options.linear_solver)
-                    self._mechanical_solver_options = self.solver_options.linear_solver
-                linear_info = solve_matrix_system(
-                    tangent,
-                    evaluation.residual,
-                    correction,
-                    self.solver_options.linear_solver,
-                    ksp=self._mechanical_ksp,
-                    raise_on_failure=False,
-                )
-                if not linear_info.converged:
-                    # A failed factorization cannot serve the next cutback.
-                    self._mechanical_ksp.destroy()
-                    self._mechanical_ksp = None
-                    return NewtonCorrection(
-                        False,
-                        step_length=0.0,
-                        rejection_reason=(
-                            "linear correction failed: KSP reason "
-                            f"{linear_info.converged_reason}"
-                        ),
-                    )
-                direction = correction.array_r.copy()
-            finally:
-                if correction is not None:
-                    correction.destroy()
+                direction, reason = _newton.correction_direction(
+                    self.tangent_form, self.bcs, evaluation.residual, self.solver_options,
+                    self._free, plan=plan)
+            if reason:
+                return NewtonCorrection(False, step_length=0., rejection_reason=reason)
             iterate = self.solution if self._increment_field is None else self._increment_field
             base = iterate.x.array.copy()
             alpha, accepted_trial = self._line_search(
@@ -1043,13 +1031,14 @@ class ImplicitCreepStep:
                 ),
             )
 
-        outcome = run_newton_attempt(
-            self.solver_options,
-            evaluate=evaluate,
-            correct=correct,
-            release=lambda residual: residual.destroy(),
-            on_iteration=report_iteration,
-        )
+        with _newton.correction_plan(self.solver_options, shared_plan) as plan:
+            outcome = run_newton_attempt(
+                self.solver_options,
+                evaluate=evaluate,
+                correct=correct,
+                release=_newton.release,
+                on_iteration=report_iteration,
+            )
         update_info = outcome.payload or default_update_info
         rejection_reason = outcome.rejection_reason
         if rejection_reason == "maximum nonlinear iterations reached":
@@ -1075,6 +1064,44 @@ class ImplicitCreepStep:
             rejection_reason=rejection_reason,
         )
 
+    def _petsc_direction(self, evaluation):
+        """Reuse the matrix graph and KSP, never a failed factorization."""
+        if self._mechanical_matrix is None:
+            self._mechanical_matrix = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
+        else:
+            self._mechanical_matrix.zeroEntries()
+            fem_petsc.assemble_matrix(self._mechanical_matrix, self.tangent_form, bcs=self.bcs)
+        tangent = self._mechanical_matrix
+        correction = None
+        try:
+            tangent.assemble()
+            correction = evaluation.residual.duplicate()
+            correction.set(0.0)
+            if (self._mechanical_ksp is not None
+                    and self._mechanical_solver_options != self.solver_options.linear_solver):
+                self._mechanical_ksp.destroy()
+                self._mechanical_ksp = None
+            if self._mechanical_ksp is None:
+                self._mechanical_ksp = create_ksp(tangent.comm, self.solver_options.linear_solver)
+                self._mechanical_solver_options = self.solver_options.linear_solver
+            linear_info = solve_matrix_system(
+                tangent,
+                evaluation.residual,
+                correction,
+                self.solver_options.linear_solver,
+                ksp=self._mechanical_ksp,
+                raise_on_failure=False,
+            )
+            if not linear_info.converged:
+                # A failed factorization cannot serve the next cutback.
+                self._mechanical_ksp.destroy()
+                self._mechanical_ksp = None
+                return None, f"linear correction failed: KSP reason {linear_info.converged_reason}"
+            return correction.array_r.copy(), None
+        finally:
+            if correction is not None:
+                correction.destroy()
+
     def _line_search(
         self,
         base,
@@ -1099,7 +1126,7 @@ class ImplicitCreepStep:
             rhs, trial_norm = self._correction_rhs()
             if np.isfinite(trial_norm) and trial_norm < base_norm:
                 return alpha, NewtonEvaluation(update_info, rhs, trial_norm)
-            rhs.destroy()
+            _newton.release(rhs)
             alpha *= options.line_search_reduction
         assign_trial(base, direction, 0.0)
         self.state.rollback()
@@ -1111,21 +1138,16 @@ class ImplicitCreepStep:
         self.solution.x.scatter_forward()
 
     def _correction_rhs(self):
-        return _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
+        return _newton.correction_rhs(
+            self.residual_form, self.tangent_form, self.bcs, self.solution, self._free)
 
     def _apply_loading(self, physical_time: float) -> None:
         validate_temperature_time_unit(self.temperature, self.time_unit)
         if self.temperature is not None and hasattr(self.temperature, "apply"):
             self.temperature.apply(physical_time)
         value = self.amplitude(physical_time)
-        self.load_factor.value = PETSc.ScalarType(value)
-        for constant, target, _bc in self.prescribed_values:
-            selected = value * target
-            constant.value = (
-                PETSc.ScalarType(selected.item())
-                if selected.ndim == 0 or selected.size == 1
-                else np.asarray(selected, dtype=PETSc.ScalarType)
-            )
+        self.load_factor.value = default_scalar_type(value)
+        _scale_prescribed_values(self.prescribed_values, value)
         for constraint in self.time_dependent_constraints:
             constraint.update(physical_time)
 
@@ -1217,7 +1239,7 @@ class ImplicitCreepStep:
                 if stress_contraction else scratch.function
             )
             weight = _axisymmetric.integration_weight(self.solution, self.study)
-            integral = fem.form(weight * density * self.state.measure)
+            integral = compile_integral(weight * density * self.state.measure, self.solution.function_space)
             cached = (scratch, integral)
             self._energy_integrals[stress_contraction] = cached
         scratch, integral = cached
@@ -1319,11 +1341,8 @@ class ImplicitCreepStep:
     ) -> float | None:
         if self.external_force is None:
             return None
-        vector = fem_petsc.assemble_vector(fem.form(self.external_force.expression))
-        vector.ghostUpdate(
-            addv=PETSc.InsertMode.ADD,
-            mode=PETSc.ScatterMode.REVERSE,
-        )
+        vector = compiled_reaction_field(
+            self._load_form, self.solution, name="applied_load").x.array
         index_map = self.solution.function_space.dofmap.index_map
         owned = int(index_map.size_local) * int(
             self.solution.function_space.dofmap.index_map_bs
@@ -1331,8 +1350,7 @@ class ImplicitCreepStep:
         delta = self.solution.x.array[:owned] - np.asarray(
             previous_displacement
         )[:owned]
-        local = float(np.vdot(vector.array_r[:owned], delta).real)
-        vector.destroy()
+        local = float(np.vdot(vector[:owned], delta).real)
         unit_work = float(self.state.domain.comm.allreduce(local))
         return 0.5 * (previous_amplitude + current_amplitude) * unit_work
 
@@ -1798,6 +1816,8 @@ class ImplicitCreepStep:
         selected_output_fields = tuple(fields) or tuple(output_fields)
 
         solution = self.solve() if self.accepted_time < self.duration else self.solution
+        if not self.last_solve_info.completed_step:
+            raise RuntimeError("Cannot publish an incomplete creep path. Inspect last_solve_info.")
         result = from_solution(
             solution,
             name=self.name,
@@ -2104,6 +2124,7 @@ class ImplicitCreepStep:
     def summary(self) -> dict[str, object]:
         return {
             "kind": "implicit_creep_step",
+            "equilibrium": _newton.equilibrium_info(self.solver_options),
             "name": self.name,
             "study": None if self.study is None else self.study.summary(),
             "procedure": self.procedure.summary(),
@@ -2264,21 +2285,16 @@ def implicit_creep_step(
         if amplitude is None
         else amplitudes.as_amplitude(amplitude, name="creep_load_amplitude")
     )
-    load_factor = fem.Constant(domain, PETSc.ScalarType(selected_amplitude(0.0)))
+    load_factor = fem.Constant(domain, default_scalar_type(selected_amplitude(0.0)))
     strain_test = elasticity.strain(displacement.test, study=study)
     strain_trial = elasticity.strain(displacement.trial, study=study)
     stress = state.stress.function
     tangent = state.tangent.function
-    i, j, k, l = ufl.indices(4)
-    tangent_action = ufl.as_tensor(
-        tangent[i, j, k, l] * strain_trial[k, l],
-        (i, j),
-    )
     weight = _axisymmetric.integration_weight(displacement.value, study)
-    residual = weight * ufl.inner(stress, strain_test) * state.measure
+    residual, jacobian = _material_equilibrium(
+        stress, tangent, strain_test, strain_trial, state.measure, weight)
     if external_force is not None:
         residual -= load_factor * external_force.expression
-    jacobian = weight * ufl.inner(tangent_action, strain_test) * state.measure
     selected_bcs = []
     prescribed_values = []
     time_dependent_constraints = []
@@ -2307,13 +2323,15 @@ def implicit_creep_step(
                     )
         else:
             selected_bcs.append(item)
+    options = newton() if solver_options is None else solver_options
+    r, j = _newton.prepare(residual, jacobian, displacement.value, selected_bcs, options)
     return ImplicitCreepStep(
         name=name,
         solution=displacement.value,
         material=material,
         state=state,
-        residual_form=fem.form(residual),
-        tangent_form=fem.form(jacobian),
+        residual_form=r,
+        tangent_form=j,
         external_force=external_force,
         load_factor=load_factor,
         amplitude=selected_amplitude,
@@ -2326,7 +2344,7 @@ def implicit_creep_step(
         time_dependent_constraints=tuple(time_dependent_constraints),
         duration=duration,
         incrementation=step_controls.normalize(incrementation),
-        solver_options=newton() if solver_options is None else solver_options,
+        solver_options=options,
         creep_strain_error_tolerance=creep_strain_error_tolerance,
         time_unit=time_unit,
         material_points=material_points,

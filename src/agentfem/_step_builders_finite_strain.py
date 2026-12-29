@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ._model_support import asset_tuple as _as_tuple
+from ._model_support import domain as _domain
 from . import constraints as constraint_api
 from . import loads as load_api
 
@@ -242,8 +244,7 @@ def hyperelastic(
     """Build displacement-based finite-strain equilibrium."""
 
     import ufl
-    from dolfinx import fem
-    from petsc4py import PETSc
+    from dolfinx import default_scalar_type, fem
 
     from . import problems
     from .constitutive import hyperelasticity
@@ -359,7 +360,7 @@ def hyperelastic(
             name=name,
         )
     else:
-        load_factor = fem.Constant(_domain(model.mesh), PETSc.ScalarType(0.0))
+        load_factor = fem.Constant(_domain(model.mesh), default_scalar_type(0.0))
         residual = _load_path_residual(model, target, internal_residual, load_factor)
         jacobian = hyperelasticity.tangent(residual, target.value, target.trial)
 
@@ -706,22 +707,6 @@ def _reject_unconsumed_boundary_models(model, *, provider: str) -> None:
         "Use a provider that explicitly owns their residual, tangent, dual "
         "reaction, work and energy semantics."
     )
-
-
-def _as_tuple(item) -> tuple:
-    if item is None:
-        return ()
-    if isinstance(item, tuple):
-        return item
-    if isinstance(item, list):
-        return tuple(item)
-    return (item,)
-
-
-def _domain(mesh):
-    if mesh is None:
-        return None
-    return getattr(mesh, "domain", mesh)
 
 
 __all__ = ()

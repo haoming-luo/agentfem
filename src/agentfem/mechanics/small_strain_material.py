@@ -11,22 +11,22 @@ import json
 from pathlib import Path
 
 import numpy as np
-import ufl
-from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
-from petsc4py import PETSc
+from dolfinx import default_scalar_type, fem, has_petsc
 
+from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import amplitudes, checkpointing, procedures
 from .. import steps as step_controls
+from .._mpi_collectives import object_allgather
 from .._problem_fields import compiled_reaction_field
-from ..assembly import _assemble_newton_rhs
+from ..backends import _newton
+from ..forms import _material_equilibrium
 from ..constitutive import elasticity
 from ..constitutive.material_driver import SmallStrainMaterialQuadratureResponse
 from ..constitutive.small_strain_user_material import SmallStrainUserMaterial
 from ..diagnostics import _step_reporter
 from ..events import SolveEvent
-from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
-from ._incremental_runtime import (
+from ..solvers import NewtonSolverOptions, newton
+from ..kernel._incremental_runtime import (
     NewtonCorrection,
     NewtonEvaluation,
     run_newton_attempt,
@@ -48,6 +48,7 @@ class SmallStrainMaterialIncrementInfo:
     minimum_suggested_time_scale: float = 1.0
     applicability_counts: dict[str, int] = field(default_factory=dict)
     rejection_reason: str | None = None
+    applicability_scope: str | None = None
 
     def as_dict(self) -> dict[str, object]:
         finite = lambda value: float(value) if np.isfinite(value) else None
@@ -63,6 +64,7 @@ class SmallStrainMaterialIncrementInfo:
             "residual_norm": finite(self.residual_norm),
             "minimum_suggested_time_scale": finite(self.minimum_suggested_time_scale),
             "applicability_counts": dict(self.applicability_counts),
+            "applicability_scope": self.applicability_scope,
             "rejection_reason": self.rejection_reason,
         }
 
@@ -93,6 +95,7 @@ class SmallStrainMaterialIncrementInfo:
                 for name, value in record.get("applicability_counts", {}).items()
             },
             rejection_reason=record.get("rejection_reason"),
+            applicability_scope=record.get("applicability_scope"),
         )
 
 
@@ -170,6 +173,7 @@ class SmallStrainMaterialStep:
         default=None, init=False
     )
     next_increment_size: float | None = field(default=None, init=False)
+    _free: object = field(default=None, init=False, repr=False)
     _strain_evaluator: object = field(init=False, repr=False)
     _accepted_strain: np.ndarray = field(init=False, repr=False)
     _trial_result: object | None = field(default=None, init=False, repr=False)
@@ -212,19 +216,22 @@ class SmallStrainMaterialStep:
         )
 
     def __post_init__(self) -> None:
-        from ._prescribed_temperature import freeze_uniform_temperature
+        from ._prescribed_temperature import bind_temperature, validate_temperature
+        from .._prescribed_fields import PrescribedField
 
         state_names = [v.output_name or v.name for v in self.material.state_schema.variables]
         reserved = {"S", "E", "RF", "TEMP", "SENER", "DENER_INC", self.solution.name}
         published = [*reserved, *(f"{name}_CELL" for name in ("S", "SENER", "DENER_INC"))]
+        if isinstance(self.temperature, PrescribedField):
+            published.append("TEMP_CELL")
         for name in state_names:
             if name in published or f"{name}_CELL" in published:
                 raise ValueError("Material state output names collide with reserved or recovered fields.")
             published.extend((name, f"{name}_CELL"))
         if self.temperature is not None and self.duration is None:
             raise ValueError("Prescribed temperature requires a physical duration.")
-        self._temperature_input = freeze_uniform_temperature(
-            self.temperature, self.duration, time_unit=self.time_unit
+        self._temperature_input = bind_temperature(
+            validate_temperature(self.temperature, self.duration, self.time_unit), self.state
         )
         if self._temperature_input is not None and any(
             (variable.output_name or variable.name) == "TEMP"
@@ -269,7 +276,9 @@ class SmallStrainMaterialStep:
                 channels["TEMP"] = {
                     "shape": [],
                     "unit": "K",
-                    "measure": "prescribed uniform temperature; no heat solve",
+                    "measure": ("prescribed absolute temperature at material point"
+                                if isinstance(self.temperature, PrescribedField) else
+                                "prescribed uniform temperature; no heat solve"),
                 }
             for variable in self.material.state_schema.variables:
                 name = variable.output_name or variable.name
@@ -304,7 +313,7 @@ class SmallStrainMaterialStep:
             )
         return {
             "material_points": [
-                {"name": item.name, "cell": item.cell, "point": item.point}
+                item.selection()
                 for item in self.material_points
             ],
             "point_history_units": None
@@ -325,7 +334,9 @@ class SmallStrainMaterialStep:
             "E": strain[indices],
         }
         if self._temperature_input is not None:
-            values["TEMP"] = np.full(len(indices), self._temperature_input.at(time))
+            values["TEMP"] = np.broadcast_to(
+                self._temperature_input.at(time), (self.state.reference_field.point_count,)
+            )[indices]
         for variable in self.material.state_schema.variables:
             values[variable.output_name or variable.name] = self.state.trial[
                 variable.name
@@ -423,6 +434,10 @@ class SmallStrainMaterialStep:
         return self._trial_result
 
     def solve(self, *, until: float = 1.0):
+        with _newton.correction_plan(self.solver_options) as plan:
+            return self._solve_path(until, plan)
+
+    def _solve_path(self, until, plan):
         self._check_physical_identity()
         selected_until = float(until)
         if not self.accepted_load_factor < selected_until <= 1.0:
@@ -512,6 +527,7 @@ class SmallStrainMaterialStep:
                     start_factor=accepted_factor,
                     target_factor=target,
                     reporter=reporter,
+                    plan=plan,
                 )
             except RuntimeError as exc:
                 info = SmallStrainMaterialIncrementInfo(
@@ -599,6 +615,8 @@ class SmallStrainMaterialStep:
             self.response.restore(state)
             self._accepted_strain = old_strain
             self._apply_loading(accepted_factor)
+            if plan is not None:
+                plan.close()
             if old_response is not None:
                 self._restore_response(old_response)
             else:
@@ -664,8 +682,12 @@ class SmallStrainMaterialStep:
         return self.solution
 
     def _solve_increment(
-        self, *, increment, attempt, start_factor, target_factor, reporter
+        self, *, increment, attempt, start_factor, target_factor, reporter, plan=None
     ):
+        # Preserve PETSc lifting. The serial path restricts corrections to free rows.
+        if not has_petsc:
+            self._free = _newton.constrain(self.solution, self.bcs, self.solver_options)
+
         def evaluate():
             result = self._update_material(
                 time=target_factor,
@@ -675,26 +697,12 @@ class SmallStrainMaterialStep:
             return NewtonEvaluation(result, rhs, norm)
 
         def correct(evaluation, _iteration):
-            tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            correction = None
-            try:
-                tangent.assemble()
-                correction = evaluation.residual.duplicate()
-                correction.set(0.0)
-                linear = solve_matrix_system(
-                    tangent, evaluation.residual, correction,
-                    self.solver_options.linear_solver, raise_on_failure=False,
-                )
-                direction = correction.array_r.copy() if linear.converged else None
-            finally:
-                if correction is not None:
-                    correction.destroy()
-                tangent.destroy()
-            if not linear.converged:
-                return NewtonCorrection(
-                    False,
-                    rejection_reason="linear correction solve did not converge",
-                )
+            direction, reason = _newton.correction_direction(
+                self.tangent_form, self.bcs, evaluation.residual, self.solver_options, self._free,
+                plan=plan,
+            )
+            if reason:
+                return NewtonCorrection(False, rejection_reason=reason)
             base = self.solution.x.array.copy()
             alpha, accepted_trial = self._line_search(
                 base,
@@ -736,10 +744,14 @@ class SmallStrainMaterialStep:
             self.solver_options,
             evaluate=evaluate,
             correct=correct,
-            release=lambda residual: residual.destroy(),
+            release=_newton.release,
             on_iteration=report_iteration,
         )
-        summary = outcome.payload.summary() if outcome.payload is not None else {}
+        payload = outcome.payload
+        counts, scale = self._global_material_status(
+            () if payload is None else payload.applicability,
+            1.0 if payload is None else payload.minimum_suggested_time_scale,
+        )
         return SmallStrainMaterialIncrementInfo(
             increment=increment,
             attempt=attempt,
@@ -749,11 +761,27 @@ class SmallStrainMaterialStep:
             iterations=outcome.iterations,
             initial_residual_norm=outcome.initial_residual_norm,
             residual_norm=outcome.residual_norm,
-            minimum_suggested_time_scale=float(
-                summary.get("minimum_suggested_time_scale", 1.0)
-            ),
-            applicability_counts=dict(summary.get("applicability_counts", {})),
+            minimum_suggested_time_scale=scale,
+            applicability_counts=counts,
+            applicability_scope="global_owned",
             rejection_reason=outcome.rejection_reason,
+        )
+
+    def _global_material_status(self, applicability, scale=1.0):
+        # All ranks must take the same cutback branch. Count each physical
+        # point just once, but respect even a conservative ghost scale.
+        domain = self.solution.function_space.mesh
+        cells = domain.topology.index_map(domain.topology.dim).size_local
+        owned = cells * len(self.response.cauchy_stress.points)
+        statuses = applicability[:owned]
+        counts = {
+            key: statuses.count(key)
+            for key in ("in_domain", "warning", "out_of_domain", "invalid_state")
+        }
+        reports = object_allgather(domain.comm, (counts, scale))
+        return (
+            {key: sum(row[key] for row, _ in reports) for key in counts},
+            min(value for _, value in reports),
         )
 
     def _line_search(self, base, direction, base_norm, time, time_increment):
@@ -767,7 +795,7 @@ class SmallStrainMaterialStep:
             rhs, norm = self._correction_rhs()
             if np.isfinite(norm) and norm < base_norm:
                 return alpha, (result, rhs, norm)
-            rhs.destroy()
+            _newton.release(rhs)
             alpha *= self.solver_options.line_search_reduction
         self.solution.x.array[:] = base
         self.solution.x.scatter_forward()
@@ -780,23 +808,17 @@ class SmallStrainMaterialStep:
         self.solution.x.scatter_forward()
 
     def _correction_rhs(self):
-        return _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
+        return _newton.correction_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution, self._free)
 
     def _reporter(self):
         return _step_reporter(self.execution_events, self.progress, self.solution, status_file=self.status_file)
 
     def _set_prescribed_factor(self, factor):
-        for constant, target, _bc in self.prescribed_values:
-            selected = float(factor) * target
-            constant.value = (
-                PETSc.ScalarType(selected.item())
-                if selected.ndim == 0 or selected.size == 1
-                else np.asarray(selected, dtype=PETSc.ScalarType)
-            )
+        _scale_prescribed_values(self.prescribed_values, float(factor))
 
     def _apply_loading(self, coordinate):
         value = self.amplitude(coordinate)
-        self.load_factor.value = PETSc.ScalarType(value)
+        self.load_factor.value = default_scalar_type(value)
         self._set_prescribed_factor(value)
 
     def _emit(self, reporter, event):
@@ -876,20 +898,26 @@ class SmallStrainMaterialStep:
         )
         add_execution_trace(result, self.execution_events)
         if self._temperature_input is not None:
-            thermal_field = fem.Function(
-                fem.functionspace(self.solution.function_space.mesh, ("DG", 0)),
-                name="TEMP",
-            )
-            thermal_field.x.array[:] = self._temperature_input.at(self.time)
-            thermal_field.x.scatter_forward()
-            result.add_field(
-                "TEMP",
-                thermal_field,
-                unit="K",
-                location="cells",
-                description="Accepted prescribed uniform temperature; no heat solve.",
-                processing={"method": "prescribed_uniform_input", "committed": True},
-            )
+            from .._prescribed_fields import FrozenPrescribedField
+            from ._prescribed_temperature import add_spatial_temperature
+
+            if isinstance(self._temperature_input, FrozenPrescribedField):
+                add_spatial_temperature(result, self._temperature_input, self.time, self.state)
+            else:
+                thermal_field = fem.Function(
+                    fem.functionspace(self.solution.function_space.mesh, ("DG", 0)),
+                    name="TEMP",
+                )
+                thermal_field.x.array[:] = self._temperature_input.at(self.time)
+                thermal_field.x.scatter_forward()
+                result.add_field(
+                    "TEMP",
+                    thermal_field,
+                    unit="K",
+                    location="cells",
+                    description="Accepted prescribed uniform temperature; no heat solve.",
+                    processing={"method": "prescribed_uniform_input", "committed": True},
+                )
             result.metadata["prescribed_temperature"] = (
                 self._temperature_input.summary()
             )
@@ -942,7 +970,7 @@ class SmallStrainMaterialStep:
                 "postprocessed": False,
             },
         )
-        counts = self.response.summary()["applicability_counts"]
+        counts, _ = self._global_material_status(self.response.last_applicability)
         result.add_quantities(
             {f"material_points_{name}": value for name, value in counts.items()},
             kind="diagnostic",
@@ -1293,7 +1321,7 @@ class SmallStrainMaterialStep:
                     )
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
-        errors = [item for item in comm.allgather(error) if item]
+        errors = [item for item in object_allgather(comm, error) if item]
         if errors:
             raise ValueError("Small-strain checkpoint validation failed: " + errors[0])
         load_portable_state_bundle(
@@ -1315,7 +1343,7 @@ class SmallStrainMaterialStep:
         boundary_matches = np.allclose(
             prescribed, self.solution.x.array, rtol=1e-12, atol=1e-13
         )
-        if not all(comm.allgather(bool(boundary_matches))):
+        if not all(object_allgather(comm, bool(boundary_matches))):
             raise ValueError(
                 "Checkpoint displacement violates its accepted boundary state."
             )
@@ -1519,19 +1547,15 @@ def small_strain_material_step(
     )
     if not np.isclose(selected_amplitude(0.0), 0.0):
         raise ValueError("A material Step load amplitude must start at zero.")
-    load_factor = fem.Constant(domain, PETSc.ScalarType(0.0))
+    load_factor = fem.Constant(domain, default_scalar_type(0.0))
     strain_test = elasticity.strain(displacement.test, study=study)
     strain_trial = elasticity.strain(displacement.trial, study=study)
-    i, j, k, l = ufl.indices(4)
-    tangent_action = ufl.as_tensor(
-        response.tangent.function[i, j, k, l] * strain_trial[k, l], (i, j)
-    )
-    residual = (
-        ufl.inner(response.cauchy_stress.function, strain_test) * response.measure
+    residual, jacobian = _material_equilibrium(
+        response.cauchy_stress.function, response.tangent.function,
+        strain_test, strain_trial, response.measure,
     )
     if external_force is not None:
         residual -= load_factor * external_force.expression
-    jacobian = ufl.inner(tangent_action, strain_test) * response.measure
     bcs, prescribed = [], []
     for item in constraints or ():
         if hasattr(item, "bcs"):
@@ -1553,19 +1577,21 @@ def small_strain_material_step(
         raise NotImplementedError(
             "Physical-time materials require inspectable strong displacement constraints."
         )
+    options = newton() if solver_options is None else solver_options
+    r, j = _newton.prepare(residual, jacobian, displacement.value, bcs, options)
     return SmallStrainMaterialStep(
         name=name,
         solution=displacement.value,
         material=material,
         response=response,
-        residual_form=fem.form(residual),
-        tangent_form=fem.form(jacobian),
+        residual_form=r,
+        tangent_form=j,
         load_factor=load_factor,
         amplitude=selected_amplitude,
         bcs=tuple(bcs),
         prescribed_values=tuple(prescribed),
         incrementation=step_controls.normalize(incrementation),
-        solver_options=newton() if solver_options is None else solver_options,
+        solver_options=options,
         duration=duration,
         time_unit=time_unit,
         temperature=temperature,

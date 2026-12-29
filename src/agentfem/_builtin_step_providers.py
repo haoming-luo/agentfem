@@ -14,6 +14,7 @@ from typing import Mapping
 import numpy as np
 
 from ._j2_integration_options import integration_rejection_reason as _finite_j2_integration_rejection_reason
+from ._step_hex_providers import explicit_hex_providers as _explicit_hex_providers
 from ._step_provider_support import (
     COMMON_STEP_OPTIONS as _COMMON_STEP_OPTIONS,
     all_materials_support as _all_materials_support,
@@ -44,7 +45,15 @@ def _accept_shell_load(model, request):
     if getattr(getattr(model, "study", None), "assumption", None) != "shell":
         return False
     from .operators._plastic_shell import PlasticShellAssembly
-    return isinstance(request.target, PlasticShellAssembly) and _procedure_method(model, request) == "newton"
+    return (isinstance(request.target, PlasticShellAssembly)
+            and _procedure_method(model, request) == "newton" and not _shell_rule_rejection(model, request))
+
+
+def _shell_rule_rejection(model, request):
+    if getattr(getattr(model, "study", None), "assumption", None) == "shell":
+        from .boundary_models.shell_surface import _quadrature_rejection
+        return _quadrature_rejection(model.domain, model.boundary_models)
+    return None
 
 
 def _lower_shell_load(model, request):
@@ -58,48 +67,6 @@ def _accept_elastic_interface(model, request: StepRequest) -> bool:
             and isinstance(request.option("cohesive_force"), NonmatchingCohesiveForce)
             and _is_vector_target(request.target)
             and _all_materials_support(model, request, _supports_elasticity))
-
-
-def _accept_uniform_hex(model, request):
-    from .elements import UniformStrainHex8
-
-    method = _procedure_method(model, request)
-    return (isinstance(request.option("element_policy"), UniformStrainHex8)
-            and request.option("element_policy").kinematics == "small_strain"
-            and _is_vector_target(request.target)
-            and (method is None or _normalize(method) in {"central_difference", "explicit_dynamics"}))
-
-
-def _lower_uniform_hex(model, request):
-    from ._step_uniform_hex import lower
-
-    return lower(model, request)
-
-
-def _accept_finite_uniform_hex(model, request):
-    from .elements import UniformStrainHex8
-    policy = request.option("element_policy")
-    method = _procedure_method(model, request)
-    return (isinstance(policy, UniformStrainHex8) and policy.kinematics == "finite_strain"
-            and _is_vector_target(request.target)
-            and (method is None or _normalize(method) in {"central_difference", "explicit_dynamics"}))
-
-
-def _lower_finite_uniform_hex(model, request):
-    from ._step_finite_uniform_hex import lower
-    return lower(model, request)
-
-
-def _accept_response_uniform_hex(model, request):
-    from .constitutive import ExplicitUserMaterial
-    return (_accept_finite_uniform_hex(model, request)
-            and any(isinstance(record.item, ExplicitUserMaterial)
-                    for record in model.materials))
-
-
-def _lower_response_uniform_hex(model, request):
-    from ._step_response_hex import lower
-    return lower(model, request)
 
 
 def _lower_elastic_interface(model, request):
@@ -133,7 +100,7 @@ def _model_material_rejection(model, request: StepRequest) -> str | None:
     )
 
 
-def _model_material_provider(*, accepts, description, methods=(), **declaration):
+def _model_material_provider(*, accepts, description, methods=(), diagnose=None, **declaration):
     """Check the same Model assignments used by assembly and result recovery."""
 
     def matches_method(model, request):
@@ -151,7 +118,8 @@ def _model_material_provider(*, accepts, description, methods=(), **declaration)
 
     def rejection_reason(model, request):
         if matches_method(model, request):
-            return _model_material_rejection(model, request)
+            return _model_material_rejection(model, request) or (
+                diagnose(model, request) if diagnose else None)
         return None
 
     return _ModelMaterialProvider(
@@ -165,11 +133,56 @@ def _model_material_provider(*, accepts, description, methods=(), **declaration)
     )
 
 
+def _linear_static_rejection(model, request):
+    if getattr(request.target, "kind", None) != "shell":
+        from .loads import NodalForce
+        if any(isinstance(load, NodalForce) for load in model.loads):
+            if request.options.get("F") is not None:
+                return "Use registered nodal forces or an explicit F, not both."
+            if (getattr(model.study, "physics", None) != "solid_mechanics"
+                    or model.study.assumption not in (None, "three_dimensional", "plane_stress", "plane_strain")):
+                return "Linear static vertex loads require a Cartesian solid."
+        return None
+    from .loads import _shell_load_rejection
+
+    study = model.study
+    if (study is None or study.physics != "solid_mechanics"
+            or study.assumption != "shell" or study.dimension != 3):
+        return "Use studies.static_solid(dimension=3, assumption='shell') with fields.shell."
+    stiffness = request.options.get("K")
+    if getattr(stiffness, "kind", None) != "linear_shell":
+        return "Pass K=operators.linear_shell_operator(shell.trial, shell.test, ...)."
+    if request.target.space.mesh is not model.domain or any(
+            arg.ufl_function_space() != request.target.space for arg in stiffness.expression.arguments()):
+        return "Use this model's shell field for both the stiffness and the target."
+    if model.materials or model.eigenstrains or model.boundary_models:
+        return "Specify the homogeneous section in K without extra materials, eigenstrains or contact."
+    force = request.options.get("F")
+    if force is not None:
+        if model.loads:
+            return "Use either registered shell loads or F, not both."
+        if (getattr(force, "role", None) != "vector"
+                or force.expression.arguments() != (request.target.test,)):
+            return "Use a load vector F built on this model's shell test field."
+        return None
+    if not model.loads:
+        return "Apply a shell edge moment, edge traction or force per midsurface area."
+    for load in model.loads:
+        reason = _shell_load_rejection(load, model.domain)
+        if reason:
+            return reason
+    return None
+
+
 def _accept_linear_static(model, request: StepRequest) -> bool:
     study = getattr(model, "study", None)
     if request.target is None:
         return False
     physics = getattr(study, "physics", None)
+    if _linear_static_rejection(model, request):
+        return False
+    if getattr(request.target, "kind", None) == "shell":
+        return True
     if physics == "solid_mechanics":
         material_predicate = (
             _supports_axisymmetric_elasticity
@@ -279,13 +292,13 @@ def _transient_heat_rejection(model, request: StepRequest) -> str | None:
         return None
     if request.option("Q") is not None and request.option("F") is not None:
         return "Pass Q= or F= for the transient heat source, not both."
-    if request.option("C") is not None or request.option("K") is not None:
-        from ._step_builders_thermal import heat_operator_rejection
+    from ._step_builders_thermal import _uses_enthalpy, heat_operator_rejection
 
-        return heat_operator_rejection(
-            _registered_materials(model, request), C=request.option("C"), K=request.option("K")
-        )
-    return None
+    materials = _registered_materials(model, request)
+    if (request.procedure is not None and request.procedure.algorithm == "implicit_euler"
+            and request.procedure.nonlinear != _uses_enthalpy(materials)):
+        return "Implicit Euler nonlinear flag conflicts with the selected thermal material."
+    return heat_operator_rejection(materials, C=request.option("C"), K=request.option("K"))
 
 
 def _lower_transient_heat(model, request: StepRequest):
@@ -424,20 +437,17 @@ def _finite_strain_user_material_preconditions(model, request: StepRequest) -> b
     from .constitutive.user_material import UserMaterial, MaterialTangentConvention
 
     study = getattr(model, "study", None)
-    material = _selected_material(model, request)
+    providers = _registered_materials(model, request)
     return (
         getattr(study, "analysis", None) == "nonlinear_static"
         and getattr(study, "physics", None) == "solid_mechanics"
         and _is_vector_target(request.target)
-        and isinstance(material, UserMaterial)
-        # Built-in J2 has its own procedure and rejection contracts. A generic
-        # fallback must not bypass those contracts when its options are refused.
-        and not isinstance(material, FiniteStrainJ2Logarithmic)
-        # Runtime protocols share attribute names with small-strain providers;
-        # their physical tangent declarations, not Python duck typing alone,
-        # distinguish the two contracts.
-        and isinstance(material.tangent_convention, MaterialTangentConvention)
-        and material.tangent_convention.kinematic_measure != "small_strain"
+        and bool(providers)
+        # Dedicated J2 and small-strain providers keep their own admission rules.
+        and all(isinstance(m, UserMaterial) and not isinstance(m, FiniteStrainJ2Logarithmic)
+                and isinstance(m.tangent_convention, MaterialTangentConvention)
+                and m.tangent_convention.kinematic_measure != "small_strain"
+                for m in providers)
     )
 
 
@@ -447,8 +457,8 @@ def _finite_strain_user_material_rejection(model, request: StepRequest):
     from . import constraints as constraint_api, loads as load_api
     from .constitutive.user_material import MaterialTangentConvention
 
-    material = _selected_material(model, request)
-    if material.tangent_convention != MaterialTangentConvention.first_piola_deformation_gradient():
+    if any(m.tangent_convention != MaterialTangentConvention.first_piola_deformation_gradient()
+           for m in _registered_materials(model, request)):
         return "AFM-USER-FINITE-TANGENT: the implicit route requires reference 9x9 dP/dF."
     domain = getattr(getattr(getattr(request.target, "value", None), "function_space", None), "mesh", None)
     if domain is None:
@@ -480,7 +490,8 @@ def _finite_strain_user_material_rejection(model, request: StepRequest):
     if model.boundary_models:
         return "AFM-USER-FINITE-BOUNDARY: generic history materials do not yet compose with weak/contact boundaries."
     if len(model.materials) > 1 or any(item.region is not None for item in model.materials):
-        return "AFM-USER-FINITE-REGIONS: one global material is required."
+        if request.material is not None or reduction is not None or np.size(request.option("properties", ())):
+            return "AFM-USER-FINITE-REGIONS: use registered regions with provider-owned parameters in 3D or plane strain."
     constraints = request.option("constraints")
     if constraints is None:
         constraints = model.constraints
@@ -521,8 +532,12 @@ def _lower_finite_strain_user_material(model, request: StepRequest):
     options["unit_system"] = model.unit_system
     if options.get("material_points"):
         options.setdefault("time_unit", getattr(model.unit_system, "time", None))
+    material = _selected_material(model, request)
+    if len(model.materials) > 1 or any(record.region is not None for record in model.materials):
+        from .constitutive._regional_history import RegionalHistory
+        material = RegionalHistory.build(request.target.value.function_space.mesh, model.materials)
     step = FiniteStrainMaterialStep(
-        displacement=request.target, material=_selected_material(model, request),
+        displacement=request.target, material=material,
         external_force=model.external_force(request.target, loads=selected_loads) if selected_loads else None,
         constraints=model.constraints if constraints is None else constraints,
         study=model.study, **options,
@@ -1332,6 +1347,27 @@ def _lower_mixed_neo_hookean(model, request: StepRequest):
     )
 
 
+def _explicit_shell_target(model, request):
+    if getattr(getattr(model, "study", None), "assumption", None) != "shell":
+        return False
+    from .operators._plastic_shell import PlasticShellAssembly
+    return (isinstance(request.target, PlasticShellAssembly)
+            and _procedure_method(model, request) == "central_difference")
+
+
+def _explicit_shell_rejection(model, request):
+    if not _explicit_shell_target(model, request):
+        return None
+    from ._step_explicit_shell import unsupported
+    reason = unsupported(model, request)
+    return "AFM-SHELL-EXPLICIT-SCOPE: " + reason if reason else None
+
+
+def _lower_explicit_shell(model, request):
+    from ._step_explicit_shell import ExplicitShellStep
+    return model.add_step(ExplicitShellStep(model, request))
+
+
 def _accept_explicit_dynamics(model, request: StepRequest) -> bool:
     from .constitutive import hyperelasticity
 
@@ -1525,11 +1561,11 @@ def _option_contract(
 class _ExplicitDynamicsOptions(StepOptionContract):
     """Central difference uses a force residual, not a global K/F solve."""
 
-    def __init__(self, *extra, required):
+    def __init__(self, *extra, required, exactly_one_of=()):
         common = tuple(
             key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options"}
         )
-        super().__init__(accepted=(*common, *extra), required=required)
+        super().__init__(accepted=(*common, *extra), required=required, exactly_one_of=exactly_one_of)
 
     def issues(self, options, *, require_required=True):
         # Model.step forwards unset common arguments; keep those defaults
@@ -1540,6 +1576,18 @@ class _ExplicitDynamicsOptions(StepOptionContract):
             if key not in defaults or value is not None
         }
         issues = super().issues(supplied, require_required=require_required)
+        duration = supplied.get("duration")
+        if "duration" in self.accepted and duration is not None and (
+            supplied.get("dt") != "auto" or isinstance(duration, (bool, np.bool_))
+            or not isinstance(duration, (int, float, np.integer, np.floating))
+            or not np.isfinite(duration) or duration <= 0
+        ):
+            issues += ({
+                "code": "AFM-STEP-EXPLICIT-DURATION",
+                "option": "duration",
+                "message": "A finite positive duration requires dt='auto'. For numeric dt supply steps.",
+                "suggestions": (),
+            },)
         if "residual" in self.accepted and supplied.get("dt") == "auto" and (
             supplied.get("residual") is not None or isinstance(supplied.get("mass"), np.ndarray)
         ):
@@ -1556,10 +1604,24 @@ class _ExplicitDynamicsOptions(StepOptionContract):
 
 
 register_step_provider(StepProvider(
+    name="explicit_plastic_shell",
+    analyses=("explicit_dynamics", "second_order_dynamics"),
+    procedure="explicit/central_difference", priority=180,
+    accepts=lambda m, r: _explicit_shell_target(m, r) and not _explicit_shell_rejection(m, r),
+    rejection_reason=_explicit_shell_rejection, lower=_lower_explicit_shell,
+    description="Experimental serial flat Q1 plastic shell with spatial inertia, prescribed "
+                "translating tools and Coulomb friction on either face. Supports fixed or isochoric "
+                "offsets and per-tool contact quadrature. Requires JIT.",
+    option_contract=_ExplicitDynamicsOptions(
+        "density", "dt", "steps", "duration", "amplitude", "initial_velocity", "mass_scaling", "method",
+        required=("density", "dt"), exactly_one_of=(("steps", "duration"),)),
+))
+
+register_step_provider(StepProvider(
     name="plastic_shell_load",
     analyses=("nonlinear_static",), procedure="standard/newton",
-    accepts=_accept_shell_load, lower=_lower_shell_load, priority=180,
-    description="Finite-rotation plastic shell with reference loads and planar tools on a flat reference surface. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
+    accepts=_accept_shell_load, rejection_reason=_shell_rule_rejection, lower=_lower_shell_load, priority=180,
+    description="Finite-rotation plastic shell with reference loads on a flat reference surface. Serial shell_surface pairs support translating 3D analytical or oriented triangle tools with scalar penalty and optional Coulomb friction. Use a separate stage for planar profiles. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
     option_contract=StepOptionContract(
         accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration", "output"),
         required=("amplitude", "incrementation", "duration")),
@@ -1576,45 +1638,41 @@ register_step_provider(StepProvider(
     option_contract=_option_contract("cohesive_force", required=("cohesive_force",)),
 ))
 
-register_step_provider(StepProvider(
-    name="uniform_strain_hex8_explicit",
+def _accept_resident(model, request):
+    from .time import ResidentExecution
+    return isinstance(request.option("execution_kernel"), ResidentExecution)
+
+
+def _inspect_resident(model, request):
+    from ._step_resident import inspect_execution
+    return inspect_execution(model, request)
+
+
+def _lower_resident(model, request):
+    from ._step_resident import lower
+    return lower(model, request)
+
+
+register_step_provider(_model_material_provider(
+    name="resident_solid_explicit",
+    compute_backend="resident",
+    methods=("central_difference", "explicit_dynamics"),
     analyses=("explicit_dynamics", "second_order_dynamics"),
-    accepts=_accept_uniform_hex,
-    lower=_lower_uniform_hex,
-    priority=180,
-    description="Experimental small-strain elastic Hex8 with owned-cell MPI assembly; nonmatching interfaces remain serial.",
     procedure="explicit/central_difference",
-    option_contract=_option_contract("element_policy", "cohesive_force", "dt", "steps", "save_every", "print_every",
-        "history_every", "progress", "status_file", "checkpoint", required=("element_policy", "dt", "steps")),
+    accepts=_accept_resident, lower=_lower_resident, priority=185,
+    inspect_execution=_inspect_resident,
+    option_contract=_ExplicitDynamicsOptions(
+        "execution_kernel", "method", "dt", "steps", "progress", "status_file",
+        "history", "history_every", "print_every", "save_every", "checkpoint",
+        "contact_pairs", "contact_motion_limit", "state",
+        required=("execution_kernel", "dt", "steps")),
+    description="Opt-in serial FP64 Tet4 or full-integration Hex8 central difference with a resident execution policy.",
 ))
 
-register_step_provider(StepProvider(
-    name="response_material_hex8_explicit",
-    analyses=("explicit_dynamics", "second_order_dynamics"),
-    accepts=_accept_response_uniform_hex,
-    lower=_lower_response_uniform_hex,
-    priority=182,
-    description="Experimental serial response-only Hex8 with frictionless translating rigid tools; no implicit tangent or automatic stability claim.",
-    procedure="explicit/central_difference",
-    option_contract=_option_contract("element_policy", "dt", "steps", "time_increment_ceiling",
-        "stress_free_initial_state", "bulk_viscosity", "mass_scaling_factor", "mass_scaling", "execution_kernel",
-        "cohesive_force", "bond_contact_policy", "contact_trace_policy", "substep_policy", "material_storage", "contact_execution", "operator_increment_ceilings", "save_every", "print_every", "history_every", "progress",
-        "status_file", "checkpoint", "history", required=("element_policy", "dt", "steps",
-        "time_increment_ceiling", "stress_free_initial_state")),
-))
 
-register_step_provider(StepProvider(
-    name="finite_uniform_strain_hex8_explicit",
-    analyses=("explicit_dynamics", "second_order_dynamics"),
-    accepts=_accept_finite_uniform_hex,
-    lower=_lower_finite_uniform_hex,
-    priority=181,
-    description="Experimental finite Hex8 with one history material, declared spectral ceiling and same-partition restart.",
-    procedure="explicit/central_difference",
-    option_contract=_option_contract("element_policy", "cohesive_force", "dt", "steps", "save_every", "print_every",
-        "history_every", "progress", "status_file", "checkpoint", "omega_squared_bound", "maximum_negative_growth_per_increment",
-        required=("element_policy", "dt", "steps")),
-))
+for _hex_provider in _explicit_hex_providers(_option_contract):
+    register_step_provider(_hex_provider)
+del _hex_provider
 
 
 def _accept_callable_neural_field(_model, request) -> bool:
@@ -1799,6 +1857,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="implicit_power_law_creep",
+        compute_backend="newton",
         analyses=("nonlinear_transient",),
         accepts=_accept_implicit_creep,
         rejection_reason=_implicit_creep_boundary_rejection,
@@ -1944,6 +2003,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="implicit_euler_heat_transfer",
+        compute_backend="direct",
         analyses=("first_order_transient",),
         accepts=_accept_transient_heat,
         rejection_reason=_transient_heat_rejection,
@@ -1974,6 +2034,8 @@ register_step_provider(
 register_step_provider(
     _model_material_provider(
         name="linear_static_operators",
+        compute_backend="direct",
+        diagnose=_linear_static_rejection,
         analyses=("linear_static",),
         accepts=_accept_linear_static,
         lower=_lower_linear_static,
@@ -2068,6 +2130,7 @@ register_step_provider(
 register_step_provider(
     StepProvider(
         name="j2_small_strain_static",
+        compute_backend="newton",
         analyses=("nonlinear_static",),
         accepts=_accept_j2,
         rejection_reason=_j2_boundary_rejection,
@@ -2204,6 +2267,7 @@ register_step_provider(
 register_step_provider(
     _model_material_provider(
         name="implicit_structural_dynamics",
+        compute_backend="direct",
         methods=("newmark", "generalized_alpha"),
         analyses=("second_order_dynamics",),
         accepts=_accept_implicit_dynamics,
@@ -2241,12 +2305,13 @@ register_step_provider(
         priority=100,
         description=(
             "Central difference with registered elastic materials, or an expert "
-            "residual and mass (lumped operator or inverse diagonal) with numeric dt."
+            "residual and mass (lumped operator or inverse diagonal) with numeric dt. "
         ),
         procedure="explicit/central_difference",
         option_contract=_ExplicitDynamicsOptions(
             "dt",
             "steps",
+            "duration",
             "method",
             "residual",
             "state",
@@ -2260,7 +2325,8 @@ register_step_provider(
             "status_file",
             "checkpoint",
             "history",
-            required=("dt", "steps"),
+            required=("dt",),
+            exactly_one_of=(("steps", "duration"),),
         ),
     )
 )

@@ -109,7 +109,7 @@ def main():
     result, curve = solve_column(output=run.artifact("displacement.xdmf"))
     if result.field("Displacement").function_space.mesh.comm.rank == 0:
         np.savetxt(
-            run.artifact("load_displacement.csv"),
+            result.add_artifact("load_displacement", run.artifact("load_displacement.csv")),
             np.column_stack(list(curve.values())),
             delimiter=",",
             header=",".join(curve),

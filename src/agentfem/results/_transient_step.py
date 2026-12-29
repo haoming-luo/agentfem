@@ -8,11 +8,11 @@ from __future__ import annotations
 from time import perf_counter
 
 from .. import fields as field_api
-from .core import from_solution
+from ._problem import _solution_result
 from .execution import add_execution_trace
 from .lifecycle import attach_checkpoint_contract, execution_context
 from .performance import attach_performance
-from ._field_metadata import field_location
+from ._field_metadata import field_location, _motion_units
 
 
 def _declared_units(step):
@@ -27,6 +27,37 @@ def _declared_units(step):
     elif getattr(study, "is_solid_mechanics", False):
         primary = getattr(units, "length", None)
     return primary, getattr(units, "time", None)
+
+
+def _field_unit(step, function):
+    """Use field identity and provider metadata, never a user-chosen label."""
+    context = execution_context(step)
+    units = getattr(context.model, "unit_system", None) if context else None
+    if units is None:
+        return None
+    quantity = getattr(function, "_agentfem_processing", {}).get("quantity")
+    if quantity == "strain":
+        return "1"
+    if quantity in ("stress", "strain_energy_per_volume"):
+        return units.stress
+    if getattr(context.model.study, "is_solid_mechanics", False):
+        motion = _motion_units(units.length, units.time)
+        for variable, unit in motion.items():
+            state_field = getattr(getattr(step, "state", None), variable.lower(), None)
+            if getattr(state_field, "value", state_field) is function:
+                return unit
+    return None
+
+
+def _output_unit(result, step, function):
+    name = getattr(function, "name", type(function).__name__)
+    registered = result.fields.get(name)
+    declared = registered.unit if registered is not None else None
+    supplied = _field_unit(step, function)
+    if declared is not None and supplied is not None and declared != supplied:
+        raise ValueError(f"Field {name!r}: registered unit {declared!r} conflicts "
+                         f"with model/provider unit {supplied!r}.")
+    return declared if declared is not None else supplied
 
 
 def _time_unit(step):
@@ -59,7 +90,8 @@ def from_transient_step(
             "source": "SimulationResult.performance",
             "timing_aggregation": "min_mean_max_across_ranks",
         }
-    result = from_solution(
+    result = _solution_result(
+        getattr(step, "problem", None),
         solution,
         name=step.name,
         unit=_declared_units(step)[0],
@@ -125,6 +157,7 @@ def _attach_transient_output(result, step, output_fields) -> None:
                 result.add_field(
                     function.name,
                     function,
+                    unit=_output_unit(result, step, function),
                     location=field_location(function),
                     processing=processing,
                     description="Derived field evaluated from the final accepted state; see processing metadata.",
@@ -134,17 +167,28 @@ def _attach_transient_output(result, step, output_fields) -> None:
 def _attach_histories(result, step) -> None:
     if not step.history_records:
         return
+    if (getattr(step, "numerical_inertia", None) is not None
+            and "added_inertia_kinetic_energy" in step.history_records[0]):
+        from ._inertia import scaled_energy_history
+        result.metadata["transient"]["inertia_history"] = {
+            **scaled_energy_history(step.history_records), "time_unit": _time_unit(step),
+        }
     coordinates = [item["time"] for item in step.history_records]
     names = tuple(name for name in step.history_records[0] if name != "time")
     requests = {
         request.name: request for request in getattr(step, "history_requests", ())
     }
+    context = execution_context(step)
+    units = getattr(context.model, "unit_system", None) if context else None
+    labels = getattr(getattr(step, "history_monitor", None), "_history_units", None)
+    history_units = labels(units) if units is not None and labels is not None else {}
+    history_units.update({key: getattr(req, "unit", None) for key, req in requests.items()})
     result.add_histories(
         coordinates,
         {name: [item[name] for item in step.history_records] for name in names},
         abscissa_name="time",
         abscissa_unit=_time_unit(step),
-        units={name: getattr(requests.get(name), "unit", None) for name in names},
+        units=history_units,
         descriptions={
             name: (
                 getattr(requests.get(name), "description", "")
@@ -161,18 +205,19 @@ def _attach_field_output(result, step, output_fields) -> None:
     primary = None if not output_fields else field_api.unwrap(output_fields[0])
     primary_shape = () if primary is None else tuple(getattr(primary, "ufl_shape", ()))
     vector_primary = len(primary_shape) == 1
+    can_warp = field_api._warp_vector(primary)
     domain = None if primary is None else primary.function_space.mesh
     backend = getattr(step, "last_output_backend", None)
     storage_name = (
         None
-        if not vector_primary
+        if not can_warp
         else (
             "U"
             if backend in {"agentfem_unified_xdmf", "agentfem_composite_xdmf"}
             else str(getattr(primary, "name", "Displacement"))
         )
     )
-    semantic_name = "Displacement" if vector_primary else None
+    semantic_name = "Displacement" if can_warp else None
     is_paraview = path.suffix.lower() == ".pvd"
     result.metadata["field_output"] = {
         "status": "completed",
@@ -202,7 +247,7 @@ def _attach_field_output(result, step, output_fields) -> None:
         "physical_model_dimension": (
             None if domain is None else int(domain.geometry.dim)
         ),
-        "warp_compatible": bool(vector_primary),
+        "warp_compatible": bool(can_warp),
         "field_aliases": (
             {}
             if storage_name is None or semantic_name is None
@@ -222,7 +267,7 @@ def _attach_field_output(result, step, output_fields) -> None:
         result.add_field(
             name,
             function,
-            unit=result.fields[name].unit if name in result.fields else None,
+            unit=_output_unit(result, step, function),
             location=field_location(function),
             processing=dict(getattr(function, "_agentfem_processing", {})),
             artifact=path,
@@ -234,6 +279,8 @@ def _attach_field_output(result, step, output_fields) -> None:
 
 
 _HISTORY_DESCRIPTIONS = {
+    "physical_mass_kinetic_energy": "Physical mass evaluated at the computed velocity, not an unscaled solve.",
+    "added_inertia_kinetic_energy": "Kinetic energy of the added numerical mass at the same velocity.",
     "kinetic_energy": "Discrete kinetic energy, one half v-transpose M v.",
     "strain_energy": "Recoverable linear strain energy, one half u-transpose K u.",
     "total_mechanical_energy": "Sum of discrete kinetic and recoverable strain energy.",
@@ -249,8 +296,11 @@ _HISTORY_DESCRIPTIONS = {
     "contact_potential_energy": "Recoverable normal and tangential penalty-contact potential at the accepted state.",
     "contact_friction_dissipation": "Accepted cumulative irreversible Coulomb sliding dissipation.",
     "contact_separation_release": "Accepted cumulative tangential penalty energy released when contact opens.",
-    "external_work": "Sum of natural-load and prescribed-motion work.",
-    "energy_balance_error": "Initial accounted energy plus external work minus current accounted energy.",
+    "external_work": "Work of natural loads, prescribed motion and moving contact tools.",
+    "energy_balance_error": "Initial energy plus external work and any numerical inertia input minus accounted energy.",
+    "material_internal_work": "Accumulated material work, not necessarily recoverable energy.",
+    "numerical_inertia_energy_input": "Kinetic energy introduced by changing numerical mass, not tool work.",
+    "artificial_bulk_viscosity_work": "Work of the numerical bulk viscosity, not material damage.",
     "relative_energy_balance_error": "Absolute energy-balance error normalized by the largest energy scale.",
     "thermal_content": (
         "Discrete thermal content, one-transpose C T, relative to the model's "

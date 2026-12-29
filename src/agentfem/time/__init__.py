@@ -17,8 +17,10 @@ from ..input_effects import (
     summary_of as input_summary,
     update as input_update,
 )
+from . import _explicit_arrays
 from .runtime import ProgressPrinter, TimeStep, TimeStepper, format_duration, format_quantity
 from .substeps import ExplicitSubstepPolicy
+from ._resident_policy import ResidentExecution, recommend_resident
 from .mass_scaling import (
     FixedMassScaling, InitialMassScaling, TargetIncrementMassScaling, MassScalingBounds, MassScalingRequest,
 )
@@ -35,6 +37,8 @@ __all__ = [
     "MassScalingBounds",
     "MassScalingRequest",
     "ExplicitSubstepPolicy",
+    "ResidentExecution",
+    "recommend_resident",
     "ProgressPrinter",
     "TimeStep",
     "TimeStepper",
@@ -98,12 +102,9 @@ def central_difference_predict_displacement(u_next, u, velocity, acceleration, d
         coefficient = 0.5 * dt**2
         if not (_streamable(_explicit_update, dst, x, v, a)
                 and _explicit_update(dst, x, v, dt, a, coefficient)):
-            correction = coefficient * a
-            np.multiply(dt, v, out=dst)
-            np.add(x, dst, out=dst)
-            np.add(dst, correction, out=dst)
+            _explicit_arrays.predict_into(np, dst, x, v, a, dt)
     else:
-        dst[:] = x + dt * v + 0.5 * dt**2 * a
+        dst[:] = _explicit_arrays.predict(x, v, a, dt)
     u_next.x.scatter_forward()
 
 
@@ -126,17 +127,16 @@ def _assign_acceleration(target, residual, inverse):
             and _explicit_update(dst, residual, inverse)):
         fields.unwrap(target).x.scatter_forward()
     else:
-        dofs.assign_owned(target, -residual * inverse)
+        dofs.assign_owned(target, _explicit_arrays.acceleration(residual, inverse))
 
 
 def _velocity_half_step(target, source, acceleration, dt):
     dst, v, a = target.x.array, source.x.array, acceleration.x.array
     if _direct_update(dst, dt, v, a):
         if not (_streamable(_explicit_update, dst, v, a) and _explicit_update(dst, v, a, 0.5 * dt)):
-            np.multiply(0.5 * dt, a, out=dst)
-            np.add(v, dst, out=dst)
+            _explicit_arrays.half_step_into(np, dst, v, a, dt)
     else:
-        dst[:] = v + 0.5 * dt * a
+        dst[:] = _explicit_arrays.half_step(v, a, dt)
     target.x.scatter_forward()
 
 

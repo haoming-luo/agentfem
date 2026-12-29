@@ -6,7 +6,14 @@ full post-processing. The solver and its output formats are unchanged.
 
 ## Open a result
 
-In your viewing environment, install the optional dependencies once:
+The [Windows x64 Conda package](../windows_agent_installation.md#native-windows-conda)
+includes the viewer. Use the environment path returned during installation.
+
+```powershell
+& "$prefix\agentfem-view.cmd" .\outputs
+```
+
+For a separate Python viewing environment, install the optional dependencies once:
 
 ```sh
 python -m pip install 'agentfem[viewer]'
@@ -17,6 +24,19 @@ Open a result file or a directory containing your results:
 ```sh
 agentfem-view /path/to/project/outputs
 ```
+
+To review a particular run after copying it to another machine, open its
+manifest directly. A newer run in the same project will not change the selection.
+
+```sh
+agentfem-view ./outputs/001-run/result.json
+```
+
+For a sealed result the viewer checks the manifest and the registered files
+needed to display it. If a field file has changed, copy the original run again.
+Use `agentfem verify ./outputs/001-run/result.json` to check **all** registered
+artifacts. Standalone field files and older unsealed results remain readable
+without this integrity check.
 
 The command opens your browser and automatically chooses a free local port.
 There is no backend setup or port selection to perform. Keep the command running

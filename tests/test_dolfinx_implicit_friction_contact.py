@@ -495,6 +495,8 @@ def test_accepted_contact_point_export_is_raw_and_reconstructs_tool_resultant(tm
         result=result, vtk_view=True,
     )
     assert result.artifacts["accepted_contact_points"] == paths["contact_points"]
+    assert result.fields["rigid_contact_normal_pressure_raw"].unit is None
+    assert result.fields["rigid_contact_friction_traction_raw"].unit is None
     assert result.fields["rigid_contact_normal_pressure_raw"].location == (
         "reference_boundary_quadrature"
     )

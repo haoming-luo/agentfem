@@ -133,6 +133,11 @@ class InitialMassScaling:
     maximum_added_mass_ratio: float
     safety_factor: float = .8
 
+    @staticmethod
+    def from_tangent(*, target_increment, maximum_added_mass_ratio, safety_factor=.8):
+        """Plan once from the assembled initial tangent, not a reference modulus."""
+        return _InitialTangentScaling(target_increment, maximum_added_mass_ratio, safety_factor)
+
     def __post_init__(self):
         for name in ('target_increment', 'reference_modulus'):
             object.__setattr__(self, name, _scalar(getattr(self, name), name))
@@ -153,6 +158,27 @@ class InitialMassScaling:
                 'material_density_changed': False,
                 'automatic_stability_certificate': False,
                 'evolving_contact_and_damage_certified': False}
+
+
+@dataclass(frozen=True)
+class _InitialTangentScaling:
+    target_increment: float
+    maximum_added_mass_ratio: float
+    safety_factor: float
+
+    def __post_init__(self):
+        object.__setattr__(self, "target_increment", _scalar(self.target_increment, "target_increment"))
+        object.__setattr__(self, "maximum_added_mass_ratio", _scalar(
+            self.maximum_added_mass_ratio, "maximum_added_mass_ratio", inclusive=True))
+        safety = _scalar(self.safety_factor, "safety_factor")
+        if safety >= 1:
+            raise ValueError("safety_factor must be strictly below one")
+        object.__setattr__(self, "safety_factor", safety)
+
+    def summary(self):
+        return dict(kind="initial_tangent_mass_scaling", target_increment=self.target_increment,
+                    maximum_added_mass_ratio=self.maximum_added_mass_ratio, safety_factor=self.safety_factor,
+                    material_density_changed=False, automatic_stability_certificate=False)
 
 
 @dataclass(frozen=True)

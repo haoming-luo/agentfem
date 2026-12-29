@@ -86,6 +86,9 @@ def is_scalar_target(target) -> bool:
 
 def is_vector_target(target) -> bool:
     kind = getattr(target, "kind", None)
+    if kind == "shell":
+        # Translation and rotation are not a single Cartesian displacement.
+        return False
     if kind in {"displacement", "vector_unknown"}:
         return True
     if kind in {"temperature", "scalar_unknown"}:

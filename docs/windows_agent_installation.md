@@ -1,17 +1,116 @@
 ---
 title: "Install AgentFEM on Windows with an AI assistant"
-description: "Install through WSL2, reuse existing environments, and finish with a clear readiness check. Try a first example when you choose."
+description: "Install the native Windows x64 solver and viewer from conda-forge or TUNA. Use WSL2 for distributed MPI."
 ---
 
-# Windows: WSL → Ubuntu → AgentFEM
+# Install AgentFEM on Windows
+
+**Windows x64 runs AgentFEM natively from version 0.5.6.** One Conda package
+installs Python 3.13, the serial solver, precompiled forms and the viewer.
+No GitHub clone, WSL, compiler or administrator privileges are required.
+
+[Install with an AI agent](get_started/index.md#let-your-agent-install-it) ·
+[中文快速入门](get_started/zh.md) · [First project](get_started/index.md#windows-powershell)
+
+## Native Windows Conda
+
+Use this route for local serial analysis. Choose [WSL2](#wsl2-installation)
+if you need PETSc or distributed MPI. Keep a working installation if your
+selected channel has not yet synced the native build.
+
+The PowerShell steps below share variables. Run them in order in the same
+window. If Micromamba or Mamba 2.x is available, the setup skips the download.
+
+Reuse an existing healthy native environment. For a new one, use a fresh
+PowerShell process. Select exactly one source for the entire installation.
+Replace the first line with
+`$source = 'https://mirrors.tuna.tsinghua.edu.cn/anaconda/cloud/conda-forge'`
+for the mirror. Clear inherited settings only in that process.
+
+```powershell
+$source = 'https://conda.anaconda.org/conda-forge'
+$ErrorActionPreference = 'Stop'
+'CONDARC','MAMBARC','MAMBA_JSON','PYTHONHOME','PYTHONPATH' | ForEach-Object {
+    Remove-Item "Env:$_" -ErrorAction SilentlyContinue
+}
+$env:PYTHONNOUSERSITE = '1'
+$mm = (Get-Command micromamba.exe -ErrorAction SilentlyContinue).Source
+if (!$mm) {
+    $mamba = (Get-Command mamba.exe -ErrorAction SilentlyContinue).Source
+    if ($mamba -and ((& $mamba --version) -match '^2\.')) { $mm = $mamba }
+}
+```
+
+If Micromamba is missing, the agent can bootstrap it in a fresh, user-owned
+folder. Use the same channel. Verify each file before extracting. Retain
+the manager path and root for later sessions. Do not alter the system PATH.
+
+```powershell
+if (!$mm) {
+    $homeDir = Join-Path $env:LOCALAPPDATA 'AgentFEM'
+    $env:MAMBA_ROOT_PREFIX = Join-Path $homeDir 'm'
+    $tools = Join-Path $homeDir 'tools'
+    $mm = Join-Path $tools 'Library\bin\micromamba.exe'
+    if (!(Test-Path -LiteralPath $mm)) {
+        $stage = Join-Path $homeDir ([guid]::NewGuid().ToString('N'))
+        $null = New-Item -Type Directory -Path $stage -Force
+        $files = @{
+            'micromamba-2.3.0-1.tar.bz2' = 'dacc5c8b505d73afbff788fd4677789a6c920b578398c9ae6ef31db721581943'
+            'vs2015_runtime-14.32.31332-h1d6e394_9.tar.bz2' = '6b6feb349d3414655c2f9c549092689e5f99b487ff7ed9c1f1fda69a5dd4a624'
+        }
+        foreach ($name in $files.Keys) {
+            $file = Join-Path $stage $name
+            Invoke-WebRequest "$source/win-64/$name" -UseBasicParsing -OutFile $file
+            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $files[$name]) { throw "Invalid archive: $name" }
+            tar.exe -xjf $file -C $stage 'Library/bin'
+            if ($LASTEXITCODE) { throw "Extraction failed: $name" }
+        }
+        [IO.Directory]::Move($stage, $tools)
+    }
+}
+```
+
+Inspect the selected manager before creating an environment. An existing
+name skips creation, even when an update is available. Diagnose a failed
+health check in place, or retry in a new environment name. Never overwrite
+the previous one.
+
+```powershell
+$inventory = & $mm --no-rc env list --json | ConvertFrom-Json
+if ($LASTEXITCODE -or $null -eq $inventory.envs) { throw 'Cannot inspect existing environments.' }
+if (!($inventory.envs | Where-Object { (Split-Path $_ -Leaf) -eq 'agentfem-env' })) {
+    & $mm create -y --no-rc --override-channels -c $source -n agentfem-env agentfem
+    if ($LASTEXITCODE) { throw 'Native installation did not complete. Keep the existing environment.' }
+}
+$inventory = & $mm --no-rc env list --json | ConvertFrom-Json
+$matchesFound = @($inventory.envs | Where-Object { (Split-Path $_ -Leaf) -eq 'agentfem-env' })
+if ($LASTEXITCODE -or $matchesFound.Count -ne 1) { throw 'Need one unambiguous environment path.' }
+$prefix = $matchesFound[0]
+& "$prefix\agentfem.cmd" doctor --json
+if ($LASTEXITCODE) { throw 'Readiness check failed.' }
+```
+
+Require exit code zero, `process_exit_observed=true`, `solver_ready=true`, `platform.route="native Windows"` and
+`required.precompiled_forms.available=true`. Report the installed version,
+environment path and readiness. Stop here unless the user requested a [first project](get_started/index.md#windows-powershell).
+If a package is missing, identify
+the source and package. Do not silently switch to another source or WSL.
+Keep the two paths for future sessions. Both launchers work from any
+project directory without activating the environment. They scope runtime
+settings to the child process and bypass compiler activation messages.
+
+- AgentFEM commands use `& "$prefix\agentfem.cmd"` followed by the command.
+- The viewer uses `& "$prefix\agentfem-view.cmd"` followed by the saved run.
+
+## WSL2 installation
 
 For an AI assistant: complete the permitted work yourself. Show the user only
 the next action that needs their approval. **No GitHub clone, Windows Python,
 Docker or AgentFEM installer scripts are required.** Already have working
 Ubuntu/WSL2? Skip platform installation and reuse it.
 
-国内用户：先准备 WSL，再从清华镜像导入 Ubuntu，最后镜像安装 AgentFEM。
-不用先克隆 GitHub，不用默认打开“Windows 功能”逐项勾选；让智能体完成允许的操作。
+The following instructions apply only to WSL2. The native Windows
+installation is complete after the health check.
 
 ## One prompt, one visible next step
 
@@ -24,9 +123,8 @@ For example: “WSL is ready (1/3). Next I will prepare Ubuntu and your working
 account. No action needed.” At completion: “AgentFEM is ready (3/3). Would you
 like to try a small example?” Installation is complete without that example.
 
-中文交接示例：“第 1/3 步：WSL 已准备好。接下来我会安装 Ubuntu 并配置工作账户，
-你暂时不用操作。”只有需要提权、重启或本地密码输入时，才交给用户。
-不要把智能体能执行的下载、校验、账户配置和检查，变成用户的复制粘贴任务。
+Ask the user to intervene only for an approval, a restart or a local password.
+Handle permitted downloads, verification and setup in the agent session.
 
 The [web prompt](get_started/index.md#let-your-agent-install-it) and
 `installation.onboarding` in [agentfem.json](agentfem.json) share this flow.
@@ -214,7 +312,7 @@ Run as one Bash block; no root, shell-profile edits or existing-prefix overwrite
 )
 ```
 
-Then use [INSTALL.md's mirror command](https://github.com/haoming-luo/agentfem/blob/main/INSTALL.md#mirror-channel--镜像通道).
+Then use [INSTALL.md's mirror command](https://github.com/haoming-luo/agentfem/blob/main/INSTALL.md#mirror-channel).
 Use `~/miniforge3/bin/mamba` if it is not on PATH. In agent tools use
 `mamba run -n agentfem-env ...` for each command; activation does not persist
 across tool calls. Query the selected mirror for a required version: an older

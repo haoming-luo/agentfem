@@ -7,13 +7,24 @@ import subprocess
 import sys
 
 
-def observe(command, *, timeout=30):
+def observe(command, *, timeout=30, startup_timeout=None):
     from .mpi_runtime import _terminate_process_group
     process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                text=True, start_new_session=os.name == 'posix')
     try:
-        out, err = process.communicate(timeout=timeout)
-        return process.returncode, out, err, False
+        # A cold macOS scientific stack can take over a minute to import.
+        # Drain both pipes throughout. Only extend a silent start, never
+        # relaunch a worker or accept output before the interpreter exits.
+        remaining = startup_timeout or timeout
+        while True:
+            interval = min(remaining, timeout)
+            try:
+                out, err = process.communicate(timeout=interval)
+                return process.returncode, out, err, False
+            except subprocess.TimeoutExpired as exc:
+                remaining -= interval
+                if remaining <= 0 or exc.output:
+                    raise
     except subprocess.TimeoutExpired:
         _terminate_process_group(process, grace=1)
         out, err = process.communicate(timeout=5)
@@ -30,9 +41,11 @@ def main(argv):
         code, timed_out, out, err = 2, False, '', ''
     else:
         worker = 'import sys; from agentfem.cli import main; raise SystemExit(main(sys.argv[1:]))'
-        code, out, err, timed_out = observe([sys.executable, '-c', worker, *argv])
-        message = ('Numerical health check did not exit within 30 seconds. Its process group was stopped. '
-                   'Check MPI/PETSc shutdown and the active communication provider; no runtime settings were changed.')
+        startup = 120 if sys.platform == "darwin" else 30
+        code, out, err, timed_out = observe([sys.executable, "-u", "-c", worker, *argv],
+                                            startup_timeout=startup)
+        message = ("The numerical worker produced output but did not exit in time. Check MPI/PETSc shutdown."
+                   if out else f"No health report within {startup} seconds. Check imports and MPI startup.")
     if timed_out or not out:
         record = {'schema': 'agentfem.cli-error', 'schema_version': '0.1.0',
                   'status': 'failed', 'solver_ready': False,

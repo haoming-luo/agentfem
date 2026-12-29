@@ -8,7 +8,7 @@ import numpy as np
 
 
 def _response_fields(step, *, state_fields=None, velocity=False, acceleration=False,
-                     transport=None, materialize=True):
+                     transport=None, materialize=True, samples=None):
     from .cell_data import _CellFieldTransport
 
     record = step.accepted_material_fields()
@@ -44,6 +44,11 @@ def _response_fields(step, *, state_fields=None, velocity=False, acceleration=Fa
             values = values[:, component]
         if materialize:
             fields.append(transport.field(values, name=name))
+            if samples is not None and values.ndim == 1:
+                from ._cell_history import scalar_sample
+
+                # Use the common material row order before DG0 permutation.
+                samples[name] = scalar_sample(values, record.get("reference_cell_volume"))
     nodal = [displacement]
     for enabled, name in ((velocity, "v"), (acceleration, "a")):
         if type(enabled) is not bool:
@@ -142,8 +147,9 @@ class AcceptedResponseSeries:
 
         if self._closed:
             raise RuntimeError("AFM-FRAMES-CLOSED: use a new series")
+        samples = {}
         record, nodal, fields, selected, self._transport = _response_fields(
-            step, transport=self._transport, **self.options)
+            step, transport=self._transport, samples=samples, **self.options)
         identity = (record["state_schema"], selected, record["location"], record["stress_measure"])
         if self._identity is not None and identity != self._identity:
             raise ValueError("AFM-FRAMES-SCHEMA: state schema changed")
@@ -157,7 +163,10 @@ class AcceptedResponseSeries:
             # Freeze only a successfully written descriptor, and never retain
             # a provider-owned mutable schema as the previous-frame identity.
             self._identity = deepcopy(identity)
-        self.stations.append({"increment": int(step.completed_steps), "time": float(record["time"])})
+        station = {"increment": int(step.completed_steps), "time": float(record["time"])}
+        if samples:
+            station["scalar_cells"] = samples
+        self.stations.append(station)
 
     def close(self, *, complete=False):
         """Close fields once, then atomically publish their owned metadata.
@@ -232,6 +241,10 @@ class AcceptedResponseSeries:
             elif current.artifact is None and current.location == location:
                 result.fields[name] = replace(current, artifact=self.path.resolve(), unit=current.unit or unit,
                                               artifact_value_shape=shape)
+        if self.stations[0].get("scalar_cells"):
+            from ._cell_history import register_saved_scalars
+
+            register_saved_scalars(result, self.stations, self.units)
 
     def artifacts(self):
         if not self._published:

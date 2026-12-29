@@ -17,9 +17,11 @@ from dolfinx import mesh
 from mpi4py import MPI
 
 from agentfem import dependencies
+from agentfem import _mpi_collectives
 
 from .mapped import mapped_grid, rectangular_surface, triangle_grid_connectivity
 from .honeycomb import reentrant_honeycomb
+from .grading import generate_graded_gmsh
 from . import formats
 from . import quality
 from . import abaqus
@@ -190,6 +192,38 @@ class BoundaryRegion:
             return np.empty(0, dtype=np.int32)
         return np.asarray(self.facet_tags.find(self.tag), dtype=np.int32)
 
+    def extreme_vertex(self, axis: str | int, *, side: str) -> tuple[float, ...]:
+        """Coordinates of the unique min or max vertex on this boundary.
+
+        Collective on the mesh communicator. Count a shared vertex once;
+        never break a tie by partition, local ordering or bounding box.
+        """
+        if side not in ("min", "max"):
+            raise ValueError("Vertex side must be 'min' or 'max'.")
+        domain = self.domain
+        dim = domain.geometry.dim
+        axis = _axis_id(axis, dim)
+        fdim = domain.topology.dim - 1
+        domain.topology.create_connectivity(fdim, 0)
+        facets = self.facets
+        vertices = mesh.compute_incident_entities(domain.topology, facets, fdim, 0)
+        nodes = mesh.entities_to_geometry(domain, 0, vertices).ravel()
+        xyz = domain.geometry.x[nodes, :dim]
+        values = xyz[:, axis] if side == "min" else -xyz[:, axis]
+        comm = domain.comm
+        bound = comm.allreduce(float(np.min(values, initial=np.inf)), op=MPI.MIN)
+        if not np.isfinite(bound):
+            raise ValueError(f"No vertices on boundary {self.name!r}.")
+        candidates = np.flatnonzero(values <= bound + _coordinate_tolerance(domain))
+        ids = domain.topology.index_map(0).local_to_global(vertices[candidates])
+        # Exchange at most one coordinate and two IDs per rank, even for
+        # a whole edge tied along the requested axis.
+        local = None if not ids.size else (int(ids.min()), int(ids.max()), tuple(xyz[candidates[0]]))
+        hits = [item for item in comm.allgather(local) if item is not None]
+        if min(i for i, _, _ in hits) != max(j for _, j, _ in hits):
+            raise ValueError(f"Ambiguous {side} vertex on {self.name!r}; narrow the boundary.")
+        return tuple(map(float, hits[0][2]))
+
     def audit(self, *, strict: bool = False) -> dict[str, object]:
         """Return geometric/tag evidence and optionally require consistency."""
 
@@ -312,6 +346,34 @@ class NodeRegion:
         }
 
 
+def _installed_domain(domain):
+    """Reuse the structured-mesh kernels for Gmsh's identical vertex basis."""
+    from dolfinx import has_petsc
+    if has_petsc or domain.geometry.x.dtype != np.float64:
+        return domain
+    import basix
+    import basix.ufl
+    dim = domain.geometry.dim
+    cell = domain.topology.cell_name()
+    if dim != domain.topology.dim or cell not in {"triangle", "quadrilateral", "tetrahedron", "hexahedron"}:
+        return domain
+    coordinate = domain.ufl_domain().ufl_coordinate_element()
+    equi = basix.ufl.element("Lagrange", cell, 1, shape=(dim,),
+                             lagrange_variant=basix.LagrangeVariant.equispaced)
+    if coordinate != equi:
+        return domain
+    gll = basix.ufl.element("Lagrange", cell, 1, shape=(dim,),
+                            lagrange_variant=basix.LagrangeVariant.gll_warped)
+    # Keep the original topology (so tags still apply), geometry dof map
+    # and input node IDs. DOLFINx checks both the C++ and UFL basis.
+    geom = domain.geometry
+    element = fem.coordinate_element(gll.basix_element)
+    mapped = mesh.create_geometry(geom.index_map(), geom.dofmaps[0], element,
+                                  np.ascontiguousarray(geom.x[:, :dim]), geom.input_global_indices)
+    cpp_mesh = type(domain._cpp_object)(domain.comm, domain.topology._cpp_object, mapped._cpp_object)
+    return mesh.Mesh(cpp_mesh, ufl.Mesh(gll))
+
+
 def import_gmsh_model(
     model,
     comm: MPI.Comm = MPI.COMM_WORLD,
@@ -330,7 +392,7 @@ def import_gmsh_model(
     from dolfinx.io import gmsh as gmshio
 
     mesh_data = gmshio.model_to_mesh(model, comm, model_rank, gdim=gdim)
-    return FEMMesh(mesh_data.mesh, mesh_data.cell_tags, mesh_data.facet_tags)
+    return FEMMesh(_installed_domain(mesh_data.mesh), mesh_data.cell_tags, mesh_data.facet_tags)
 
 
 def rectangle(
@@ -1290,9 +1352,17 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
                 raise ValueError("Specify a supported cell_type or an explicit coordinate_element.")
             if isinstance(geometry_degree, bool) or geometry_degree not in (1, 2):
                 raise ValueError("geometry_degree must be 1 or 2 for the cell_type shortcut.")
+            # DOLFINx rectangle/box use GLL-warped geometry. For linear
+            # bulk cells both variants are exactly the same vertex basis.
+            # Reuse those installed kernels without aliasing arbitrary UFL
+            # signatures or changing user-supplied/high-order coordinate maps.
+            from dolfinx import has_petsc
+            variant = basix.LagrangeVariant.equispaced
+            if (not has_petsc and geometry_degree == 1 and points.shape[1] in (2, 3)
+                    and len(basix.topology(basix.CellType[cell_type])) - 1 == points.shape[1]):
+                variant = basix.LagrangeVariant.gll_warped
             element = basix.ufl.element("Lagrange", cell_type, int(geometry_degree),
-                                       shape=(points.shape[1],),
-                                       lagrange_variant=basix.LagrangeVariant.equispaced)
+                                       shape=(points.shape[1],), lagrange_variant=variant)
             expected = element.dim // points.shape[1]
             if topology.shape[1] != expected:
                 raise ValueError("Cell connectivity width does not match the coordinate element.")
@@ -1300,7 +1370,7 @@ def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
     except (TypeError, ValueError) as exc:
         error = str(exc)
     # Fail collectively before entering collective DOLFINx mesh construction.
-    errors = selected_comm.allgather(error)
+    errors = _mpi_collectives.object_allgather(selected_comm, error)
     if any(message is not None for message in errors):
         detail = "; ".join(f"rank {rank}: {message}" for rank, message in enumerate(errors) if message is not None)
         raise ValueError(f"mesh.from_arrays: {detail}")

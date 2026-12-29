@@ -80,7 +80,7 @@ def test_p92_nonuniform_sources_select_bounded_composition_test(path):
 
 
 @pytest.mark.parametrize("filename", (
-    "test.yml", "platform-acceptance.yml", "publish-pypi.yml",
+    "test.yml", "platform-wheel.yml", "publish-pypi.yml",
     "runtime-installers.yml",
 ))
 def test_macos_acceptance_and_distribution_use_supported_arm64_runner(filename):
@@ -89,6 +89,9 @@ def test_macos_acceptance_and_distribution_use_supported_arm64_runner(filename):
     workflow = Path(__file__).resolve().parents[1] / ".github/workflows" / filename
     labels = re.findall(r"(?m)^\s*(?:runs-on|runner):\s*(macos-[\w-]+)\s*$",
                         workflow.read_text(encoding="utf-8"))
+    if filename == "platform-wheel.yml":
+        assert "inputs.platform == 'macos' && 'macos-15' || 'ubuntu-latest'" in workflow.read_text()
+        return
     # All current Mac jobs build/test ARM64 packages; do not accidentally
     # migrate to an Intel or floating '-latest' label when retiring Sonoma.
     assert labels
@@ -104,21 +107,15 @@ def test_publication_installs_result_reader_before_complete_regression():
     assert "timeout-minutes: 110" in job.group(1)
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         assert f'{name}: "1"' in job.group(1)
-    setup, regression = job.group(1).split("- name: Run the complete serial suite", 1)
+    setup, _ = job.group(1).split("- name: Run the solver share", 1)
     for requirement in ("vtk>=9.3,<10", "pyvista>=0.48,<0.50", "trame>=3.12,<4",
                         "trame-vtk>=2.10,<3", "trame-vuetify>=3,<4"):
         assert requirement in setup
     assert "--no-deps --force-reinstall dist/*.whl" in setup
-    # The tag must run the same two disjoint groups as full pull-request CI.
-    pull_request = (ROOT / ".github/workflows/test.yml").read_text()
-    for command in (
-        "second=(tests/test_[n-z]*.py)",
-        "omit=()",
-        'for path in "${second[@]}"; do omit+=("--ignore=$path"); done',
-        'python -m pytest --durations=20 "${omit[@]}"',
-        'python -m pytest --durations=20 "${second[@]}"',
-    ):
-        assert command in regression and command in pull_request
+    workers = _publication_jobs()["regression"]
+    for anchor in ("linux-threads", "linux-shell", "release-checkout", "release-dist",
+                   "release-hashes", "release-env", "release-install"):
+        assert "&" + anchor in setup and "*" + anchor in workers
 
 
 def test_release_uses_installed_code_for_contact_and_optional_learning():
@@ -128,7 +125,13 @@ def test_release_uses_installed_code_for_contact_and_optional_learning():
         for test in ("test_q1_affine_fast_path.py", "test_q1_convex_recovery.py"):
             command, = [block for block in blocks if test in block]
             assert "-o pythonpath=''" in command.split(test)[0]
-    assert "python -m pytest -o pythonpath='' tests/test_datasets.py tests/test_surrogates.py" in jobs["ml-verify"]
+    regular = (ROOT / ".github/workflows/test.yml").read_text().split("\n  ml-optional:", 1)[1]
+    for job in (regular, jobs["ml-verify"]):
+        assert "python -m pytest -o pythonpath='' tests/test_datasets.py tests/test_surrogates.py" in job
+        assert "python -m pytest -o pythonpath='' tests/test_resident_*.py" in job
+        for test in ("test_gpu_sparse.py", "test_j2_factored.py", "test_explicit_gpu_replay.py",
+                     "test_matrix_free.py", "test_device_energy.py", "test_gpu_material_performance.py"):
+            assert test in job
 
 
 def test_publication_recovery_binds_platform_evidence_to_checked_out_tag():
@@ -178,7 +181,8 @@ def test_publication_platforms_overlap_but_publication_requires_both():
         return set(re.findall(r"[\w-]+", match.group(1))) if match else set()
 
     assert needs("verify") == needs("foundation-verify") == {"build"}
-    assert needs("foundation-audit") == {"verify", "foundation-verify"}
+    assert needs("native-linux") == {"build"}
+    assert needs("foundation-audit") == {"build", "verify", "regression", "foundation-verify", "native-linux", "native-windows", "native-unix"}
     assert needs("attest") == {"foundation-audit", "ml-verify", "chaboche-release-verify"}
     assert needs("publish") == {"attest"}
     for name in ("foundation-audit", "attest", "publish"):
@@ -200,7 +204,7 @@ def test_fast_identity_checks_precede_expensive_suites_and_dependencies_match():
     release = _publication_jobs()["verify"]
     main = (ROOT / ".github/workflows/test.yml").read_text()
     fast = "python -m pytest -q tests/test_attribution.py tests/test_packaging.py tests/test_ci_validation_scope.py tests/test_release_goldens.py::test_bundled_cases_use_the_canonical_model_language"
-    assert release.index(fast) < release.index("- name: Run the complete serial suite")
+    assert release.index(fast) < release.index("tools.ci_serial solver")
     assert main.index(fast) < main.index("- name: Run unit and interface tests")
     assert "import vtk, pyvista, trame, trame_vtk, trame_vuetify" in release
 
@@ -222,18 +226,27 @@ def test_core_release_job_has_bounded_runtime_and_no_nested_blas_oversubscriptio
     # PyYAML dependency merely to inspect this checked-in workflow.
     workflow = Path(__file__).resolve().parents[1] / ".github/workflows/test.yml"
     text = workflow.read_text(encoding="utf-8")
-    match = re.search(r"(?ms)^  fenicsx:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", text)
+    match = re.search(r"(?ms)^  linux-solver:\n(.*?)(?=^  [\w-]+:\s*$|\Z)", text)
     assert match is not None
     job = match.group(1)
     assert re.search(r"(?m)^    timeout-minutes: 110$", job)
-    assert "python -m pytest --durations=20" in job
+    # The single-runner fallback still needs both complementary pytest calls.
+    for command in (
+        "second=(tests/test_[n-z]*.py)",
+        "omit=()",
+        'for path in "${second[@]}"; do omit+=("--ignore=$path"); done',
+        'python -m pytest --durations=20 "${omit[@]}"',
+        'python -m pytest --durations=20 "${second[@]}"',
+    ):
+        assert command in job
     environment = re.search(r"(?m)^    env:\n((?:      .*\n)+)", job)
     assert environment is not None
     for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         assert f'      {name}: "1"\n' in environment.group(1)
     names = set(re.findall(r"(?m)^      - name: (.+)$", job))
-    assert {"Run unit and interface tests", "Run release demo smoke suite",
-            "Record the candidate-bound 0.4 foundation acceptance"} <= names
+    assert {"Run unit and interface tests", "Run release demo smoke suite"} <= names
+    audit = text.split("  foundation-audit:\n", 1)[1].split("  ml-optional:", 1)[0]
+    assert audit.index("tools.ci_serial audit") < audit.index("--validated complete_serial")
 
 
 @pytest.mark.parametrize(
@@ -559,9 +572,27 @@ def test_manual_validation_level_is_authoritative(level):
     assert scope.ml is (level == "release")
 
 
+def test_research_operator_uses_tensor_and_mpi_controls():
+    for path in ("tests/test_matrix_free_mpi.py", "validation/portability/verify_matrix_free_mpi.py",
+                 "src/agentfem/mechanics/_matrix_free.py"):
+        check = classify_changes([path])
+        assert check.ml and "tests/test_matrix_free_mpi.py" in check.mpi_tests
+
+
 def test_ml_bridge_runs_only_for_related_or_release_changes():
     assert classify_changes(["src/agentfem/surrogates.py"]).ml
     assert classify_changes(["tests/test_datasets.py"]).ml
+    for path in ("tests/test_resident_workflow.py", "tests/test_gpu_sparse.py",
+                 "validation/portability/verify_resident_wave.py",
+                 "validation/portability/verify_device_energy.py",
+                 "validation/portability/verify_matrix_free.py",
+                 "validation/portability/verify_material_throughput.py",
+                 "src/agentfem/constitutive/fiber_damage.py",
+                 "src/agentfem/constitutive/_resident_material.py",
+                 "src/agentfem/time/_resident_state.py",
+                 "src/agentfem/elements/_resident_elements.py",
+                 "src/agentfem/time/_cuda_step.py"):
+        assert classify_changes([path]).ml
     assert not classify_changes(["src/agentfem/operators/identity.py"]).ml
 
 
@@ -573,6 +604,7 @@ def test_executable_identity_owner_selects_serial_and_mpi_evidence():
         "tests/test_common_workflows.py",
         "tests/test_dynamics.py",
         "tests/test_harmonic.py",
+        "tests/test_native_operator_contract.py",
         "tests/test_operators.py",
         "tests/test_provenance.py",
     )

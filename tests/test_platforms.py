@@ -106,7 +106,7 @@ def test_runtime_report_is_serializable_and_names_optional_integrations():
     assert "source" in report["execution"]
     assert "distribution" in report["execution"]
     assert set(report["execution"]["accelerators"]) == {
-        "hex_arithmetic", "material_body_pipeline", "q1_geometry"
+        "hex_arithmetic", "hill_surface", "material_body_pipeline", "q1_geometry"
     }
     assert report["workspace"]["schema"] == "agentfem.workspace"
     assert isinstance(
@@ -142,7 +142,8 @@ def test_native_inventory_distinguishes_missing_broken_and_loadable(monkeypatch)
     monkeypatch.setattr(platforms, "import_module", importer)
     records = platforms._native_accelerators()
     json.dumps(records, allow_nan=False)
-    assert len(seen) == 3
+    assert len(seen) == 4
+    assert records["hill_surface"]["status"] == "load_failed"
     assert records["hex_arithmetic"]["status"] == "not_built"
     assert records["material_body_pipeline"]["available"] is True
     assert records["q1_geometry"]["status"] == "load_failed"
@@ -327,3 +328,68 @@ def test_scientific_runtime_identity_excludes_only_benchmark_declarations(tmp_pa
         )
         != runtime_after_card
     )
+
+
+def test_prerequisite_queries_do_not_infer_solver_or_pack_support(monkeypatch):
+    from dataclasses import replace
+    from agentfem import _runtime_requirements as prereqs
+
+    report = platforms.runtime_report()
+    full = replace(report, required={"petsc4py": {"available": True}})
+    for installed in (False, True):
+        def probe(name, installed=installed):
+            assert name == "petsc4py.PETSc"
+            return SimpleNamespace(Sys=SimpleNamespace(hasExternalPackage=lambda x: installed and x == "mumps"))
+        monkeypatch.setattr(prereqs, "import_module", probe)
+        assert full.check_requirements("mumps")[0]["status"] == ("available" if installed else "unsupported")
+    packed = replace(report, required={"precompiled_forms": {
+        "available": True, "inspection": "abi_and_hashes", "scopes": ["demo"]}})
+    assert packed.check_requirements("forms:demo")[0]["status"] == "unknown"
+    assert packed.check_requirements("petsc")[0]["status"] == "unsupported"
+    assert "abi_and_hashes" in packed.format()
+    assert "C compiler:" not in packed.format()
+    unchecked = replace(report, required={"petsc4py": {"available": None}})
+    assert unchecked.check_requirements("petsc")[0]["status"] == "unknown"
+
+
+@pytest.mark.parametrize("requested", ["dolfinx_mpc", "gmsh"])
+def test_optional_runtime_check_distinguishes_missing_from_broken(monkeypatch, requested):
+    from agentfem import _runtime_requirements as prereqs
+
+    report = platforms.runtime_report()
+    for name, status in ((requested, "unsupported"), ("transitive_dependency", "unknown")):
+        def missing(package, name=name):
+            raise ModuleNotFoundError("missing", name=name)
+        monkeypatch.setattr(prereqs, "import_module", missing)
+        assert report.check_requirements(requested)[0]["status"] == status
+
+
+def test_mesh_prerequisite_probes_native_binding_on_demand_for_both_routes(monkeypatch):
+    from dataclasses import replace
+    from agentfem import _runtime_requirements as prereqs
+
+    report = platforms.runtime_report()
+    packed = replace(report, required={"precompiled_forms": {"available": True}})
+    calls = []
+    binding = SimpleNamespace()
+
+    def load(name):
+        calls.append(name)
+        return binding
+
+    monkeypatch.setattr(prereqs, "import_module", load)
+    assert report.check_requirements("unknown-module")[0]["status"] == "unknown"
+    assert calls == []
+    for target in (report, packed):
+        for state in (0, 1):
+            binding.isInitialized = lambda state=state: state
+            assert target.check_requirements(["gmsh", "gmsh"])[0]["status"] == "available"
+    assert calls == ["gmsh"] * 4
+
+    def broken():
+        raise Exception("library unavailable")
+
+    binding.isInitialized = broken
+    row, = report.check_requirements("gmsh")
+    assert row["status"] == "unknown" and row["next_action"]
+    assert "library unavailable" in row["reason"]

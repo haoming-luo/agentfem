@@ -1,0 +1,356 @@
+{
+  "run": "https://github.com/haoming-luo/agentfem/actions/runs/50580408942",
+  "revision": "f6eb4599e7d14511c78c9e2df4c038da7465d652",
+  "windows": {
+    "mode": "windows",
+    "python": "3.13.18",
+    "packages": {
+      "agentfem": "0.5.5",
+      "fenics-basix": "0.11.0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "fenics-ufl": "2026.1.0",
+      "h5py": "3.16.0",
+      "mpi4py": "4.1.2",
+      "numpy": "2.5.5",
+      "packaging": "26.4",
+      "petsc4py": null,
+      "scipy": "1.18.1"
+    }
+  },
+  "mac": {
+    "mode": "petsc",
+    "python": "3.11.15",
+    "packages": {
+      "agentfem": "0.5.5",
+      "fenics-basix": "0.11.0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "fenics-ufl": "2026.1.0",
+      "h5py": "3.16.0",
+      "mpi4py": "4.1.2",
+      "numpy": "2.4.6",
+      "packaging": "26.2",
+      "petsc4py": "3.25.2",
+      "scipy": "1.17.1"
+    }
+  },
+  "sha256": {
+    "manifest.json": "6d2c6205c7faef044d4f85ace4a254f72007608319ae05286cc3e01319431dce",
+    "agentfem-0.5.5-py3-none-any.whl": "5b75680c165427f2585e2de843bd55c6be71fe7fae7d5dc2f150b9e77968692f",
+    "win-64.txt": "3cb7c6248752424f800798f6741f46defa1b7308cfc29ea5f4fb48f94725c87e"
+  },
+  "pack": {
+    "runtime": {
+      "schema": 1,
+      "platform": "win32",
+      "machine": "AMD64",
+      "extension": ".cp313-win_amd64.pyd",
+      "dolfinx": "0.11.0",
+      "ufl": "2026.1.0",
+      "ffcx": "0.11.0",
+      "basix": "0.11.0",
+      "scalar": "float64"
+    },
+    "modules": 248,
+    "expressions": 26,
+    "bytes": 5501440
+  },
+  "admission": {
+    "verified": true,
+    "candidate": "windows",
+    "projects_per_host": 30,
+    "frames_per_host": 50,
+    "reject_retry_per_host": 12,
+    "solver_imports": false
+  },
+  "negative": {
+    "cubic_elasticity": "AFM-FORM-UNSUPPORTED",
+    "quadratic_heat": "AFM-FORM-UNSUPPORTED",
+    "free_translation": "AFM-SERIAL-SINGULAR"
+  },
+  "histories": {
+    "time_unit": "s",
+    "times": [
+      0.25,
+      0.5,
+      0.75,
+      1,
+      1.25,
+      1.5,
+      1.75,
+      2
+    ],
+    "units": {
+      "U": "m",
+      "S": "Pa",
+      "RF": "N",
+      "CE": "1",
+      "CEEQ": "1",
+      "energy": "J",
+      "T": "K",
+      "heat": "J",
+      "reversible": "J",
+      "strain": "1",
+      "shear_overstress": "Pa",
+      "bulk_overstress": "Pa",
+      "dissipated_energy": "J/m^3"
+    },
+    "energy_J": "Creep: elastic, cumulative dissipation, internal. Maxwell: stored, cumulative dissipation, work.",
+    "heat_J": "Cumulative generated, stored and outward heat",
+    "force_N": "Sum of x reactions at x=0",
+    "limits": {
+      "rtol": 1e-8,
+      "atol": {
+        "m": 1e-12,
+        "Pa": 0.001,
+        "N": 0.00001,
+        "strain": 1e-12,
+        "J": 1e-8,
+        "J/m^3": 0.001
+      },
+      "temperature_K_absolute": 1e-8,
+      "coordinates_m_absolute": 1e-12,
+      "same_host_retry": "exact array equality",
+      "thermal_relative_strict": 1e-8
+    },
+    "max_absolute_errors": {
+      "U": 1.1622647289044608e-16,
+      "RF": 9.371433407068253e-9,
+      "S": 0.0000013113021850585938,
+      "CE": 1.209969624493823e-16,
+      "CEEQ": 1.196959198423997e-16,
+      "energy": 2.3010215954855084e-10,
+      "T": 2.6147972675971687e-12,
+      "heat": 3.9789824768377e-9,
+      "reversible": 9.732457765494476e-11,
+      "strain": 1.3010426069826053e-18,
+      "shear_overstress": 3.346940502524376e-10,
+      "bulk_overstress": 3.7834979593753815e-10,
+      "dissipated_energy": 7.958078640513122e-13
+    },
+    "cases": [
+      {
+        "project": "creep-isothermal",
+        "sha256": "c5890321beb616fd6b4c7c9cb15c558ae3d10c2cd854c6ce3315d453fe39500d",
+        "max_absolute_errors": {
+          "U": 8.673617379884035e-19,
+          "RF": 1.4699577506764996e-9,
+          "S": 1.6391277313232422e-7,
+          "CE": 1.3010426069826053e-18,
+          "CEEQ": 8.673617379884035e-19,
+          "energy": 3.183231456205249e-12
+        },
+        "points": 16,
+        "rejections": [
+          "energy_commit"
+        ],
+        "mac_end_state": {
+          "stress_MPa": 99.99999999999655,
+          "force_N": -1999999.999999932,
+          "end_extension_m": 0.0024999999999996674,
+          "energy_J": [
+            499.9999999999554,
+            3999.9999999991746,
+            4499.99999999913
+          ],
+          "equivalent_creep_strain": 0.0019999999999996904
+        }
+      },
+      {
+        "project": "creep-heated",
+        "sha256": "f05449a02a544a40ffa02a3a42e327b28341949fc1ee98b08e3867dce2f6d05f",
+        "max_absolute_errors": {
+          "U": 1.1622647289044608e-16,
+          "RF": 8.149072527885437e-9,
+          "S": 0.0000011622905731201172,
+          "CE": 1.209969624493823e-16,
+          "CEEQ": 1.196959198423997e-16,
+          "energy": 2.3010215954855084e-10,
+          "T": 2.6147972675971687e-12
+        },
+        "points": 16,
+        "rejections": [
+          "energy_commit"
+        ],
+        "mac_end_state": {
+          "stress_MPa": 99.99999999999956,
+          "force_N": -2000000.000000001,
+          "end_extension_m": 0.004046186074534793,
+          "energy_J": [
+            499.99999999999994,
+            7092.372149069587,
+            7592.372149069587
+          ],
+          "equivalent_creep_strain": 0.0035461860745347957,
+          "peak_K": 420
+        }
+      },
+      {
+        "project": "creep-adiabatic",
+        "sha256": "a2537b19281035f783a060fcf44390a1c4f15b859e39ebe75efbe6032dd8ce50",
+        "max_absolute_errors": {
+          "U": 3.469446951953614e-18,
+          "RF": 9.371433407068253e-9,
+          "S": 4.535516687847126e-7,
+          "CE": 4.7704895589362195e-18,
+          "CEEQ": 4.7704895589362195e-18,
+          "energy": 7.275957614183426e-12,
+          "T": 0,
+          "heat": 9.657696864451282e-11
+        },
+        "points": 16,
+        "rejections": [
+          "energy_commit",
+          "coupling_exhaustion"
+        ],
+        "mac_end_state": {
+          "stress_MPa": 100.00000000000021,
+          "force_N": -2000000.0000000012,
+          "end_extension_m": 0.0026686553509766143,
+          "energy_J": [
+            500.0000000000001,
+            4337.31070195323,
+            4837.31070195323
+          ],
+          "equivalent_creep_strain": 0.002168655350976614,
+          "peak_K": 404.87947453969434,
+          "heat_J": [
+            3903.579631757907,
+            3903.5796317554464,
+            0
+          ]
+        }
+      },
+      {
+        "project": "creep-conducting",
+        "sha256": "fa79e9e8a7948a93f8cce40fad346a1f4dfea0378ad3d0c04889d9b96358c3e4",
+        "max_absolute_errors": {
+          "U": 1.0164395367051604e-20,
+          "RF": 3.694822225952521e-13,
+          "S": 2.953135995455274e-7,
+          "CE": 1.8741063403114438e-18,
+          "CEEQ": 1.0842021724855044e-18,
+          "energy": 8.673617379884035e-19,
+          "T": 1.7053025658242404e-13,
+          "heat": 2.2659825404947043e-17
+        },
+        "points": 16,
+        "rejections": [
+          "energy_commit",
+          "coupling_exhaustion"
+        ],
+        "mac_end_state": {
+          "stress_MPa": 99.99999999999991,
+          "force_N": -100.00000000000001,
+          "end_extension_m": 0.000024999999999999994,
+          "energy_J": [
+            0.00025000000000000006,
+            0.002,
+            0.0022500000000000003
+          ],
+          "equivalent_creep_strain": 0.0019999999999999996,
+          "peak_K": 400.11249999587153,
+          "heat_J": [
+            0.0018,
+            0.000022499999174277722,
+            0.0017775000008257397
+          ]
+        }
+      },
+      {
+        "project": "creep-expansion",
+        "sha256": "6367bb510149fdeed17fc1122e44a60620c3e9cf70f126b63122e0c64a9caaec",
+        "max_absolute_errors": {
+          "U": 1.3010426069826053e-18,
+          "RF": 6.868503987789154e-9,
+          "S": 0.0000013113021850585938,
+          "CE": 2.0595284819446922e-18,
+          "CEEQ": 2.168404344971009e-18,
+          "energy": 2.7284841053187847e-12,
+          "T": 0,
+          "heat": 3.9789824768377e-9,
+          "reversible": 9.732457765494476e-11
+        },
+        "points": 16,
+        "rejections": [
+          "energy_commit",
+          "coupling_exhaustion"
+        ],
+        "mac_end_state": {
+          "stress_MPa": 100.00000000000003,
+          "force_N": -2000000.0000000005,
+          "end_extension_m": 0.002500450000000001,
+          "energy_J": [
+            500.0000000000003,
+            4000.0000000000014,
+            4500.000000000002
+          ],
+          "equivalent_creep_strain": 0.0020000000000000018,
+          "peak_K": 400.0450000000001,
+          "heat_J": [
+            3600.0000000000014,
+            3600.000000005821,
+            0
+          ]
+        }
+      },
+      {
+        "project": "maxwell-cold",
+        "sha256": "8c2c266045323de5549789e674d7ba4aa14f034df44ee0408a8035fc29aa5f92",
+        "max_absolute_errors": {
+          "U": 6.505213034913027e-19,
+          "RF": 3.183231456205249e-11,
+          "S": 1.3969838619232178e-9,
+          "strain": 1.3010426069826053e-18,
+          "shear_overstress": 3.346940502524376e-10,
+          "bulk_overstress": 3.7834979593753815e-10,
+          "dissipated_energy": 7.958078640513122e-13,
+          "energy": 8.881784197001252e-15
+        },
+        "points": 48,
+        "rejections": [
+          "energy_commit"
+        ],
+        "mac_end_state": {
+          "stress_MPa": -0.17491148273485926,
+          "force_N": 3498.2296546971497,
+          "end_extension_m": 0,
+          "energy_J": [
+            0.7648506698126658,
+            3.712922672721321,
+            4.4777733425339905
+          ]
+        }
+      },
+      {
+        "project": "maxwell-hot",
+        "sha256": "df858287ed1fe46cf09e1632649049b57bb1189a2853748c46d4266f08a15b82",
+        "max_absolute_errors": {
+          "U": 2.168404344971009e-19,
+          "RF": 1.7053025658242404e-11,
+          "S": 5.820766091346741e-10,
+          "strain": 4.336808689942018e-19,
+          "shear_overstress": 1.4551915228366852e-10,
+          "bulk_overstress": 1.382431946694851e-10,
+          "dissipated_energy": 3.410605131648481e-13,
+          "energy": 7.105427357601002e-15
+        },
+        "points": 48,
+        "rejections": [
+          "energy_commit"
+        ],
+        "mac_end_state": {
+          "stress_MPa": -0.16023576375734347,
+          "force_N": 3204.7152751468648,
+          "end_extension_m": 0,
+          "energy_J": [
+            0.6418874996724783,
+            4.442798133661986,
+            5.084685633334473
+          ]
+        }
+      }
+    ]
+  }
+}

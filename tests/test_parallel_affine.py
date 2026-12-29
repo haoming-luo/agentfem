@@ -418,6 +418,18 @@ def test_bounds_include_empty_partitions_without_moving_a_positive_domain_to_zer
     np.testing.assert_array_equal(upper, [7., -1.])
 
 
+def test_field_maxima_include_an_empty_partition():
+    from types import SimpleNamespace
+
+    comm = MPI.COMM_WORLD
+    local = np.array([-4., -2.]) if comm.rank == 0 else np.empty(0)
+    space = SimpleNamespace(mesh=SimpleNamespace(comm=comm))
+    value = SimpleNamespace(function_space=space, x=SimpleNamespace(array=local))
+    temperature = fields.UnknownField("T", space, value, None, None)
+    assert temperature.max_value() == -2.
+    assert temperature.max_abs() == 4.
+
+
 def test_model_step_rejects_multiple_exact_mpc_providers():
     domain = dolfinx_mesh.create_unit_square(MPI.COMM_WORLD, 2, 2)
     model = models.create(

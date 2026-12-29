@@ -1,0 +1,487 @@
+{
+  "date": "2026-12-20",
+  "scope": "Installed numerical integration, not a platform release or experimental validation",
+  "native_build": {
+    "commit": "f13513b9d4e0873e201866c8332b5779c4f6218b",
+    "run": 50598038482,
+    "kit": {
+      "id": 17354133969,
+      "name": "windows-q1-inputs",
+      "bytes": 17496226,
+      "sha256": "6ba49dea8186bf2311839f96b27f7e3b982e33e956a49ef21adcbcadcb941904"
+    },
+    "wheel_sha256": "4db01021f2b8b0718c77d1bafecd05b5c242ad7648f14e4c63b5bb6ad8b54ae1"
+  },
+  "installed_track_a": {
+    "commit": "79ebb494d1dbee783133b56e3fd86bf5f981342d",
+    "run": 50600965079,
+    "kit": {
+      "id": 17355148602,
+      "name": "native-install-candidate",
+      "bytes": 17221531,
+      "sha256": "95b737abde1f30d52a8957323274a6abd475d58238d610f4158fdc398d2cb9a0"
+    },
+    "inventory": {
+      "id": 17356007742,
+      "name": "installed-inventory",
+      "bytes": 8633941,
+      "sha256": "603396b4ea283f486a02e89ee20a5348cb58f161b2d949eaf52aed70f2f7f7ac"
+    },
+    "package": {
+      "wheel_sha256": "36c859c1b9eb0662447ec5968d236c86c24bcd7afef1f2d2ec18b8fc93537159",
+      "python_files_matched_to_a": 567,
+      "native_sources_matched_to_b": 24,
+      "unchanged_extensions": 2,
+      "unchanged_form_modules": 475,
+      "payload_entries_verified": 490,
+      "form_manifest_sha256": "e78a0733b53db9ec15188e831a538109cc58661ff852d2e042369b3f462c994a"
+    },
+    "received": {
+      "original_verified": 22,
+      "archive_verified": 19,
+      "incomplete": {
+        "history_material": {
+          "missing": [
+            "checkpoints/finite_strain_material-inc-00000012.npz",
+            "final.npz"
+          ],
+          "issues": [
+            "AFM-SEAL-004"
+          ]
+        },
+        "small_strain_relaxation": {
+          "missing": [
+            "final.checkpoint.json",
+            "midpoint.checkpoint.json"
+          ],
+          "issues": [
+            "AFM-SEAL-004"
+          ]
+        },
+        "thermal_cyclic_creep": {
+          "missing": [
+            "final.npz"
+          ],
+          "issues": [
+            "AFM-SEAL-004"
+          ]
+        }
+      }
+    },
+    "square_cup_unsealed_diagnostic_vs_mac_max_abs": {
+      "saved_frames": 25,
+      "last_saved_mm": 2.2225781249999987,
+      "seat": {
+        "Point/U": 1.1763593571467723e-17,
+        "Cell/UR_CELL": 4.7025818342426e-19,
+        "Cell/equivalent_plastic_strain_SP1": 0,
+        "Cell/equivalent_plastic_strain_SP2": 0,
+        "Cell/equivalent_plastic_strain_SP3": 0,
+        "Cell/equivalent_plastic_strain_SP4": 0,
+        "Cell/equivalent_plastic_strain_SP5": 0
+      },
+      "initial": {
+        "Point/U": 4.64855069584949e-16,
+        "Cell/UR_CELL": 9.803898144700174e-17,
+        "Cell/equivalent_plastic_strain_SP1": 0,
+        "Cell/equivalent_plastic_strain_SP2": 0,
+        "Cell/equivalent_plastic_strain_SP3": 0,
+        "Cell/equivalent_plastic_strain_SP4": 0,
+        "Cell/equivalent_plastic_strain_SP5": 0
+      },
+      "plastic": {
+        "Point/U": 8.604228440844963e-16,
+        "Cell/UR_CELL": 1.6479873021779667e-16,
+        "Cell/equivalent_plastic_strain_SP1": 1.6879672572883697e-17,
+        "Cell/equivalent_plastic_strain_SP2": 0,
+        "Cell/equivalent_plastic_strain_SP3": 0,
+        "Cell/equivalent_plastic_strain_SP4": 0,
+        "Cell/equivalent_plastic_strain_SP5": 0
+      }
+    },
+    "six_complete_project_checks_max_abs": {
+      "reentrant_honeycomb": {
+        "windows_B": {
+          "Point": 3.469446951953614e-18,
+          "Point/U": 5.133254932232489e-13,
+          "Point/UMAG": 4.3761522183771717e-13,
+          "Cell": 3.469446951953614e-18,
+          "Cell/S": 1.2676398125632815e-11,
+          "Cell/E": 1.2358432623072423e-14,
+          "Cell/MISES": 1.180988640214764e-11,
+          "effective_stiffness": 1.5134560271690134e-12,
+          "young_moduli": 6.0254023992456496e-12,
+          "poisson_ratios": 1.438849039914203e-13,
+          "solid_fraction": 0,
+          "apparent_poisson_ratio": 8.855138844410249e-13,
+          "right_reaction": 1.0205031264476361e-13,
+          "strain_energy": 3.52772281872471e-17
+        },
+        "mac_petsc": {
+          "Point": 8.881784197001252e-16,
+          "Point/U": 1.1217676093577822e-13,
+          "Point/UMAG": 1.1001095867602118e-13,
+          "Cell": 1.7763568394002505e-15,
+          "Cell/S": 1.2194790316444326e-11,
+          "Cell/E": 1.2008531782891144e-14,
+          "Cell/MISES": 1.0773770764416213e-11,
+          "effective_stiffness": 5.929479129918036e-12,
+          "young_moduli": 2.539746191132508e-11,
+          "poisson_ratios": 5.797584634592567e-13,
+          "solid_fraction": 1.1102230246251565e-16,
+          "apparent_poisson_ratio": 2.69340105774063e-13,
+          "right_reaction": 1.986188991054405e-13,
+          "strain_energy": 1.7913865920163308e-15
+        }
+      },
+      "shell_edge_bending": {
+        "windows_B": {
+          "Point": 1.4210854715202004e-14,
+          "Point/U": 4.251332619276127e-11,
+          "Point/UMAG": 4.251332619276127e-11,
+          "Point/UR": 6.351100201307247e-13,
+          "Cell": 1.4210854715202004e-14,
+          "Cell/SF": 0,
+          "Cell/SM": 1.654218095836768e-9,
+          "Cell/SQ": 3.0641125706973324e-11,
+          "Cell/S_SP1": 2.4812933929752035e-9,
+          "Cell/S_SP2": 0,
+          "Cell/S_SP3": 2.4812933929752035e-9,
+          "energy": 2.6585533774436954e-10
+        },
+        "mac_petsc": {
+          "Point": 2.842170943040401e-14,
+          "Point/U": 1.3063428117021658e-10,
+          "Point/UMAG": 1.3063428117021658e-10,
+          "Point/UR": 1.8429095055561007e-12,
+          "Cell": 2.1316282072803006e-14,
+          "Cell/SF": 0,
+          "Cell/SM": 5.562714733287066e-9,
+          "Cell/SQ": 9.094761106093443e-11,
+          "Cell/S_SP1": 8.344073876287439e-9,
+          "Cell/S_SP2": 0,
+          "Cell/S_SP3": 8.344073876287439e-9,
+          "energy": 5.346070253153812e-10
+        }
+      },
+      "thermal_cylinder": {
+        "windows_B": {
+          "Point": 1.3322676295501878e-15,
+          "Point/U": 3.268869550043796e-17,
+          "Point/UMAG": 3.2634485391813683e-17,
+          "Point/Temperature": 2.2737367544323206e-12,
+          "Cell": 6.661338147750939e-16,
+          "Cell/S": 0.000014126300811767578,
+          "Cell/E_TOTAL": 6.375108774214766e-17,
+          "Cell/E_EIGEN": 6.5052130349130266e-18,
+          "Cell/E_MECH": 6.396792817664476e-17,
+          "Cell/MISES": 0.000007465481758117676,
+          "Cell/SENER": 9.458744898438454e-9,
+          "hoop_stress_relative_l2": 1.194790794079026e-16,
+          "radial_stress_relative_l2": 1.8995222061946038e-15,
+          "temperature_relative_l2": 6.529565232146588e-18,
+          "energy": 4.729372449219227e-11
+        },
+        "mac_petsc": {
+          "Point": 1.2212453270876722e-15,
+          "Point/U": 3.4380050889515346e-15,
+          "Point/UMAG": 3.43160829613387e-15,
+          "Point/Temperature": 4.7123194235609844e-11,
+          "Cell": 4.440892098500626e-16,
+          "Cell/S": 0.000772327184677124,
+          "Cell/E_TOTAL": 3.4543765417560657e-15,
+          "Cell/E_EIGEN": 1.1535911115245767e-16,
+          "Cell/E_MECH": 3.4705311541260997e-15,
+          "Cell/MISES": 0.00046534836292266846,
+          "Cell/SENER": 5.111214704811573e-7,
+          "hoop_stress_relative_l2": 2.326806282371141e-15,
+          "radial_stress_relative_l2": 6.096512183972891e-14,
+          "temperature_relative_l2": 5.009051094574473e-16,
+          "energy": 5.828042048960924e-9
+        }
+      },
+      "elliptic_plate": {
+        "windows_B": {
+          "Point": 5.329070518200751e-15,
+          "Point/U": 1.1384122811097797e-18,
+          "Point/UMAG": 1.111307226797642e-18,
+          "Cell": 2.6645352591003757e-15,
+          "Cell/S": 5.3551048040390015e-8,
+          "Cell/E": 2.913793338554793e-19,
+          "Cell/MISES": 4.98257577419281e-8,
+          "surface_S22_D": 4.190951585769653e-8,
+          "displacement_D": 1.0842021724855044e-19,
+          "strain_energy": 7.673861546209082e-13,
+          "reaction_force_resultant": 2.35010020332993e-8
+        },
+        "mac_petsc": {
+          "Point": 5.773159728050814e-15,
+          "Point/U": 2.873135757086587e-17,
+          "Point/UMAG": 2.9544509200229996e-17,
+          "Cell": 2.220446049250313e-15,
+          "Cell/S": 7.124617695808411e-7,
+          "Cell/E": 3.1577388273640317e-18,
+          "Cell/MISES": 9.741634130477905e-7,
+          "surface_S22_D": 0.0000020815059542655945,
+          "displacement_D": 1.395910297075087e-17,
+          "strain_energy": 2.262368070660159e-11,
+          "reaction_force_resultant": 3.725290298461914e-7
+        }
+      },
+      "geometric_elastic_column": {
+        "windows_B": {
+          "Point": 2.842170943040401e-14,
+          "Point/U": 9.769962616701378e-13,
+          "Point/UMAG": 9.769962616701378e-13,
+          "Cell": 4.440892098500626e-16,
+          "column_tip": 9.752199048307375e-13,
+          "reaction": 4.3792169890366495e-10
+        },
+        "mac_petsc": {
+          "Point": 5.684341886080802e-14,
+          "Point/U": 1.0770051517283719e-11,
+          "Point/UMAG": 1.0771827874123119e-11,
+          "Cell": 7.105427357601002e-15,
+          "column_tip": 9.302827397306146e-10,
+          "reaction": 4.874891601502895e-10
+        }
+      },
+      "geometric_elastic_cantilever": {
+        "windows_B": {
+          "Point": 1.4210854715202004e-14,
+          "Point/U": 1.9682033780554775e-12,
+          "Point/UMAG": 2.2737367544323206e-12,
+          "Cell": 0,
+          "tip_and_reaction": 3.5988989566249074e-12
+        },
+        "mac_petsc": {
+          "Point": 2.842170943040401e-14,
+          "Point/U": 3.730349362740526e-12,
+          "Point/UMAG": 4.547473508864641e-12,
+          "Cell": 3.552713678800501e-15,
+          "tip_and_reaction": 7.535305712735862e-12
+        }
+      }
+    },
+    "six_complete_project_reference": "Existing installed Windows B output and installed Mac PETSc. Honeycomb on matching Windows-captured meshes; compare by undeformed site. No interpolation.",
+    "square_cup_scope": "A Windows partial XDMF diagnostic only: original nodes, Q1 rotation at centroid, separate averages over each affine cell's four Gauss points for each of five layers. No completed result."
+  },
+  "windows_probe": {
+    "commit": "20dae6442d67064b79e7a700d33bd09edba3f0df",
+    "run": 50602833467,
+    "press_schedule_sha256": "7dd6250a367c4aae5aea15b0eaac8c55112fd7b57658935fe9760caca023e9ce",
+    "square_cup_case_sha256": "9f00a9261dd5f47b7e61044a90f37ef43d99f35c3d3bd89bd0ae8224788dd534",
+    "early_unlocated_run": 50602302506,
+    "artifact": {
+      "id": 17356288799,
+      "name": "windows-installed-probes",
+      "bytes": 10111826,
+      "sha256": "1a67f55d2ee647ecd4957a3c225be792c7f54412a2607d93237afca08c834b0e"
+    },
+    "dispatch": {
+      "abi": "cp313-win_amd64",
+      "platform": "win-amd64",
+      "version": "0.5.5",
+      "hill48": {
+        "file": "_hill_surface.cp313-win_amd64.pyd",
+        "sha256": "e956032ad19bf819780479e6b956f25b390d21e7e54aee5a744d08407379c836",
+        "native": 3,
+        "reference": 2,
+        "max_abs": {
+          "F": 3.3306690738754696e-16,
+          "P": 2.0037305148434825e-11,
+          "tangent": 0.0006318990053841844,
+          "state": 3.7990444123892075e-16
+        }
+      },
+      "determinants": {
+        "file": "_hex_native.cp313-win_amd64.pyd",
+        "sha256": "6df2215addb56ae6042b0355e7453947c21573d342f76e8dab361d6790409048",
+        "native": 1,
+        "lu": 1
+      }
+    },
+    "explicit_solver_rejections": [
+      {
+        "project": "spatial_shell_press",
+        "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+        "requested": "mumps",
+        "code": "AFM-FORM-UNSUPPORTED",
+        "stage": "case_execution"
+      },
+      {
+        "project": "numisheet93_draw_bend",
+        "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+        "requested": "mumps",
+        "code": "AFM-FORM-UNSUPPORTED",
+        "stage": "case_execution"
+      },
+      {
+        "project": "nafems_creep_cylinder",
+        "case_sha256": "d2901712658dda8337e0ceaec384a0d17b60eca7dd1c106f22944065f097865c",
+        "requested": "mumps",
+        "code": "AFM-FORM-UNSUPPORTED",
+        "stage": "case_execution"
+      }
+    ],
+    "load_path": "press_stations.json: union of both accepted sequences per phase. 42 forming / 96 release. No interpolated solutions.",
+    "limits": {
+      "unique_reference_locations_absolute": 1e-12,
+      "field_absolute": 1e-10,
+      "field_relative_to_reference_maximum": 1e-8,
+      "per_tool_groups": [
+        "force",
+        "moment",
+        "work"
+      ],
+      "restart_absolute": 1e-10,
+      "restart_relative": 1e-9
+    },
+    "vs_mac_petsc": {
+      "press": {
+        "mac_sha256": "e65cb959ba6fa8487ec4dffaf217b79d9ad9723639ad11fca4d787cdda898fcd",
+        "windows_sha256": "103b1a5e634c8991791526e178219fac62cff77e91d9c2c59f23153e1173d3d7",
+        "earlier_bitwise_matches": 0,
+        "earlier_groups": 32,
+        "raw_unaligned_diff_mm": 2.5405259467850634,
+        "different_row_addresses": 64,
+        "nodes": 165,
+        "sections": 560,
+        "max_abs": {
+          "peak_punch_force": 5.002220859751105e-10,
+          "peak_punch_moment": 3.990862751379609e-9,
+          "peak_punch_work": 9.777068044058979e-11,
+          "peak_left_force": 1.8236505638924427e-9,
+          "peak_left_moment": 6.387381290551275e-8,
+          "peak_left_work": 0,
+          "peak_right_force": 1.8692958292376716e-9,
+          "peak_right_moment": 6.539448804687709e-8,
+          "peak_right_work": 0,
+          "free_punch_force": 1.4074430509936064e-9,
+          "free_punch_moment": 1.1288648238405585e-8,
+          "free_punch_work": 8.049028110690415e-11,
+          "free_left_force": 1.5761543181724846e-9,
+          "free_left_moment": 7.000198820605874e-8,
+          "free_left_work": 1.3841372492606752e-11,
+          "free_right_force": 1.7304273569607176e-9,
+          "free_right_moment": 6.055051926523447e-8,
+          "free_right_work": 9.393374966748524e-12,
+          "peak_path": 6.539448804687709e-8,
+          "peak_layer_0_plastic_deformation_gradient": 3.6637359812630166e-15,
+          "peak_layer_0_equivalent_plastic_strain": 4.274358644806853e-15,
+          "peak_layer_1_plastic_deformation_gradient": 4.107825191113079e-15,
+          "peak_layer_1_equivalent_plastic_strain": 6.494804694057166e-15,
+          "peak_layer_2_plastic_deformation_gradient": 2.7755575615628914e-15,
+          "peak_layer_2_equivalent_plastic_strain": 3.490263633665336e-15,
+          "peak_layer_3_plastic_deformation_gradient": 4.440892098500626e-15,
+          "peak_layer_3_equivalent_plastic_strain": 4.916206330918271e-15,
+          "peak_layer_4_plastic_deformation_gradient": 5.551115123125783e-15,
+          "peak_layer_4_equivalent_plastic_strain": 6.17214612752548e-15,
+          "peak_F": 5.551115123125783e-15,
+          "peak_resultants": 1.0456346899445634e-10,
+          "peak_tangent": 3.203458618372679e-7,
+          "peak_section_sites": 2.1316282072803006e-14,
+          "peak_U_sites": 1.4210854715202004e-14,
+          "peak_U": 5.861977570020827e-14,
+          "peak_UR_sites": 1.4210854715202004e-14,
+          "peak_UR": 9.825473767932635e-15,
+          "free_path": 7.000198820605874e-8,
+          "free_layer_0_plastic_deformation_gradient": 1.4432899320127035e-14,
+          "free_layer_0_equivalent_plastic_strain": 1.6719264861464467e-14,
+          "free_layer_1_plastic_deformation_gradient": 4.107825191113079e-15,
+          "free_layer_1_equivalent_plastic_strain": 6.494804694057166e-15,
+          "free_layer_2_plastic_deformation_gradient": 2.7755575615628914e-15,
+          "free_layer_2_equivalent_plastic_strain": 3.490263633665336e-15,
+          "free_layer_3_plastic_deformation_gradient": 4.440892098500626e-15,
+          "free_layer_3_equivalent_plastic_strain": 4.916206330918271e-15,
+          "free_layer_4_plastic_deformation_gradient": 5.551115123125783e-15,
+          "free_layer_4_equivalent_plastic_strain": 6.17214612752548e-15,
+          "free_F": 1.9383800120564842e-14,
+          "free_resultants": 8.422773589700228e-10,
+          "free_tangent": 4.48198989033699e-9,
+          "free_section_sites": 2.1316282072803006e-14,
+          "free_U_sites": 1.4210854715202004e-14,
+          "free_U": 3.497271916508282e-13,
+          "free_UR_sites": 1.4210854715202004e-14,
+          "free_UR": 3.2862601528904634e-14
+        }
+      },
+      "cup-entry": {
+        "mac_sha256": "95aeb711b81098bca0f7a8585407e1465313fc0c41166ac0a73ca633a5ca7378",
+        "windows_sha256": "a87f32d2a659361ecee524ae33b29b136829651652f952aa13905dcf9f9c2773",
+        "earlier_bitwise_matches": 32,
+        "earlier_groups": 54,
+        "raw_unaligned_diff_mm": 0.09741379633687236,
+        "different_row_addresses": 492,
+        "nodes": 841,
+        "sections": 3136,
+        "max_abs": {
+          "seat_forces": 5.093170329928398e-11,
+          "seat_time": 0,
+          "seat_travel": 7.318364664277155e-19,
+          "seat_layer_0_plastic_deformation_gradient": 0,
+          "seat_layer_0_equivalent_plastic_strain": 0,
+          "seat_layer_1_plastic_deformation_gradient": 0,
+          "seat_layer_1_equivalent_plastic_strain": 0,
+          "seat_layer_2_plastic_deformation_gradient": 0,
+          "seat_layer_2_equivalent_plastic_strain": 0,
+          "seat_layer_3_plastic_deformation_gradient": 0,
+          "seat_layer_3_equivalent_plastic_strain": 0,
+          "seat_layer_4_plastic_deformation_gradient": 0,
+          "seat_layer_4_equivalent_plastic_strain": 0,
+          "seat_F": 2.220446049250313e-16,
+          "seat_resultants": 7.795305199953528e-15,
+          "seat_tangent": 5.820766091346741e-11,
+          "seat_section_sites": 2.842170943040401e-14,
+          "seat_U_sites": 2.842170943040401e-14,
+          "seat_U": 1.1763593571467723e-17,
+          "seat_UR_sites": 2.842170943040401e-14,
+          "seat_UR": 9.451520068576377e-19,
+          "initial_forces": 9.820944057992165e-11,
+          "initial_time": 0,
+          "initial_travel": 1.599198204416119e-17,
+          "initial_layer_0_plastic_deformation_gradient": 0,
+          "initial_layer_0_equivalent_plastic_strain": 0,
+          "initial_layer_1_plastic_deformation_gradient": 0,
+          "initial_layer_1_equivalent_plastic_strain": 0,
+          "initial_layer_2_plastic_deformation_gradient": 0,
+          "initial_layer_2_equivalent_plastic_strain": 0,
+          "initial_layer_3_plastic_deformation_gradient": 0,
+          "initial_layer_3_equivalent_plastic_strain": 0,
+          "initial_layer_4_plastic_deformation_gradient": 0,
+          "initial_layer_4_equivalent_plastic_strain": 0,
+          "initial_F": 4.440892098500626e-16,
+          "initial_resultants": 5.0968704951026567e-11,
+          "initial_tangent": 2.0372681319713593e-10,
+          "initial_section_sites": 2.842170943040401e-14,
+          "initial_U_sites": 2.842170943040401e-14,
+          "initial_U": 4.64855069584949e-16,
+          "initial_UR_sites": 2.842170943040401e-14,
+          "initial_UR": 3.675462865636245e-16,
+          "plastic_forces": 2.2464519133791327e-10,
+          "plastic_time": 0,
+          "plastic_travel": 9.107298248878237e-18,
+          "plastic_layer_0_plastic_deformation_gradient": 2.220446049250313e-16,
+          "plastic_layer_0_equivalent_plastic_strain": 2.5953089503871762e-17,
+          "plastic_layer_1_plastic_deformation_gradient": 0,
+          "plastic_layer_1_equivalent_plastic_strain": 0,
+          "plastic_layer_2_plastic_deformation_gradient": 0,
+          "plastic_layer_2_equivalent_plastic_strain": 0,
+          "plastic_layer_3_plastic_deformation_gradient": 0,
+          "plastic_layer_3_equivalent_plastic_strain": 0,
+          "plastic_layer_4_plastic_deformation_gradient": 0,
+          "plastic_layer_4_equivalent_plastic_strain": 0,
+          "plastic_F": 4.440892098500626e-16,
+          "plastic_resultants": 5.09686806648979e-11,
+          "plastic_tangent": 1.2732925824820995e-9,
+          "plastic_section_sites": 2.842170943040401e-14,
+          "plastic_U_sites": 2.842170943040401e-14,
+          "plastic_U": 8.604228440844963e-16,
+          "plastic_UR_sites": 2.842170943040401e-14,
+          "plastic_UR": 3.7273322146239967e-16
+        }
+      }
+    },
+    "earlier_note": "The earlier Windows capture had no independent nodal addresses. Bitwise counts in raw order are diagnostic only, not a cross-host gate."
+  }
+}

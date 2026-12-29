@@ -16,6 +16,19 @@ ROOT = Path(__file__).resolve().parent
 def _mapping(tree, name):
     for node in tree.body:
         if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            # A lazy module may publish exactly the keys of its literal
+            # re-export table. Never execute a call to discover the names.
+            if name == "__all__" and ast.unparse(node.value) == "list(_DOCUMENTED_REEXPORTS)":
+                table = "_DOCUMENTED_REEXPORTS"
+                others = [item for item in tree.body if not (
+                    isinstance(item, ast.Assign) and len(item.targets) == 1
+                    and isinstance(item.targets[0], ast.Name) and item.targets[0].id == table
+                )]
+                if (len(others) != len(tree.body) - 1 or _dynamic_binding(others, table)
+                        or _dynamic_binding(tree.body, "list")):
+                    return None
+                documented = _mapping(tree, table)
+                return list(documented) if isinstance(documented, dict) else None
             try:
                 return ast.literal_eval(node.value)
             except (TypeError, ValueError):
@@ -125,7 +138,7 @@ def _signature(node, *, drop_self=False):
 
 def source_callable(module_name, object_name, *, method=None):
     """Return (signature, kind, doc) or None when live inspection is necessary."""
-    path = _module(ROOT/module_name)
+    path = _module(ROOT.joinpath(*module_name.split(".")))
     if path is None:
         return None
     try:

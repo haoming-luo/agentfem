@@ -26,6 +26,12 @@ _RELEASE_FILES = {
     "pyproject.toml",
     "environment.yml",
     "release_gate.py",
+    ".github/workflows/test.yml",
+    ".github/workflows/platform-wheel.yml",
+    ".github/workflows/unix-conda.yml",
+    "tools/release_cycle.py",
+    "tools/ci_serial.py",
+    "tools/ci_serial_seconds.json",
 }
 _RELEASE_PREFIXES = (
     "packaging/runtime/",
@@ -35,6 +41,7 @@ _RELEASE_PREFIXES = (
     ".github/workflows/platform-acceptance",
 )
 _TARGETED_SOURCE_FILES = {
+    "tools/retry_release_runner.py",
     "tools/p92_db_cohort_screen.py",
     "evidence/creep/p92-db-cohort.json",
     "tools/p92_local_evaluation_benchmark.py",
@@ -88,6 +95,7 @@ _TARGETED_PREFIXES = (
     "src/agentfem/surrogates/",
 )
 _SOURCE_TEST_MAP = {
+    "tools/retry_release_runner.py": ("tests/test_ci_delivery.py",),
     "tools/p92_db_cohort_screen.py": ("tests/test_p92_db_cohort_screen.py",),
     "evidence/creep/p92-db-cohort.json": ("tests/test_p92_db_cohort_screen.py",),
     "tools/p92_local_evaluation_benchmark.py": ("tests/test_p92_tensor_normalization.py",),
@@ -176,6 +184,8 @@ _SOURCE_TEST_MAP.update(dict.fromkeys(_P92_CONTROL_INPUTS, _P92_CONTROL_TESTS))
 _SOURCE_TEST_MAP["tools/p92_published_recovery_reference.py"] += _P92_CONTROL_TESTS
 
 _CORE_SOURCE_TEST_MAP = {
+    "src/agentfem/mechanics/_matrix_free.py": ("tests/test_matrix_free.py",),
+    "validation/portability/verify_matrix_free": ("tests/test_matrix_free.py",),
     "src/agentfem/constitutive/creep.py": (
         "tests/test_creep_thermal_batch.py",
         "tests/test_creep_activation.py",
@@ -526,6 +536,7 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_operators.py",
     ),
     "src/agentfem/operators/": (
+        "tests/test_native_operator_contract.py",
         "tests/test_operators.py",
         "tests/test_common_workflows.py",
     ),
@@ -537,7 +548,7 @@ _CORE_SOURCE_TEST_MAP = {
     ),
     "src/agentfem/operators/_finite_shell.py": ("tests/test_finite_shell_candidate.py",
                                                "tests/test_plastic_shell_assembly.py"),
-    "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py",),
+    "src/agentfem/operators/_plastic_shell.py": ("tests/test_plastic_shell_assembly.py", "tests/test_barlat_lian.py"),
     "src/agentfem/problems.py": (
         "tests/test_common_workflows.py",
         "tests/test_results.py",
@@ -557,10 +568,20 @@ _CORE_SOURCE_TEST_MAP = {
     "src/agentfem/results/_field_metadata.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/results/output.py": ("tests/test_thin_structure_results.py",),
     "src/agentfem/materials/_history_section.py": ("tests/test_history_section.py",),
+    "src/agentfem/materials/orientations.py": (
+        "tests/test_composite_materials.py", "tests/test_barlat_lian.py",
+    ),
+    "src/agentfem/_hill_surface.cpp": ("tests/test_hill_surface_native.py", "tests/test_barlat_lian.py"),
+    "src/agentfem/constitutive/_barlat_lian.py": ("tests/test_barlat_lian.py",),
+    "src/agentfem/constitutive/_barlat_reference.py": ("tests/test_barlat_lian.py",),
+    "src/agentfem/constitutive/_sheet_history.py": (
+        "tests/test_hill_lankford.py", "tests/test_hill_surface_native.py", "tests/test_barlat_lian.py",
+    ),
     "src/agentfem/constitutive/_surface_material.py": (
+        "tests/test_barlat_lian.py",
         "tests/test_surface_material_candidate.py", "tests/test_surface_quadrature_candidate.py",
     ),
-    "src/agentfem/constitutive/_surface_quadrature.py": ("tests/test_surface_quadrature_candidate.py",),
+    "src/agentfem/constitutive/_surface_quadrature.py": ("tests/test_surface_quadrature_candidate.py", "tests/test_barlat_lian.py"),
     "src/agentfem/solvers.py": (
         "tests/test_solvers.py",
         "tests/test_prepared_linear_problem.py",
@@ -646,6 +667,9 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     ),
     "src/agentfem/checkpointing.py": ("tests/test_parallel_transient.py",),
     "src/agentfem/fatigue_fracture.py": ("tests/test_parallel_cohesive.py",),
+    "src/agentfem/mechanics/_matrix_free.py": ("tests/test_matrix_free_mpi.py",),
+    "tests/test_matrix_free_mpi.py": ("tests/test_matrix_free_mpi.py",),
+    "validation/portability/verify_matrix_free": ("tests/test_matrix_free_mpi.py",),
     "src/agentfem/boundary_models/mechanical.py": (
         "tests/test_rigid_obstacle_contact.py",
     ),
@@ -800,6 +824,31 @@ _ML_PREFIXES = (
     "src/agentfem/surrogates",
     "tests/test_datasets.py",
     "tests/test_surrogates.py",
+    # The same optional wheel job exercises CPU tensors without a CUDA runner.
+    "src/agentfem/time/_cuda_step.py",
+    "src/agentfem/time/_explicit_arrays.py",
+    "src/agentfem/elements/_local_assembly.py",
+    "src/agentfem/constitutive/_j2_batch.py",
+    "src/agentfem/constitutive/_device_batch.py",
+    "src/agentfem/backends/_cudss.py",
+    "src/agentfem/mechanics/_matrix_free",
+    "src/agentfem/constitutive/fiber_damage.py",
+    "src/agentfem/_step_resident.py",
+    "src/agentfem/_gpu_probe.py",
+    "src/agentfem/_transient_problems.py",
+    "src/agentfem/step_providers.py",
+    "tests/test_resident_",
+    "tests/test_gpu_sparse.py",
+    "tests/test_gpu_material_performance.py",
+    "tests/test_matrix_free",
+    "tests/test_device_energy.py",
+    "tests/test_j2_factored.py",
+    "tests/test_explicit_gpu_replay.py",
+    "validation/portability/verify_resident_",
+    "validation/portability/verify_device_energy.py",
+    "validation/portability/verify_material_throughput.py",
+    "validation/portability/verify_matrix_free",
+    "validation/portability/verify_gpu",
 )
 
 
@@ -933,7 +982,11 @@ def classify_changes(
         mpi_tests.clear()
         mpi_drivers.clear()
     tests = tuple(sorted(selected_tests))
-    ml = level == "release" or any(path.startswith(_ML_PREFIXES) for path in normalized)
+    ml = level == "release" or any(
+        path.startswith(_ML_PREFIXES)
+        or (path.startswith("src/agentfem/") and Path(path).name.startswith("_resident_"))
+        for path in normalized
+    )
     return ValidationScope(
         level,
         tests=tests,

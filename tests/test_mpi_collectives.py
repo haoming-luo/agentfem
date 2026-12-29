@@ -11,6 +11,62 @@ from agentfem._mpi_collectives import object_allgather
 
 
 @pytest.mark.parametrize("initially_enabled", [False, True])
+def test_field_reductions_defer_gc_only_inside_mpi(initially_enabled):
+    import numpy as np
+    from mpi4py import MPI
+    from agentfem.fields import UnknownField
+
+    seen = []
+
+    def reduce(value, op):
+        assert not gc.isenabled()
+        assert op == MPI.MAX
+        seen.append(value)
+        if len(seen) == 2:
+            raise RuntimeError("collective failed")
+        return value
+
+    mesh = SimpleNamespace(comm=SimpleNamespace(allreduce=reduce))
+    space = SimpleNamespace(mesh=mesh)
+    value = SimpleNamespace(function_space=space, x=SimpleNamespace(array=np.array([-4., -2.])))
+    field = UnknownField("T", space, value, None, None)
+    before = gc.isenabled()
+    try:
+        (gc.enable if initially_enabled else gc.disable)()
+        assert field.max_value() == -2.
+        assert gc.isenabled() == initially_enabled
+        with pytest.raises(RuntimeError, match="collective failed"):
+            field.max_abs()
+        assert gc.isenabled() == initially_enabled
+        assert seen == [-2., 4.]
+    finally:
+        (gc.enable if before else gc.disable)()
+
+
+def test_new_mesh_and_point_identity_defer_gc_in_the_object_call():
+    import numpy as np
+    from agentfem import mesh
+    from agentfem.results.quantities import _require_collective_points
+
+    def gather(payload):
+        assert not gc.isenabled()
+        return [payload]
+
+    comm = SimpleNamespace(allgather=gather)
+    enabled = gc.isenabled()
+    try:
+        gc.enable()
+        with pytest.raises(ValueError, match="cells must be"):
+            mesh.from_arrays(cells=[], coordinates=[], comm=comm)
+        assert gc.isenabled()
+        _require_collective_points(np.zeros((2, 3)), comm)
+        assert gc.isenabled()
+    finally:
+        if not enabled:
+            gc.disable()
+
+
+@pytest.mark.parametrize("initially_enabled", [False, True])
 @pytest.mark.parametrize("fails", [False, True])
 def test_object_gather_preserves_payload_and_gc_on_success_or_failure(initially_enabled, fails):
     before = gc.isenabled()

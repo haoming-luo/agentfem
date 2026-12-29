@@ -97,8 +97,16 @@ class ResultDirectory:
                 for item in self.entries(config.output_directory) if item["directory"]]
 
     def result(self, name):
+        return self._selection(name, include_notice=False)[0]
+
+    def selection(self, name):
+        """Resolve fields plus an optional notice from this exact manifest."""
+        return self._selection(name, include_notice=True)
+
+    def _selection(self, name, *, include_notice):
         path = self.resolve(name)
         scope = self
+        record = None
         if path.name == "result.json" and path.is_file():
             from ._project_records import load_record
             from ._result_menu import visualization_path
@@ -126,9 +134,14 @@ class ResultDirectory:
             seen.add(source)
             if len(seen) > 10000:
                 raise ValueError("Result index has too many referenced files.")
-            if source.suffix.lower() not in {".xdmf", ".xmf", ".pvd"}:
+            if source.suffix.lower() not in {".xdmf", ".xmf", ".pvd", ".pvtu"}:
                 continue
             document = ET.parse(source)
+            suffix = source.suffix.lower()
+            if suffix == ".pvtu":
+                root = document.getroot()
+                if root.get("type") != "PUnstructuredGrid" or not root.findall("./PUnstructuredGrid/Piece"):
+                    raise ValueError("Expected a parallel unstructured grid with VTU pieces.")
             for node in document.iter():
                 tag = node.tag.rsplit("}", 1)[-1]
                 reference = None
@@ -136,8 +149,14 @@ class ResultDirectory:
                     reference = (node.text or "").strip()
                     if node.get("Format", "XML").upper() == "HDF":
                         reference = reference.rsplit(":", 1)[0]
-                elif tag == "DataSet" and source.suffix.lower() == ".pvd":
+                elif tag == "DataSet" and suffix == ".pvd":
                     reference = node.get("file")
+                    if not reference or Path(reference).suffix.lower() not in {".vtu", ".pvtu"}:
+                        raise ValueError("PVD frames must be local VTU or PVTU files.")
+                elif tag == "Piece" and suffix == ".pvtu":
+                    reference = node.get("Source")
+                    if not reference or Path(reference).suffix.lower() != ".vtu":
+                        raise ValueError("Parallel frame pieces must be local VTU files.")
                 elif tag == "include":
                     pointer = "xpointer(/Xdmf/Domain/Grid[@GridType='Uniform'][1]/*[self::Topology or self::Geometry])"
                     if node.get("href") or node.get("xpointer") != pointer:
@@ -146,7 +165,58 @@ class ResultDirectory:
                     companion = scope.resolve(source.parent / reference)
                     if not companion.is_file():
                         raise ValueError("Result companion is not a file.")
-                    if source.suffix.lower() == ".pvd" and companion.suffix.lower() != ".vtu":
-                        raise ValueError("Local PVD viewing currently requires VTU frame files.")
+                    if suffix in {".pvd", ".pvtu"} and companion.suffix.lower() != Path(reference).suffix.lower():
+                        raise ValueError("VTK companion and target file types must match.")
                     pending.append(companion)
-        return path
+        if record is not None:
+            from .provenance import _check_registered_files
+
+            _check_registered_files(record, scope.root, seen)
+        notice = ""
+        if record is not None and include_notice:
+            from ._result_menu import field_run_brief, format_field_run
+
+            notice = "\n".join(format_field_run(field_run_brief(record.get("metadata") or {})))
+        return path, notice
+
+
+class ViewerDownloads:
+    """Expose only selected, completed exports through the session's HTTP root."""
+
+    def __init__(self, root):
+        from tempfile import TemporaryDirectory
+
+        self.root = Path(root)
+        self.check_root()
+        self._session = TemporaryDirectory(prefix="agentfem-downloads-")
+        self.directory = self._session.name
+
+    def check_root(self):
+        if self.root.is_symlink() or (self.root.exists() and not self.root.is_dir()):
+            raise ValueError("The viewer export directory must be a directory, not a symlink.")
+
+    def publish(self, folder):
+        from shutil import copyfile
+
+        self.check_root()
+        if folder.parent != self.root or folder.is_symlink() or not folder.is_dir():
+            raise ValueError("Select a local export.")
+        target = Path(self.directory) / folder.name
+        target.mkdir(exist_ok=True)
+        for name in ("view.json", "figure.png", "animation.mp4"):
+            source = folder / name
+            link = target / name
+            if source.is_symlink():
+                raise ValueError("Export files must not be symlinks.")
+            if source.is_file() and not link.exists():
+                try:
+                    link.hardlink_to(source)
+                except OSError:  # Different volumes or read-only media.
+                    copyfile(source, link)
+        return f"viewer-exports/{folder.name}/"
+
+    def forget(self, folder):
+        (Path(self.directory) / folder.name / "view.json").unlink(missing_ok=True)
+
+    def close(self, **_):
+        self._session.cleanup()

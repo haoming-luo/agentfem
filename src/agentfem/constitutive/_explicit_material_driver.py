@@ -154,10 +154,9 @@ def _immutable_committed_history(state):
         variable = state.state_schema.variables[0]
         field = state.committed[variable.name]
         if type(field) is QuadratureField and state.domain.comm.size == 1:
-            indices = field._array_indices()
-            if field._identity_layout_cache:
+            if field._in_cell_order():
                 shape = (field.point_count, state.state_schema.size)
-                values = field.function.x.array[:indices.size].reshape(shape)
+                values = field.function.x.array.reshape(shape)
                 from .._field_rollback_scope import _borrowed_field_snapshot
                 from .._resident_field_records import _same_bits
 

@@ -9,7 +9,7 @@ from ._model_support import domain, describe
 from ._mpi_collectives import _defer_automatic_gc, coordinate_bounds
 
 
-def _review_communication_plan(model, mesh, target, step_options):
+def _review_communication_plan(model, mesh, target, step_options, check_quality):
     """Agree on collective branches before validation or boundary assembly.
 
     Local entity counts and field coefficients intentionally stay out of the
@@ -41,7 +41,11 @@ def _review_communication_plan(model, mesh, target, step_options):
         return {'name': getattr(item, 'name', None), 'has_space': space is not None}
 
     def prepare():
+        if not isinstance(check_quality, bool):
+            raise ValueError("check_quality must be a boolean")
         return {
+            'check_quality': check_quality,
+            'units': describe(model.unit_system),
             'study': describe(model.study),
             'fields': [field_plan(item) for item in model.fields],
             'target': None if target is None else field_plan(target),
@@ -144,7 +148,8 @@ def _contact_stages(model):
         DeformableContactPair, RigidContactPair, RigidObstaclePenaltyContact, ShellProfileContact,
     )
 
-    types = (ShellProfileContact, RigidContactPair, DeformableContactPair, RigidObstaclePenaltyContact)
+    from .interactions import ShellSurfaceContact
+    types = (ShellSurfaceContact, ShellProfileContact, RigidContactPair, DeformableContactPair, RigidObstaclePenaltyContact)
     rows = []
     for stage in model.engineering_steps:
         try:
@@ -157,7 +162,7 @@ def _contact_stages(model):
     return rows
 
 
-def review_model(model, *, target=None, step_options=None, output_fields=(), output_frames=None, output_directory=None):
+def review_model(model, *, target=None, step_options=None, output_fields=(), output_frames=None, output_directory=None, check_quality=False):
     from . import __version__, results
     from . import constraints as constraint_api
     from .step_providers import step_capability
@@ -166,7 +171,7 @@ def review_model(model, *, target=None, step_options=None, output_fields=(), out
     mesh = domain(model.mesh)
     if mesh is None:
         raise ValueError('Model review requires a mesh.')
-    _review_communication_plan(model, mesh, target, step_options)
+    _review_communication_plan(model, mesh, target, step_options, check_quality)
     comm = mesh.comm
     evidence = _ReviewRegions(mesh, model.study)
     validation = model.validate(target=target, step_options=step_options).as_dict()
@@ -238,11 +243,16 @@ def review_model(model, *, target=None, step_options=None, output_fields=(), out
             rigid = {'status': 'checked', **audit, 'scope': 'global analytical rigid modes; not a mechanism, contact or buckling stability proof'}
         except (ValueError, TypeError, NotImplementedError) as error:
             rigid['reason'] = str(error)
+    audit = {}
+    if check_quality:
+        from .elements import audit as audit_elements
+        audit['element_audit'] = audit_elements(model, check_quality=True).summary()
     grid = discretization(model)
     from ._resource_budget import budget
     resources = budget(model, target=target, step_options=step_options, fields=output_fields,
         frames=output_frames, output_directory=output_directory, grid=grid)
     return {
+        **audit,
         'schema': 'agentfem.model-review.v1', 'agentfem_version': __version__,
         'model': model.summary(), 'physics': physics,
         'contact_stages': _contact_stages(model),

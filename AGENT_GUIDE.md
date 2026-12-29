@@ -8,8 +8,11 @@ an AI service; the agent assists with setup and modeling, not the calculation.
 
 | User task | Start with | Finish with |
 | --- | --- | --- |
-| Install | The platform route in `agentfem.json` or [INSTALL.md](INSTALL.md) | Environment readiness; offer an optional first example |
+| Install | The platform route in `agentfem.json` or [INSTALL.md](INSTALL.md) | Version, path and readiness |
+| Add a [weak term](docs/guide/ufl_adoption.md) | `agentfem capabilities --task "custom PDE" --json` | Check each field against an independent reference. |
+| Request GPU execution | `agentfem capabilities --task GPU --json` | Use `doctor --gpu --json` on the target; check the requested probe and actual solver separately. |
 | Run an existing project | Its `AGENTS.md`, `case.py` and `agentfem.toml` | `agentfem run --json` includes preflight. Read status and `result_summary`. |
+| [Remote run or recovery](docs/reference/project_handoff.md#run-a-project-remotely) | Check `remote_commands` in `agentfem capabilities workflow --json` and use the user's configured target | Save the target and ID. After a disconnect use `remote status` and `remote fetch` with that ID. Verify the returned record. |
 | View a result | `agentfem show RUN --summary --json` | Use the run directory or `latest`; no new solve |
 | Modify a model | The nearest example and installed provider options | Targeted check, run and comparison |
 | Upgrade or diagnose | `doctor --json`; `upgrade --json` for migration findings | Readiness/failure explanation; offer a relevant regression |
@@ -28,84 +31,33 @@ Read only the references needed for the current physics or failure.
 
 ## Installation and environment changes
 
-Before downloading AgentFEM, check the platform and look for a compatible
-FEniCSx environment. Reuse it if available. Otherwise install AgentFEM and
-FEniCSx together using the selected conda channel. A mirror changes only the
-source; “不走镜像 / no mirror” means ask before switching if conda-forge fails.
-If pip already installed AgentFEM into a bare Python, leave that environment
-alone and finish in the solver environment. Use the PyPI bridge only after
-the numerical stack and runtime dependencies are ready.
-
-Follow [INSTALL.md](INSTALL.md); on Windows use
-[WSL → Ubuntu → AgentFEM](docs/windows_agent_installation.md).
+Read [the installation guide](INSTALL.md) or the
+[agent manifest](https://haoming-luo.github.io/agentfem/agentfem.json).
 Do not require a GitHub clone. Retain the selected mirror and environment
-path in the local handoff note. Standard installation includes SciPy,
-Matplotlib and Gmsh; reuse a working environment instead of rebuilding it.
-Keep the compiled numerical stack on the selected channel.
+path. Reuse a healthy, compatible installation.
 
-When GitHub is unreachable, use the official documentation site at
-https://haoming-luo.github.io/agentfem/get_started/ and its agentfem.json manifest.
-Do not guess documentation paths. In cloud workspaces, check that the chosen
-manager/environment/cache filesystem is writable and supports symbolic links;
-object storage may be appropriate for exported data but not the runtime.
-Do not bypass a protected system Python to avoid installing a numerical
-environment. Preserve pre-existing applications and verify their dependencies
-before claiming that an accidental pip change has been fully undone.
+- **Windows x64** · Start with [native Conda](docs/windows_agent_installation.md#native-windows-conda).
+  Select one source for Micromamba, AgentFEM and its dependencies. Use the
+  environment's `agentfem.cmd doctor --json` without activation. Require a
+  clean exit, `solver_ready`, `native Windows` and available precompiled forms.
+  If the native package is missing, keep the working version. Never silently
+  switch to pip, another channel or WSL.
+- **Linux and macOS** · Use one compatible FEniCSx/PETSc stack. Keep it on
+  a writable filesystem that supports symlinks. Verify the interpreter,
+  package path, MPI launcher and doctor result. Retain the setup helper's
+  `execution_prefix` for later shells. Leave shared Python environments alone.
+- **WSL2** · Reuse an existing Ubuntu installation for Linux or parallel
+  workloads on Windows. For a new setup follow [the WSL2 guide](docs/windows_agent_installation.md#wsl2-installation).
+  Use an ordinary user. Run `agentfem workspace --protect` once and confirm
+  project custody before changing the distribution.
 
-For a failed command, retain the actual exit code and inspect its cause. Correct
-permitted local issues autonomously and retry the changed plan; user intervention
-is for real permission, restart or private-account requirements. Keep an unknown
-runtime capability unknown until checked. Do not declare parallel readiness
-from a single-process solve or apply one MPI vendor's settings to another.
+On failure, capture the command's exit code and cause. Correct what you can
+within granted permissions. If blocked, give one specific next action and
+resume at that step. Keep passwords private and respect host security settings.
 
-The source-usable setup helper accepts existing micromamba as well as mamba and
-conda. It removes Python path injection and conflicting config-file environment
-variables only in its subprocesses and verifies imported package ownership.
-The health-check process must confirm the same interpreter/package identity
-and a compatible MPI launcher; a ready flag from a different environment is not
-installation acceptance.
-Outside that helper, perform the same checks; matching version labels alone do
-not establish that the intended environment is being used. A cloud Linux root
-account can use a separate prefix; WSL should use its ordinary account.
-Retain the helper's `execution_prefix` for subsequent tool calls so shared Python
-paths do not reappear after a clean health check. It is an ordinary env/manager
-command prefix, not a new launcher; it records no proxy or credential values.
-
-Do permitted work directly. If approval, restart or a private password entry
-is needed, present one specific next action and resume from the completed
-stage. Preserve projects and credentials; never bypass an agent's security
-policy. On WSL, prepare `agentfem workspace --protect` once and verify project
-custody before replacing/removing a runtime. Detailed recovery and alternate
-installation routes belong in the installation guide, not every response.
-
-On Windows, show three milestones: `1/3 WSL`, `2/3 Ubuntu and account`,
-`3/3 AgentFEM`. Say what is ready and whether any user action is needed.
-For a new imported Ubuntu, prepare the ordinary working account directly
-when authorised; no online registration or shared password is required.
-If a download needs a manual handoff, provide the verified architecture-matched
-link and one action (for example, download and double-click the Microsoft
-kernel installer). Distinguish legacy kernel repair from modern WSL updates.
-Keep long download/check/import recipes as agent references. A novice receives
-only the current short command block in the correct shell, then a checked
-success message before the next step. Preserve checksum checks behind this
-simple presentation.
-
-For separate agent tool calls, reuse the recorded clean execution prefix;
-activation in a previous shell may not persist. Without the helper, use the
-selected manager's `run --prefix` command as documented in INSTALL.md. Native
-Mamba/Micromamba needs its own `--json=false` before `run` so a child's `--json`
-does not append a second manager record. Mamba 1.x and Conda do not take those
-native-only flags; inspect the installed version rather than upgrading base. On installation completion, promptly report the installed version,
-environment location and readiness. Then ask: “Would you like to try a small
-example, or work on your own model?” Installation is complete without either.
-Create or run a project only when requested. If the user already asked to install
-and run an example, that request is sufficient; do not ask again.
-
-Offer one relevant next step, not an automatic task queue. A suggestion does not
-authorize a solve, benchmark, tuning sweep or extra integration. Reuse the task's
-known context; do not repeat discovery or checks without a relevant change.
-When a requested example finishes, report its result path and useful checked
-quantity, then stop.
+On installation completion, promptly report version, path and readiness.
+Create or run a project only if requested. If the user also requested an
+example, continue directly and report the run path and a checked quantity.
 
 ## Modeling and results
 
@@ -121,6 +73,18 @@ visualization artifact and the existing writers, rather than reconstructing
 connectivity or XDMF in the case. `agentfem verify` checks result provenance;
 numerical acceptance also needs the relevant convergence, balance or reference
 comparison. Match the depth of that check to the user's question.
+
+Before changing a case, identify one observable that should change and
+one that should not. Compare the two reported run directories with
+`agentfem show outputs/001-baseline --summary --json` (use the actual path
+from the run receipt, not just the directory name). Check the load path, location,
+coordinate units and reference assumptions. A successful script can finish
+without publishing a result. Never substitute an earlier run for a missing one.
+
+For a model review, use an existing review snapshot if available. Say what
+it covers and whether the model has changed since it was saved. For a result
+review, use the requested run, field, location and frame. Neither task
+requires a new simulation.
 
 For accepted response-material histories and restart, read
 [process output](docs/accepted_process_output.md). Output frames and restart
@@ -144,7 +108,28 @@ interpolating unsaved damage states.
 
 - Ordinary modeling: [workflow](WORKFLOW.md) and the nearest example.
 - Uncertain parameter: `agentfem capabilities --api MODULE.CALLABLE --json`.
+- No matching physical model: query `agentfem capabilities --task "custom PDE" --json`.
+  [Add only the missing weak form](WORKFLOW.md#custom-stationary-equations).
+  For coupled scalar fields use `--task "mixed fields"`; for implicit time
+  integration use `--task "nonlinear transient"`; for both use
+  `--task mixed-transient`. For vector and scalar blocks use `--task vector-scalar`,
+  for closed Stokes flow `--task mixed-flow`, for a Navier biharmonic split
+  `--task split-biharmonic`. For second-order systems use `--task newmark`.
+  If restart matters, bind each changing load with
+  `time.input_update(..., effects="rhs", identity=...)` before the first step.
+  Check the field and both time derivatives at restart and at the endpoint.
+  Use `--task verify` for independent field checks
+  and `--task xdmf` to reopen the saved frames. Test a known solution before
+  trusting a new equation. Use `result.verify("release", claims=...).require()`
+  to enforce numerical checks; `converged` only describes the solve.
+  For diffusion, distinguish the outward derivative `∇u·n` from outward flux
+  `−k∇u·n`. Reverse the boundary term once: the solve may still converge,
+  but an independent field check should reject the reversed sign.
+  For nonlinear coupling, start Newton from a boundary-compatible guess
+  without changing physical initial data. Check local material validity
+  as well as global balances.
 - Known task, uncertain route: `agentfem capabilities --task "载荷—位移曲线" --json`.
+- For mass scaling or damage onset: `agentfem capabilities --task "质量缩放" --json`.
   Task search is offline guidance, not proof that a particular combination is
   supported. Check the actual model/options with the existing Step contract.
 - Unsupported Step: inspect `error.details()` or `execution.json`; use

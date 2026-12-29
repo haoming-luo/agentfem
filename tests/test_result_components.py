@@ -62,6 +62,20 @@ def _named_history(tmp_path):
     return output, labels, history.x.array.reshape(-1,6).copy()
 
 
+def test_named_tuple_without_vtk_rejects_wrong_label_count(tmp_path, monkeypatch):
+    import h5py
+    import json
+    from agentfem.results import inspection
+    path, labels, expected = _named_history(tmp_path)
+    monkeypatch.setattr(inspection, "_read", lambda *a: pytest.fail("Loaded an entire display frame"))
+    sample = inspection.probe_visualization(path, field="history", cell=0)
+    np.testing.assert_array_equal(sample["value"], expected[0])
+    with h5py.File(path.with_suffix(".h5"), "r+") as store:
+        store.attrs["agentfem_component_names"] = json.dumps({"history": labels[:-1]})
+    with pytest.raises(ValueError, match="component names"):
+        inspection.probe_visualization(path, field="history", cell=0)
+
+
 def test_hdf_labels_preserve_named_history_and_frames(tmp_path, monkeypatch):
     pytest.importorskip("pyvista")
     import h5py

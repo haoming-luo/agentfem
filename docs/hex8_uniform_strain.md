@@ -129,6 +129,24 @@ eigenvalues bounds their combined cell stiffness. Positive assembled mass
 then makes the maximum cell bound conservative for the body. Optional interface
 stiffness is added separately. All temporary arrays are chunked.
 
+To find the cell that limits the bulk step, inspect
+`step.summary()["stability"]["bulk_limiting_cell"]`. Its
+`input_cell_index` is the zero-based original DOLFINx cell index, not an
+external element label. `center` is the mean of its eight reference
+vertices. The record separates physical and hourglass contributions to
+the squared frequency bound. One maximizer is returned; equal maxima need
+not identify the same cell after repartitioning. Compare `bulk_dt_limit`
+with `dt_limit` to see the additional effect of an interface.
+
+This answers a similar question to the critical element list in
+[Abaqus/Explicit data checks](https://docs.software.vt.edu/abaqusv2025/English/SIMACAEANLRefMap/simaanl-c-expdynamic.htm).
+Our estimate is the Gram bound above, not an Abaqus stable increment.
+No mass is changed. In `tests/test_uniform_hex_step.py -k limiting_cell`,
+an eight-brick strip with one short interval [4, 4.05] selects input cell 4,
+center (4.025, 0.5, 0.5), and dt = 0.00565165143 in consistent time units.
+The check repeats at four times the density to verify the expected factor
+of two in dt, not equivalence of the two dynamic responses.
+
 In regular and perturbed single-cell checks this permits about 2.97x and 2.95x
 larger stable steps than the former trace bound, with the same safety factor.
 Twenty independently distorted, positive-definite anisotropic cell checks

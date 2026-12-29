@@ -144,23 +144,39 @@ class UniformHexResidual:
         return {"strain_energy": physical, "hourglass_energy": artificial}
 
     def stable_dt(self, *, safety=0.8):
-        from mpi4py import MPI
+        return self._bulk_limit(safety=safety)[0]
+
+    def _bulk_limit(self, *, safety):
+        """Return the existing bound and one attaining cell, even on empty ranks."""
 
         def local_bound():
             selected = float(safety)
             if not np.isfinite(selected) or not 0 < selected < 1:
                 raise ValueError("Stability safety must be between zero and one.")
-            return 0.0 if self.cells is None else self.cells.stability_bound()
+            if self.cells is None:
+                return None
+            bound, cell, physical, hourglass = self.cells._stability_peak()
+            domain = self.displacement.function_space.mesh
+            nodes = domain.geometry.dofmaps[0][cell]
+            return {
+                "input_cell_index": int(domain.topology.original_cell_index[cell]),
+                "center": domain.geometry.x[nodes].mean(axis=0).tolist(),
+                "physical_omega_squared": physical,
+                "hourglass_omega_squared": hourglass,
+                "omega_squared_bound": bound,
+            }
 
-        bound = collective_call(
+        local = collective_call(
             local_bound, comm=self.comm, label="Uniform Hex8 stability"
         )
-        safeties = self.comm.allgather(float(safety))
-        if any(value != safeties[0] for value in safeties):
+        candidates = self.comm.allgather((float(safety), local))
+        if any(value != candidates[0][0] for value, _ in candidates):
             raise ValueError("Uniform Hex8 stability safety differs across ranks.")
-        bound = self.comm.allreduce(bound, op=MPI.MAX)
-        if not np.isfinite(bound) or bound <= 0:
+        peak = max((row for _, row in candidates if row is not None),
+                   key=lambda row: (row["omega_squared_bound"], -row["input_cell_index"]),
+                   default=None)
+        if peak is None:
             raise ValueError(
                 "Uniform Hex8 requires a positive finite global spectral bound."
             )
-        return float(safety) * 2 / np.sqrt(bound)
+        return float(safety) * 2 / np.sqrt(peak["omega_squared_bound"]), peak

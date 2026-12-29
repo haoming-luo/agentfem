@@ -911,6 +911,9 @@ class MechanicalEnergyMonitor:
     _compiled_mass: object | None = field(default=None, init=False, repr=False)
     _compiled_stiffness: object | None = field(default=None, init=False, repr=False)
 
+    def _history_units(self, units):
+        return dict.fromkeys(("kinetic_energy", "strain_energy", "total_mechanical_energy"), units.energy)
+
     def evaluate(self, *, displacement, velocity) -> dict[str, float]:
         """Return the energy components currently supported by the model."""
 
@@ -1306,6 +1309,14 @@ class LinearDynamicWorkMonitor(MechanicalEnergyMonitor):
         self.work = 0.0
         self.initial_energy = None
 
+    def _history_units(self, units):
+        return {
+            **super()._history_units(units),
+            **dict.fromkeys(("external_work", "artificial_energy", "initial_mechanical_energy",
+                             "energy_balance_error"), units.energy),
+            **dict.fromkeys(("external_force_1", "external_force_2", "external_force_3"), units.force),
+        }
+
     def _endpoint(self):
         from . import fields, operators
 
@@ -1316,11 +1327,12 @@ class LinearDynamicWorkMonitor(MechanicalEnergyMonitor):
         if self.external is None:
             force = np.zeros(n)
         else:
+            from .backends import _dual
             v = operators.assemble_vector(self.external)
             try:
-                force = v.array.copy()
+                force = _dual.owned(v).copy()
             finally:
-                v.destroy()
+                _dual.release(v)
         return u, force, f.function_space.mesh.comm
 
     def advance(self, *, displacement, velocity):

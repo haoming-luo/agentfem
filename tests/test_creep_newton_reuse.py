@@ -8,7 +8,7 @@ import runpy
 import numpy as np
 import pytest
 
-from agentfem.mechanics._incremental_runtime import (
+from agentfem.kernel._incremental_runtime import (
     NewtonCorrection, NewtonEvaluation, run_newton_attempt,
 )
 

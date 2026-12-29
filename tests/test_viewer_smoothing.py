@@ -106,3 +106,21 @@ def test_legend_is_transparent_over_full_model_viewport():
         assert panel.GetLayer() == 1 and panel.GetPreserveColorBuffer()
     finally:
         plotter.close()
+
+
+def test_visibility_matches_export_and_preserves_cells():
+    from agentfem._viewer_visibility import visible_grid
+    grid = mesh()
+    selection = dict(clip_axis="x", clip_at=.5, part_field="region", hidden_parts=[2])
+    visible = visible_grid(grid, selection)
+    exported, values = display_frame(None, 0, dict(selection, reference_geometry=False,
+                                                  choice=["cell", "stress", None]), grid=grid)
+    assert visible.n_cells and visible.bounds[1] == pytest.approx(.5)
+    np.testing.assert_array_equal(visible.points, exported.points)
+    np.testing.assert_array_equal(values, 2.)
+    np.testing.assert_array_equal(grid.cell_data["stress"], [2., 8.])
+    assert grid.bounds[1] == 1.
+    for bad in (dict(hidden_parts=[1, 2]), dict(hidden_parts=[3]), dict(clip_at=float("nan")),
+                dict(clip_axis="w"), dict(part_field="stress"), dict(clip_at=-2.)):
+        with pytest.raises(ValueError):
+            visible_grid(grid, {**selection, **bad})

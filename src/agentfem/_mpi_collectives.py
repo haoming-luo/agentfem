@@ -49,6 +49,12 @@ def _defer_automatic_gc():
                 _restore_gc = False
 
 
+def object_allreduce(comm, value, *, op):
+    """Keep mpi4py's object reduction and its order, including on a fresh mesh."""
+    with _defer_automatic_gc():
+        return comm.allreduce(value, op=op)
+
+
 def object_allgather(comm, value):
     """Gather unchanged objects with exception-safe, overlap-safe GC deferral.
 

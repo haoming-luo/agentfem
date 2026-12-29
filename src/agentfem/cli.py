@@ -59,8 +59,8 @@ class _DeferredMPI:
 MPI = _DeferredMPI()
 
 
-def _json(record) -> str:
-    return json.dumps(record, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False)
+def _json(record, *, ascii_only=False) -> str:
+    return json.dumps(record, indent=2, sort_keys=True, ensure_ascii=ascii_only, allow_nan=False)
 
 
 def _emit(record, *, as_json: bool, human: str | None = None) -> None:
@@ -72,7 +72,11 @@ def _emit(record, *, as_json: bool, human: str | None = None) -> None:
         'OMPI_COMM_WORLD_SIZE', 'PMI_SIZE', 'PMIX_SIZE', 'MV2_COMM_WORLD_SIZE'))
     if (runtime_active or launched) and MPI.COMM_WORLD.rank != 0:
         return
-    print(_json(record) if as_json else (human or _json(record)), flush=True)
+    # Windows pipes can use a legacy code page even with a Unicode console.
+    # JSON escapes preserve every character without changing file exports.
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+    ascii_only = encoding.lower().replace("-", "") != "utf8"
+    print(human if human and not as_json else _json(record, ascii_only=ascii_only), flush=True)
 
 
 def _named_paths(values: list[str], *, option: str) -> dict[str, Path]:
@@ -126,7 +130,8 @@ def _copy_template(template: str, target: Path, name: str, *, force: bool) -> No
             .replace("{{PROJECT_NAME}}", name)
             .replace("{{AGENTFEM_VERSION}}", __version__)
         )
-        destination.write_text(text, encoding="utf-8")
+        # The same generated model should have the same bytes on every host.
+        destination.write_text(text, encoding="utf-8", newline="\n")
     (target / "outputs").mkdir(exist_ok=True)
     gitignore = target / ".gitignore"
     if not gitignore.exists():
@@ -137,7 +142,8 @@ def _project(value: str | None) -> ProjectConfig:
     return discover(value)
 
 
-def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: bool = False) -> dict[str, object]:
+def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: bool = False,
+                   requirements=()) -> dict[str, object]:
     from ._execution_environment import execution_environment
 
     errors = list(project.check())
@@ -166,11 +172,17 @@ def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: b
         errors.extend(f"AFM-PREFLIGHT-WRITE: {item['path']}: {item['error']}"
                       for item in access if not item['writable'])
     runtime_record = None
+    assessments = []
+    runtime = runtime or bool(requirements)
     if runtime:
         runtime_report = platforms.runtime_report()
         runtime_record = runtime_report.summary()
         if not runtime_report.solver_ready:
             errors.append("AFM-PREFLIGHT-RUNTIME: Numerical runtime is not ready. Run agentfem doctor.")
+        if requirements:
+            assessments = runtime_report.check_requirements(requirements)
+            errors.extend(f"{item['code']}: {item['name']}: {item['reason']} {item['next_action']}"
+                          for item in assessments if item["status"] != "available")
     return {
         "schema": "agentfem.project-check",
         "schema_version": "0.1.0",
@@ -180,6 +192,8 @@ def _check_project(project: ProjectConfig, *, runtime: bool = False, writable: b
         "errors": errors,
         "warnings": warnings,
         "runtime": runtime_record,
+        "runtime_requirements": assessments,
+        "model_compatibility": "not_checked",
         "write_access": access,
         "execution_environment": execution,
         "scope": "structure_syntax_and_runtime" if runtime else "structure_and_syntax_only",
@@ -199,6 +213,10 @@ def _format_check(record: dict[str, object]) -> str:
         "; numerical runtime checked." if record.get("runtime") is not None
         else "; runtime not checked (use --runtime).")
     text += "\nNo model executed; mesh, material and solver compatibility require model validation."
+    if record.get("runtime_requirements"):
+        text += "\nAvailable prerequisites: " + ", ".join(item["name"] for item in record["runtime_requirements"])
+    if record.get("saved_review"):
+        text += "\nSupplied model snapshot checked separately. Match to current case not checked."
     if record["upgrade_status"] != "current":
         count = len(record["upgrade_findings"])
         text += (
@@ -312,7 +330,17 @@ def _rank_error(exc: BaseException | None, *, rank: int) -> dict[str, object] | 
     if isinstance(exc, KeyboardInterrupt):
         record.update(code="AFM-RUN-INTERRUPTED", message="Run interrupted before completion.")
         return record
+    from .diagnostics import ComputationalFailure
     from .step_providers import StepCapabilityError, StepOptionError
+
+    code = getattr(exc, "agentfem_code", None)
+    if isinstance(code, str) and code.startswith("AFM-"):
+        record["code"] = code
+
+    if isinstance(exc, ComputationalFailure):
+        details = exc.as_dict()
+        record.update(details=details, code=details.get("code"),
+                      stage=details.get("stage", record["stage"]))
 
     if isinstance(exc, StepCapabilityError):
         record["stage"] = "step_capability"
@@ -341,6 +369,28 @@ def _collect_rank_errors(comm, local_error) -> tuple[dict[str, object], ...]:
     """Collect per-rank failures before any rank can report completion."""
 
     return tuple(item for item in comm.allgather(local_error) if item is not None)
+
+
+@contextmanager
+def _case_imports(directory):
+    """Do not let one project's Python helpers supply the next project's physics."""
+    from types import ModuleType
+
+    before = frozenset(sys.modules)
+    try:
+        yield
+    finally:
+        # Preserve the host's modules, native extensions and shared dependencies.
+        # Limit cleanup to new Python files imported from this script directory.
+        for name in sys.modules.copy().keys() - before:
+            module = sys.modules.get(name)
+            filename = vars(module).get("__file__") if isinstance(module, ModuleType) else None
+            if isinstance(filename, str) and filename.endswith(".py"):
+                path = Path(filename)
+                if path.is_relative_to(directory):
+                    relative = path.relative_to(directory)
+                    if relative.parts[0] in {name + ".py", name.partition(".")[0]}:
+                        sys.modules.pop(name, None)
 
 
 @contextmanager
@@ -506,6 +556,7 @@ def _command_run(args) -> int:
             if output_warning and output_warning not in printed_warnings:
                 print(f"  warning: {output_warning}", flush=True)
         with ExitStack() as stack:
+            stack.enter_context(_case_imports(project.entrypoint.parent))
             if args.json:
                 stack.enter_context(_case_streams(context, MPI.COMM_WORLD.rank))
             runpy.run_path(str(project.entrypoint), run_name="__main__")
@@ -599,6 +650,32 @@ def _command_run(args) -> int:
 
 def _command_inspect(args) -> int:
     record, selected = _load_record(args.path, args.project)
+    probing = any(getattr(args, name, None) is not None for name in ("node", "cell", "frame", "field"))
+    if getattr(args, "history", None) is not None or getattr(args, "plot", None) is not None:
+        if not args.history or probing or args.evidence:
+            raise ValueError("Choose --history NAME with an optional --plot output.png separately.")
+        from ._review_evidence import read_curve
+        curve = read_curve(selected, args.history, args.plot)
+        _emit(curve, as_json=args.json, human=(
+            f"{curve['name']} [{curve['unit'] or 'unit not recorded'}] | "
+            f"{curve['sample_count']} samples over {curve['abscissa_name']} "
+            f"{curve['abscissa_range']} {curve['abscissa_unit'] or ''}"))
+        return 0
+    if probing:
+        from .results.inspection import probe_visualization
+        if args.evidence or not args.field or record.get("schema") != "agentfem.simulation-result":
+            raise ValueError("Select one saved result, --field and --node or --cell, without --evidence.")
+        probe = probe_visualization(selected, field=args.field, node=args.node, cell=args.cell,
+                                    frame=-1 if args.frame is None else args.frame)
+        _emit(probe, as_json=args.json, human=(
+            f"Frame {probe['frame']} | {probe['association']} {probe['index']} | "
+            f"{probe['field']} = {probe['value']} {probe['unit'] or '(unit not recorded)'}"))
+        return 0
+    if getattr(args, "evidence", False):
+        from ._review_evidence import result_evidence, format_evidence
+        evidence = result_evidence(record, selected)
+        _emit(evidence, as_json=args.json, human=format_evidence(evidence))
+        return 0
     if getattr(args, "quantity", None):
         from ._result_menu import result_summary
         if record.get("schema") != "agentfem.simulation-result":
@@ -637,7 +714,7 @@ def _command_compare(args) -> int:
     reference, left = _load_record(args.reference, args.project)
     candidate, right = _load_record(args.candidate, args.project)
     if args.settings:
-        if args.quantity or args.history or args.rtol:
+        if args.quantity or args.history or args.rtol or args.station or args.sampling or args.csv:
             raise ValueError('--settings compares declarations; do not combine it with observable or tolerance options.')
         from .provenance import compare_model_settings
         def settings(record):
@@ -663,10 +740,19 @@ def _command_compare(args) -> int:
         if candidate.get("history_archive") is not None:
             candidate = {**candidate, "history_records": [h.as_dict() for h in read_histories(right)]}
     record = compare_records(reference, candidate, quantities=args.quantity,
-                             histories=args.history, atol=args.atol, rtol=args.rtol)
+                             histories=args.history, atol=args.atol, rtol=args.rtol,
+                             stations=args.station, sampling=args.sampling, include_samples=args.csv is not None)
     record.update(reference=str(left), candidate=str(right))
+    if args.csv and record["status"] != "incompatible":
+        from .results.comparison import write_comparison_csv
+        write_comparison_csv(record, args.csv)
+        record["csv"] = str(args.csv.resolve())
+        for check in record["checks"]:
+            check.pop("samples")
     lines = [f"Result comparison: {record['status']}"]
     for check in record["checks"]:
+        if "stations" in check:
+            lines.append(f"  {check['sampling']} sampling at {check['stations']} {check['abscissa_unit']}")
         if "maximum_absolute_error" in check:
             relative = check["relative_l2_error"]
             relative_text = f"{relative:.6g}" if relative is not None else "unavailable (zero reference)"
@@ -832,7 +918,12 @@ def _command_lower_abaqus(args) -> int:
 def _command_verify(args) -> int:
     record, path = _load_record(args.path, args.project, require_result=True)
     report = provenance._verify_record(path.resolve(), record)
-    _emit(report.summary(), as_json=args.json, human=report.format())
+    if args.evidence:
+        from ._review_evidence import result_evidence, format_evidence
+        evidence = result_evidence(record, path, integrity=report.summary())
+        _emit(evidence, as_json=args.json, human=report.format() + "\n" + format_evidence(evidence))
+    else:
+        _emit(report.summary(), as_json=args.json, human=report.format())
     return 0 if report.verified else 2
 
 
@@ -984,6 +1075,8 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
 
     doctor = sub.add_parser("doctor", help="Report the numerical runtime and optional integrations.")
     doctor.add_argument("--json", action="store_true")
+    doctor.add_argument("--gpu", action="store_true",
+                        help="Probe optional FP64 CUDA solvers, J2, explicit dynamics and graph replay without enabling them.")
 
     workspace = sub.add_parser(
         "workspace",
@@ -1010,6 +1103,9 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     check = sub.add_parser("check", help="Check project structure and Python syntax without solving.")
     check.add_argument("--project")
     check.add_argument("--json", action="store_true")
+    check.add_argument("--review", metavar="FILE", help="Check a saved model.review(check_quality=True) snapshot separately. Never executes the case.")
+    check.add_argument("--require-runtime", action="append", default=[], metavar="FEATURE",
+                       help="Require petsc, mumps, jit, dolfinx_mpc or forms:GROUP. Repeatable. Implies --runtime.")
     check.add_argument("--runtime", action="store_true", help="Also check the numerical runtime; never execute case.py.")
 
     check.add_argument("--writable", action="store_true",
@@ -1052,6 +1148,9 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
         help="Arguments passed unchanged to the project entrypoint after --.",
     )
 
+    from ._remote_cli import configure
+    configure(sub)
+
     mpi_run = sub.add_parser(
         "mpi-run",
         help="Run a command with an MPI launcher verified against the active environment.",
@@ -1062,6 +1161,14 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
 
     inspect = sub.add_parser("inspect", help="Summarize a result, execution, or latest-run record.")
     _record_arguments(inspect)
+    location = inspect.add_mutually_exclusive_group()
+    location.add_argument("--node", type=int, help="Zero-based saved display node index.")
+    location.add_argument("--cell", type=int, help="Zero-based saved display cell index.")
+    inspect.add_argument("--field", help="Exact saved field name.")
+    inspect.add_argument("--frame", type=int, help="Saved frame index, default last.")
+    inspect.add_argument("--history", help="Read a published path or time history by exact name.")
+    inspect.add_argument("--plot", type=Path, help="Plot the selected history in a new PNG file.")
+    inspect.add_argument("--evidence", action="store_true", help="List recorded balance, convergence and verification evidence.")
 
     show = sub.add_parser("show", help="Show a concise result summary; defaults to the latest run.")
     _record_arguments(show, default="latest")
@@ -1076,6 +1183,9 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
     compare.add_argument("--project")
     compare.add_argument("--quantity", action="append", default=[])
     compare.add_argument("--history", action="append", default=[])
+    compare.add_argument("--csv", type=Path, help="Write aligned values and absolute errors to a new CSV file.")
+    compare.add_argument("--station", action="append", type=float, help="Common history coordinate. Repeat in increasing order.")
+    compare.add_argument("--sampling", choices=("exact", "linear"), help="Explicit history sampling rule. Requires --station.")
     comparison_mode = compare.add_mutually_exclusive_group(required=True)
     comparison_mode.add_argument("--settings", action="store_true", help="Compare frozen model settings separately from source and operational changes.")
     comparison_mode.add_argument("--atol", type=float, help="Absolute tolerance in each selected observable's declared unit.")
@@ -1155,6 +1265,7 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
         epilog="Example: agentfem verify outputs/001-run/result.json --json",
     )
     _record_arguments(verify)
+    verify.add_argument("--evidence", action="store_true", help="Also list numerical evidence. Exit status still measures file integrity only.")
 
     capabilities = sub.add_parser(
         "capabilities",
@@ -1250,10 +1361,13 @@ def build_parser(*, structured_errors: bool = False) -> argparse.ArgumentParser:
 def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
     args = build_parser().parse_args(argv) if parsed is None else parsed
     try:
+        if args.command == "remote":
+            from ._remote_cli import execute
+            return execute(args, _emit)
         if args.command == "doctor":
             from . import community
 
-            report = platforms.runtime_report()
+            report = platforms.runtime_report(probe_gpu=args.gpu)
             record = report.summary()
             support = community.status(
                 version=__version__,
@@ -1291,7 +1405,17 @@ def _dispatch(argv: list[str] | None = None, *, parsed=None) -> int:
             _emit(record, as_json=args.json, human=f"Created AgentFEM project: {target}\nNext: cd {target} && agentfem check && agentfem run")
             return 0
         if args.command == "check":
-            record = _check_project(_project(args.project), runtime=args.runtime, writable=args.writable)
+            record = _check_project(_project(args.project), runtime=args.runtime, writable=args.writable,
+                                    requirements=args.require_runtime)
+            if args.review:
+                from ._review_evidence import check_saved_review
+                review = check_saved_review(args.review)
+                record["saved_review"] = review
+                if review["unchecked"]:
+                    record["warnings"] += ("Not checked in snapshot: " + ", ".join(review["unchecked"]),)
+                record["errors"].extend(review["errors"])
+                if record["errors"]:
+                    record["status"] = "failed"
             _emit(record, as_json=args.json, human=_format_check(record))
             return 0 if record["status"] == "passed" else 2
         if args.command == "upgrade":
@@ -1400,7 +1524,13 @@ def main(argv: list[str] | None = None) -> int:
     # Case arguments after -- belong to the user's program, not this shell.
     shell_arguments = selected_argv[:selected_argv.index("--")] if "--" in selected_argv else selected_argv
     try:
-        parsed = build_parser(structured_errors="--json" in shell_arguments).parse_args(selected_argv)
+        parser = build_parser(structured_errors="--json" in shell_arguments)
+        if shell_arguments[:2] == ["remote", "run"]:
+            # Positional target and ID must not swallow CLI options after them.
+            parsed = parser.parse_args(shell_arguments)
+            parsed.case_arguments = selected_argv[len(shell_arguments) + 1:]
+        else:
+            parsed = parser.parse_args(selected_argv)
     except _CLIArgumentError as exc:
         # Argument diagnostics must work before any MPI/runtime initialization.
         print(_json({
@@ -1454,6 +1584,9 @@ def _execute_cli(parsed, reliability):
         # would miss MPI finalization and non-daemon thread joins.
         faulthandler.dump_traceback_later(parsed.trace_after, repeat=True)
         atexit.register(faulthandler.cancel_dump_traceback_later)
+    # Explicit prerequisite checks must stay local, even after telemetry opt-in.
+    if parsed.command == "check" and parsed.require_runtime:
+        return _dispatch(parsed=parsed)
     if parsed.command not in {
         "telemetry",
         "diagnose",

@@ -17,18 +17,18 @@ import json
 
 import numpy as np
 import ufl
-from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
+from dolfinx import default_scalar_type, fem, has_petsc
 from mpi4py import MPI
-from petsc4py import PETSc
 
+from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
 from .. import amplitudes
 from .. import checkpointing
 from .. import procedures
 from .. import steps as step_controls
 from .._problem_fields import compiled_reaction_field
-from ..assembly import _assemble_newton_rhs
-from ..backends._harmonic import PreparedHarmonicLinearProblem
+from ..backends import _newton
+from ..backends._compiled_forms import compile_integral
+from ..forms import _material_equilibrium
 from ..constitutive import elasticity
 from ..constitutive.quadrature import (
     MaterialQuadratureState,
@@ -38,13 +38,10 @@ from ..constitutive.quadrature import (
 from ..constitutive.viscoelasticity import IsotropicGeneralizedMaxwell
 from ..diagnostics import _step_reporter
 from ..events import SolveEvent
-from ..solvers import NewtonSolverOptions, newton, solve_matrix_system
-from ..solvers import LinearSolveInfo, LinearSolverOptions
-from ._incremental_runtime import (
-    NewtonCorrection,
-    NewtonEvaluation,
-    run_newton_attempt,
-)
+from ..solvers import LinearSolveInfo, LinearSolverOptions, NewtonSolverOptions, newton
+
+if has_petsc:
+    from ..backends._harmonic import PreparedHarmonicLinearProblem
 from ._prescribed_temperature import validate_temperature_time_unit
 
 
@@ -1264,9 +1261,12 @@ class QuasistaticViscoelasticStep:
 
         if self.checkpoint_policy is not None:
             checkpointing.validate_policy(self, self.checkpoint_policy)
-        if isinstance(self.incrementation, step_controls.AutomaticIncrementation):
-            return self._solve_adaptive(until=until)
+        with _newton.correction_plan(self.solver_options) as plan:
+            if isinstance(self.incrementation, step_controls.AutomaticIncrementation):
+                return self._solve_adaptive(until=until, plan=plan)
+            return self._solve_fixed(until=until, plan=plan)
 
+    def _solve_fixed(self, *, until, plan):
         selected_until = self.duration if until is None else float(until)
         grid = np.asarray(self.time_points, dtype=float)
         candidates = np.flatnonzero(grid > self.accepted_time + 1.0e-12)
@@ -1314,6 +1314,7 @@ class QuasistaticViscoelasticStep:
                 info = self._solve_increment(
                     increment=increment,
                     attempt=1,
+                    plan=plan,
                     start_time=start_time,
                     end_time=end_time,
                     reporter=reporter,
@@ -1381,7 +1382,7 @@ class QuasistaticViscoelasticStep:
         )
         return self.solution
 
-    def _solve_adaptive(self, *, until: float | None = None):
+    def _solve_adaptive(self, *, until: float | None = None, plan=None):
         """Advance with atomic cutback and optional step-doubling control."""
 
         selected_until = self.duration if until is None else float(until)
@@ -1439,6 +1440,7 @@ class QuasistaticViscoelasticStep:
                 info, work_increment = self._attempt_adaptive_increment(
                     increment=increment,
                     attempt=attempt,
+                    plan=plan,
                     start_time=start_time,
                     end_time=end_time,
                 )
@@ -1485,6 +1487,8 @@ class QuasistaticViscoelasticStep:
                 self._finalize_scheduled_checkpoint(boundary)
                 continue
 
+            if plan is not None:
+                plan.close()
             consecutive_cutbacks += 1
             proposed_size = control.after_failure(target_factor - start_factor)
             self.next_increment_size = proposed_size
@@ -1551,7 +1555,7 @@ class QuasistaticViscoelasticStep:
         return self.solution
 
     def _attempt_adaptive_increment(
-        self, *, increment: int, attempt: int, start_time: float, end_time: float
+        self, *, increment: int, attempt: int, start_time: float, end_time: float, plan=None
     ) -> tuple[ViscoelasticIncrementInfo, float]:
         """Try one interval and leave only an accepted fine trial in memory."""
 
@@ -1561,6 +1565,7 @@ class QuasistaticViscoelasticStep:
         coarse = self._solve_increment(
             increment=increment,
             attempt=attempt,
+            plan=plan,
             start_time=start_time,
             end_time=end_time,
             reporter=None,
@@ -1583,6 +1588,7 @@ class QuasistaticViscoelasticStep:
         first = self._solve_increment(
             increment=increment,
             attempt=attempt,
+            plan=plan,
             start_time=start_time,
             end_time=midpoint,
             reporter=None,
@@ -1601,6 +1607,7 @@ class QuasistaticViscoelasticStep:
         second = self._solve_increment(
             increment=increment,
             attempt=attempt,
+            plan=plan,
             start_time=midpoint,
             end_time=end_time,
             reporter=None,
@@ -1688,42 +1695,14 @@ class QuasistaticViscoelasticStep:
             incrementation=self.incrementation,
         )
 
-    def _solve_increment(self, *, increment, attempt, start_time, end_time, reporter):
-        def evaluate():
+    def _solve_increment(self, *, increment, attempt, start_time, end_time, reporter, plan=None):
+        def update():
             self.state.update(
                 self.state.evaluate_strain(self._strain_evaluator),
                 self.material,
                 dt=end_time - start_time,
                 temperature_values=self._temperature_values(),
             )
-            rhs, norm = self._correction_rhs()
-            return NewtonEvaluation(None, rhs, norm)
-
-        def correct(evaluation, _iteration):
-            tangent = fem_petsc.assemble_matrix(self.tangent_form, bcs=self.bcs)
-            correction = None
-            try:
-                tangent.assemble()
-                correction = evaluation.residual.duplicate()
-                correction.set(0.0)
-                linear_info = solve_matrix_system(
-                    tangent, evaluation.residual, correction,
-                    self.solver_options.linear_solver, raise_on_failure=False,
-                )
-                direction = correction.array_r.copy() if linear_info.converged else None
-            finally:
-                if correction is not None:
-                    correction.destroy()
-                tangent.destroy()
-            if not linear_info.converged:
-                return NewtonCorrection(
-                    False,
-                    rejection_reason="linear correction solve did not converge",
-                )
-            self.solution.x.array[: len(direction)] += direction
-            self.solution.x.scatter_forward()
-
-            return NewtonCorrection(True)
 
         def report_iteration(iteration_number, residual_norm, step_length):
             self._emit(
@@ -1743,12 +1722,9 @@ class QuasistaticViscoelasticStep:
                 ),
             )
 
-        outcome = run_newton_attempt(
-            self.solver_options,
-            evaluate=evaluate,
-            correct=correct,
-            release=lambda residual: residual.destroy(),
-            on_iteration=report_iteration,
+        outcome = _newton.attempt(
+            self.solution, self.residual_form, self.tangent_form, self.bcs,
+            self.solver_options, update=update, report=report_iteration, shared_plan=plan,
         )
         return ViscoelasticIncrementInfo(
             increment=increment,
@@ -1762,22 +1738,13 @@ class QuasistaticViscoelasticStep:
             rejection_reason=outcome.rejection_reason,
         )
 
-    def _correction_rhs(self):
-        return _assemble_newton_rhs(self.residual_form, self.tangent_form, self.bcs, self.solution)
-
     def _apply_loading(self, time: float) -> None:
         validate_temperature_time_unit(self.temperature, self.time_unit)
         if self.temperature is not None and hasattr(self.temperature, "apply"):
             self.temperature.apply(time)
         factor = self.amplitude(time)
-        self.load_factor.value = PETSc.ScalarType(factor)
-        for constant, target, _bc in self.prescribed_values:
-            selected = factor * target
-            constant.value = (
-                PETSc.ScalarType(selected.item())
-                if selected.ndim == 0 or selected.size == 1
-                else np.asarray(selected, dtype=PETSc.ScalarType)
-            )
+        self.load_factor.value = default_scalar_type(factor)
+        _scale_prescribed_values(self.prescribed_values, factor)
         for constraint in self.time_dependent_constraints:
             constraint.update(time)
 
@@ -1819,7 +1786,8 @@ class QuasistaticViscoelasticStep:
         return summary
 
     def _integral(self, field_value: QuadratureField) -> float:
-        local = fem.assemble_scalar(fem.form(field_value.function * self.state.measure))
+        local = fem.assemble_scalar(compile_integral(
+            field_value.function * self.state.measure, self.solution.function_space))
         return float(self.state.domain.comm.allreduce(local, op=MPI.SUM))
 
     def _record_energy(
@@ -2341,6 +2309,8 @@ class QuasistaticViscoelasticStep:
         selected_fields = tuple(fields) or tuple(output_fields)
         if self.accepted_time < self.duration:
             self.solve()
+        if not self.last_solve_info.completed_step:
+            raise RuntimeError("Cannot publish an incomplete Maxwell path. Inspect last_solve_info.")
         result = from_solution(
             self.solution,
             name=self.name,
@@ -2510,6 +2480,7 @@ class QuasistaticViscoelasticStep:
             }
         return {
             "kind": "quasistatic_viscoelastic_step",
+            "equilibrium": _newton.equilibrium_info(self.solver_options),
             "name": self.name,
             "study": None if self.study is None else self.study.summary(),
             "procedure": self.procedure.summary(),
@@ -2638,20 +2609,16 @@ def quasistatic_viscoelastic_step(
     selected_incrementation = (
         None if incrementation is None else step_controls.normalize(incrementation)
     )
-    load_factor = fem.Constant(domain, PETSc.ScalarType(selected_amplitude(0.0)))
+    load_factor = fem.Constant(domain, default_scalar_type(selected_amplitude(0.0)))
     state = ViscoelasticQuadratureState.create(
         domain, material, degree=quadrature_degree
     )
     strain_test = elasticity.strain(displacement.test, study=study)
     strain_trial = elasticity.strain(displacement.trial, study=study)
-    i, j, k, l = ufl.indices(4)
-    tangent_action = ufl.as_tensor(
-        state.tangent.function[i, j, k, l] * strain_trial[k, l], (i, j)
-    )
-    residual = ufl.inner(state.stress.function, strain_test) * state.measure
+    residual, jacobian = _material_equilibrium(
+        state.stress.function, state.tangent.function, strain_test, strain_trial, state.measure)
     if external_force is not None:
         residual -= load_factor * external_force.expression
-    jacobian = ufl.inner(tangent_action, strain_test) * state.measure
 
     selected_bcs = []
     prescribed_values = []
@@ -2679,13 +2646,15 @@ def quasistatic_viscoelastic_step(
                             candidate.bc,
                         )
                     )
+    options = newton(maximum_iterations=4, line_search="basic") if solver_options is None else solver_options
+    r, j = _newton.prepare(residual, jacobian, displacement.value, selected_bcs, options)
     return QuasistaticViscoelasticStep(
         name=name,
         solution=displacement.value,
         material=material,
         state=state,
-        residual_form=fem.form(residual),
-        tangent_form=fem.form(jacobian),
+        residual_form=r,
+        tangent_form=j,
         external_force=external_force,
         load_factor=load_factor,
         amplitude=selected_amplitude,
@@ -2701,11 +2670,7 @@ def quasistatic_viscoelastic_step(
         ),
         incrementation=selected_incrementation,
         time_error_tolerance=time_error_tolerance,
-        solver_options=(
-            newton(maximum_iterations=4, line_search="basic")
-            if solver_options is None
-            else solver_options
-        ),
+        solver_options=options,
         temperature=temperature,
         time_unit=time_unit,
         study=study,
@@ -2742,6 +2707,10 @@ def harmonic_viscoelastic_step(
             "harmonic_viscoelastic_step requires one "
             "IsotropicGeneralizedMaxwell material."
         )
+    if not has_petsc:
+        from ..backends._compiled_forms import UnsupportedForm
+        raise UnsupportedForm("Harmonic viscoelasticity requires the PETSc block solver.")
+    from petsc4py import PETSc
     if np.issubdtype(np.dtype(PETSc.ScalarType), np.complexfloating):
         raise NotImplementedError(
             "The real-block harmonic provider requires a real PETSc scalar build; "
@@ -2922,6 +2891,7 @@ def _require_homogeneous_harmonic_bcs(solution, bcs) -> None:
     if not bcs:
         return
     probe = fem.Function(solution.function_space)
+    from dolfinx.fem import petsc as fem_petsc
     fem_petsc.set_bc(probe.x.petsc_vec, list(bcs))
     owned = int(
         probe.function_space.dofmap.index_map.size_local

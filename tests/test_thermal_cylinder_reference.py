@@ -49,3 +49,20 @@ def test_thermal_cylinder_standard_output_opens_with_all_fields(tmp_path):
     balance = result.metadata['static_equilibrium']
     assert balance['normalization_force'] > 1.e6
     assert balance['relative_error'] < 1.e-10
+
+
+@pytest.mark.parametrize("degree", [True, 2.5, 1, 4])
+def test_field_degree_contract(degree):
+    with pytest.raises(ValueError, match="field_degree"):
+        thermal_cylinder_benchmark(field_degree=degree)
+
+
+def test_cubic_cylinder_at_fixed_geometry():
+    coarse, result = thermal_cylinder_benchmark(
+        radial_cells=4, angular_cells=16, field_degree=3, metric_degree=8, comm=MPI.COMM_SELF
+    )
+    assert coarse.extraction["field_degree"] == 3
+    assert coarse.extraction["geometry_degree"] == 2
+    assert coarse.quantities["radial_stress_relative_l2"] < .003
+    assert coarse.quantities["hoop_stress_relative_l2"] < .0002
+    assert result.metadata["thermal_cylinder_reference"]["acceptable"]

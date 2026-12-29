@@ -6,7 +6,21 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isclose, isfinite, sqrt
+from math import ceil, isclose, isfinite, sqrt
+
+
+def _uniform_increments(duration, limit):
+    """Cover a positive duration without rounding the equal step above its limit."""
+    duration, limit = float(duration), float(limit)
+    if not (0. < duration < float("inf") and 0. < limit < float("inf")
+            and isfinite(duration / limit) and duration / limit < 2**53):
+        raise ValueError("Explicit duration and stable increment require a representable time grid.")
+    steps = max(1, ceil(duration / limit))
+    if steps > 1 and duration / (steps - 1) <= limit:
+        steps -= 1
+    if duration / steps > limit:
+        steps += 1
+    return steps, duration / steps
 
 
 @dataclass(frozen=True)
@@ -220,6 +234,73 @@ __all__ = [
 ]
 
 
+def _normalized_tangent(matrix, mass, free):
+    """Mass normalize a real tangent on the free coordinates only."""
+    import numpy as np
+    from scipy.sparse import issparse
+
+    mass, free = np.asarray(mass), np.asarray(free)
+    if (mass.ndim != 1 or mass.dtype.kind not in "fiu" or not np.isfinite(mass).all()
+            or np.any(mass <= 0) or free.dtype.kind != "b" or free.shape != mass.shape
+            or not free.any() or not issparse(matrix) or matrix.dtype.kind != "f"
+            or matrix.shape != (mass.size, mass.size)):
+        raise ValueError("Expected a sparse real tangent, positive lumped mass and free DOF mask.")
+    K = matrix.tocsr()[free, :][:, free]
+    if not np.isfinite(K.data).all():
+        raise ValueError("Non-finite free tangent.")
+    inv = 1 / np.sqrt(mass[free].astype(float))
+    B = K.multiply(inv[:, None]).multiply(inv[None, :]).tocsr()
+    B.sum_duplicates()
+    scale = np.max(abs(B.data), initial=0.)
+    if not np.isfinite(scale) or scale == 0:
+        raise ValueError("No finite nonzero free tangent for this screen.")
+    return B, scale
+
+
+def _absolute_tangent(matrix, mass, free):
+    """Scaled absolute tangent for a conservative, symmetric screen."""
+    import numpy as np
+    B, scale = _normalized_tangent(matrix, mass, free)
+    if np.max(abs((B-B.T).data), initial=0.) > 1.e-10*scale:
+        raise ValueError("The frozen tangent screen requires a symmetric operator.")
+    B.data = np.abs(B.data)/scale
+    return B, scale
+
+
+def _singular_tangent_bound(matrix, mass, free):
+    """Upper bound on the scaled 2-norm, also for nonsymmetric plasticity.
+
+    With A = |M^-1/2 K M^-1/2|, ||A||₂⁴ <= ||(A.T A)²||∞.
+    The product is applied, never assembled.
+    """
+    import numpy as np
+    A, scale = _normalized_tangent(matrix, mass, free)
+    A.data = np.abs(A.data) / scale
+    rows = np.ones(A.shape[0])
+    for _ in range(2):
+        rows = A.T @ (A @ rows)
+    return float(scale * rows.max()**.25)
+
+
+def _frozen_tangent_screen(matrix, mass, free, *, safety_factor=0.8):
+    """Serial sparse screen for a supplied conservative, fixed tangent.
+
+    For B = M^(-1/2) K M^(-1/2), rho(B)^4 <= ||abs(B)^4||_inf.
+    Four sparse matvecs tighten the ordinary absolute row sum without
+    constructing the matrix power or relying on convergence of an eigenpair.
+    This bounds frequencies, not definiteness or future contact states.
+    """
+    import numpy as np
+    B, scale = _absolute_tangent(matrix, mass, free)
+    rows = np.ones(B.shape[0])
+    for _ in range(4):
+        rows = B @ rows
+    bound = scale * rows.max()**.25
+    contribution = ExplicitStabilityContribution.from_spectral_bound(
+        "frozen_free_tangent", bound, method="mass_normalized_absolute_fourth_power_bound")
+    return combine_explicit_stability((contribution,), safety_factor=safety_factor)
+
+
 def linear_solid_stability(stiffness, mass, *, safety_factor=0.8):
     """Gershgorin bound for M_lumped^-1 K; no guessed element wave length.
 
@@ -232,12 +313,13 @@ def linear_solid_stability(stiffness, mass, *, safety_factor=0.8):
     from .. import operators
 
     matrix = operators.assemble_matrix(stiffness)
+    from dolfinx import has_petsc
     try:
         from ..provenance import collective_call
 
         def local_bound():
             diagonal = np.asarray(mass.mass)
-            lo, hi = matrix.getOwnershipRange()
+            lo, hi = matrix.getOwnershipRange() if has_petsc else (0, matrix.shape[0])
             if (
                 len(diagonal) < hi - lo
                 or np.any(~np.isfinite(diagonal[: hi - lo]))
@@ -246,18 +328,24 @@ def linear_solid_stability(stiffness, mass, *, safety_factor=0.8):
                 raise ValueError(
                     "AFM-EXPLICIT-STABILITY: positive finite owned diagonal required."
                 )
+            if not has_petsc:
+                row_sums = np.asarray(abs(matrix).sum(axis=1)).ravel()
+                return float(np.max(row_sums / diagonal[:hi]))
             bound = 0.0
             for row in range(lo, hi):
                 _, values = matrix.getRow(row)
                 bound = max(bound, float(np.abs(values).sum() / diagonal[row - lo]))
             return bound
 
-        bound = collective_call(
-            local_bound, comm=matrix.comm.tompi4py(), label="Explicit stability"
-        )
-        bound = matrix.comm.tompi4py().allreduce(bound, op=MPI.MAX)
+        if has_petsc:
+            comm = matrix.comm.tompi4py()
+            bound = collective_call(local_bound, comm=comm, label="Explicit stability")
+            bound = comm.allreduce(bound, op=MPI.MAX)
+        else:
+            bound = local_bound()
     finally:
-        matrix.destroy()
+        if has_petsc:
+            matrix.destroy()
     return combine_explicit_stability(
         (
             ExplicitStabilityContribution.from_spectral_bound(

@@ -210,3 +210,28 @@ def test_apparent_poisson_affine_gauge_and_zero_strain():
     u.value.x.array[:] = 0.0
     with pytest.raises(ValueError, match="too small"):
         mechanics.apparent_poisson_ratio(u, **opts)
+
+
+@pytest.mark.parametrize("n,shift", [(2, 0.), (7, -8.)])
+def test_boundary_extreme_vertex_ignores_partition_order_and_rejects_ties(n, shift):
+    domain = mesh.rectangle((shift, 1.), (shift+1., 3.), (n, n), cell_type="quadrilateral")
+    edge = mesh.boundary(domain, lambda x: np.isclose(x[0], shift))
+    assert edge.extreme_vertex("y", side="min") == pytest.approx((shift, 1.))
+    assert edge.extreme_vertex(1, side="max") == pytest.approx((shift, 3.))
+    with pytest.raises(ValueError, match="Ambiguous"):
+        edge.extreme_vertex("x", side="min")
+    with pytest.raises(ValueError, match="No vertices|Missing required|empty|no facets"):
+        mesh.boundary(domain, lambda x: x[1] < -100.).extreme_vertex(1, side="min")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_boundary_extreme_vertex_is_not_a_box_corner(reverse):
+    from mpi4py import MPI
+
+    xy = np.array([[0., 1.], [0., 2.], [1., 0.], [1., 2.]])
+    faces = np.array([[0, 2, 1], [1, 2, 3]])
+    if reverse:
+        xy, faces = xy[::-1].copy(), 3 - faces[::-1]
+    domain = mesh.from_arrays(cells=faces, coordinates=xy, cell_type="triangle", comm=MPI.COMM_SELF)
+    left = mesh.boundary(domain, lambda x: np.isclose(x[0], 0.))
+    assert left.extreme_vertex("y", side="min") == (0., 1.)

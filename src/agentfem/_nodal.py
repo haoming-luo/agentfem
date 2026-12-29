@@ -129,6 +129,35 @@ class NodalSelection:
         return V, tuple(selected)
 
 
+def _static_vertex_form(target, loads):
+    """Represent point work on mesh vertices, without spreading it over facets."""
+    import ufl
+    from dolfinx import fem
+
+    space = fields.unwrap(target).function_space
+    element = space.ufl_element()
+    if (element.family_name != "P" or element.discontinuous
+            or space.dofmap.index_map_bs != space.mesh.geometry.dim):
+        raise ValueError("AFM-NODAL-FORCE: use a continuous Lagrange displacement field.")
+    topology = space.mesh.topology
+    topology.create_connectivity(0, topology.dim)
+    vertices = topology.index_map(0)
+    ids = np.arange(vertices.size_local + vertices.num_ghosts, dtype=np.int32)
+    vertex_dofs = fem.locate_dofs_topological(space, 0, ids, remote=False)
+    force = fem.Function(space)
+    values = force.x.array.reshape(-1, space.dofmap.index_map_bs)
+    for load in loads:
+        bound = load.bind(target)
+        owned = np.asarray([i for i in bound.indices if i >= 0], dtype=np.int32)
+        if space.mesh.comm.allreduce(not np.isin(owned, vertex_dofs).all(), op=MPI.LOR):
+            raise ValueError("AFM-NODAL-FORCE: linear static forces require mesh vertices.")
+        # The static step updates registered amplitudes to the end of the
+        # load interval before lowering. The vector snapshots that state.
+        np.add.at(values, owned, np.asarray(load.value) * load._scale)
+    force.x.scatter_forward()
+    return ufl.inner(force, target.test) * ufl.dP(domain=space.mesh)
+
+
 def nodal_selection(*, labels=(), source=None, at=None, tolerance=1e-10):
     points = ()
     if at is not None:

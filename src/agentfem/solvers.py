@@ -5,21 +5,35 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from math import isfinite
 from numbers import Real
 import time
+from typing import TYPE_CHECKING
 
 import numpy as np
 from mpi4py import MPI
-from petsc4py import PETSc
 
 from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
 
 from . import steps as step_controls
 from ._affine_equilibrium import solve_serial_affine_equilibrium
 from .events import SolveEvent
+
+if TYPE_CHECKING:
+    from .backends._newton import SerialNewtonInfo
+
+
+def __getattr__(name):
+    # Compatibility for callers inspecting the underlying PETSc bindings.
+    if name == "PETSc":
+        from petsc4py import PETSc
+        return PETSc
+    if name == "fem_petsc":
+        import dolfinx.fem.petsc as fem_petsc
+        return fem_petsc
+    raise AttributeError(name)
 
 
 def _positive_finite(value):
@@ -30,6 +44,20 @@ def _positive_finite(value):
 def _positive_integer(value):
     return (isinstance(value, (int, np.integer))
             and not isinstance(value, (bool, np.bool_)) and value > 0)
+
+
+@dataclass(frozen=True)
+class LinearStart:
+    """Explicitly request a residual-checked static solve.
+
+    Use LinearStart() for zero free degrees of freedom or supply a field
+    in the target space and the stable identity of its source. No neural
+    runtime is required. Retry from zero is opt-in and numerical only.
+    """
+
+    initial_guess: object | None = None
+    source: str | None = None
+    retry_from_zero: bool = False
 
 
 @dataclass(frozen=True)
@@ -106,6 +134,7 @@ class LinearSolverOptions:
         """Return the namespaced PETSc options consumed by linear problems."""
 
         self._require_unmanaged_preconditioner()
+        _require_petsc_package(self)
         values: dict[str, object] = {
             "ksp_type": self.ksp_type,
             "pc_type": self.pc_type,
@@ -123,7 +152,12 @@ class LinearSolverOptions:
 
 
 def direct_solver(*, package: str | None = None) -> LinearSolverOptions:
-    """Create a direct linear-solver policy without PETSc option names."""
+    """Create a direct linear-solver policy without PETSc option names.
+
+    Experimental package="nvidia_cudss" selects single-rank FP64 GPU LU
+    for linear systems and supported Newton corrections. Requires nvmath and
+    cuDSS. Omit the package for the default CPU solver.
+    """
 
     return LinearSolverOptions(
         ksp_type="preonly",
@@ -159,6 +193,7 @@ class NonlinearSolverOptions:
                             max_it=self.ksp_max_it, factor_solver_type=self.factor_solver_type)
 
     def petsc_options(self) -> dict[str, object]:
+        _require_petsc_package(self)
         options: dict[str, object] = {
             "snes_type": self.snes_type,
             "snes_rtol": self.rtol,
@@ -247,6 +282,7 @@ class NewtonSolverOptions:
         """Translate this policy to the DOLFINx/PETSc SNES path."""
 
         self.linear_solver._require_unmanaged_preconditioner()
+        _require_petsc_package(self.linear_solver)
         if self.line_search == "backtracking" and (
             self.line_search_reduction != 0.5 or self.minimum_step_length != 1.0 / 128.0
         ):
@@ -543,9 +579,21 @@ class AffineLoadPathInfo:
         }
 
 
+def _require_petsc_package(options):
+    from .backends._cudss import uses_cuda
+
+    if uses_cuda(options):
+        raise NotImplementedError(
+            "nvidia_cudss requires a supported single-rank assembled system. "
+            "This procedure requests a PETSc KSP."
+        )
+
+
 def create_ksp(comm, options: LinearSolverOptions | None = None):
     """Create and configure a PETSc KSP object."""
 
+    _require_petsc_package(options)
+    from petsc4py import PETSc
     options = options or LinearSolverOptions()
     options._require_unmanaged_preconditioner()
     ksp = PETSc.KSP().create(comm)
@@ -580,6 +628,7 @@ def _attach_elasticity_rigid_near_nullspace(matrix, displacement_space):
     owning nonlinear Step for the matrix's lifetime.
     """
 
+    from petsc4py import PETSc
     dofmap = displacement_space.dofmap
     if (
         displacement_space.mesh.geometry.dim != 3
@@ -612,6 +661,9 @@ class LinearSolveInfo:
     converged_reason: int
     iterations: int
     residual_norm: float
+    ksp_type: str | None = None
+    pc_type: str | None = None
+    factor_solver_type: str | None = None
 
     @property
     def converged(self) -> bool:
@@ -620,11 +672,27 @@ class LinearSolveInfo:
     def as_dict(self) -> dict[str, object]:
         return {
             "kind": "linear_solve_info",
+            **({"backend": "petsc", "ksp_type": self.ksp_type, "pc_type": self.pc_type,
+                "factor_solver_type": self.factor_solver_type} if self.ksp_type else {}),
             "converged": self.converged,
             "converged_reason": self.converged_reason,
             "iterations": self.iterations,
             "residual_norm": self.residual_norm,
         }
+
+
+def _linear_info(ksp):
+    """Record the configured KSP after solve, including runtime option overrides."""
+    reason = int(ksp.getConvergedReason())
+    pc = ksp.getPC()
+    pc_type = pc.getType()
+    return LinearSolveInfo(
+        converged_reason=reason,
+        iterations=int(ksp.getIterationNumber()),
+        residual_norm=float(ksp.getResidualNorm()),
+        ksp_type=ksp.getType(), pc_type=pc_type,
+        factor_solver_type=pc.getFactorSolverType() if pc_type in {"lu", "cholesky"} else None,
+    )
 
 
 class PreparedLinearProblem:
@@ -651,6 +719,8 @@ class PreparedLinearProblem:
         bc_assembly: str = "lifting",
         options: LinearSolverOptions | None = None,
     ):
+        from petsc4py import PETSc
+        import dolfinx.fem.petsc as fem_petsc
         if bc_assembly not in {"lifting", "matrix_elimination"}:
             raise ValueError("bc_assembly must be lifting or matrix_elimination")
         self.bc_assembly = bc_assembly
@@ -658,6 +728,8 @@ class PreparedLinearProblem:
         self._prescribed = None
         self._boundary_action = None
         self.matrix = self.ksp = None
+        self._checked = None
+        self._checked_record = None
         self._closed = False
         self.bilinear_form = (
             bilinear_form
@@ -721,11 +793,9 @@ class PreparedLinearProblem:
         if self._closed:
             raise RuntimeError("PreparedLinearProblem is closed.")
 
-    def solve(self):
-        """Assemble the current right-hand side and reuse the prepared solve."""
-
-        self._require_open()
-        self.last_solve_info = None
+    def _assemble_rhs(self):
+        from petsc4py import PETSc
+        import dolfinx.fem.petsc as fem_petsc
         vector = fem_petsc.assemble_vector(self.linear_form)
         self.rhs_assembly_count += 1
         try:
@@ -746,23 +816,67 @@ class PreparedLinearProblem:
                     addv=PETSc.InsertMode.ADD, mode=PETSc.ScatterMode.REVERSE
                 )
             fem_petsc.set_bc(vector, self.bcs)
+            return vector
+        except BaseException:
+            vector.destroy()
+            raise
+
+    def solve(self):
+        """Assemble the current right-hand side and reuse the prepared solve."""
+
+        self._require_open()
+        self.last_solve_info = self._checked_record = None
+        vector = self._assemble_rhs()
+        try:
             solution_vector = self.solution.x.petsc_vec
             # NumPy writes do not advance PETSc state. Invalidate cached norms
             # before a zero-RHS shortcut can retain an old nonzero solution.
             solution_vector.stateIncrease()
             self.ksp.solve(vector, solution_vector)
             self.solution.x.scatter_forward()
-            info = LinearSolveInfo(
-                converged_reason=int(self.ksp.getConvergedReason()),
-                iterations=int(self.ksp.getIterationNumber()),
-                residual_norm=float(self.ksp.getResidualNorm()),
-            )
+            info = _linear_info(self.ksp)
         finally:
             vector.destroy()
         self.last_solve_info = info
         self.solve_count += 1
         if not info.converged and self.options.error_if_not_converged:
             _raise_linear_failure(info)
+        return self.solution
+
+    def solve_checked(self, *, initial_guess=None, source=None, retry_from_zero=False):
+        """Solve from a field in this exact space, or from zero free dofs.
+
+        Experimental CG/GMRES path with explicit tolerances and iteration
+        limit. Every rank must enter. Both starts impose today's Dirichlet
+        data, then solve the same lifted system. The guess is not an answer:
+        require a positive KSP reason and an independently recomputed residual
+        at most max(atol, rtol * norm(rhs)). Rejection always raises and
+        preserves the last solution. Only an explicitly authorized numerical
+        retry may consume a second iteration budget. See summary() for both
+        attempts; source identifies the seed's origin, not an accuracy claim.
+        """
+        from ._checked_linear import CheckedSolve, validate
+
+        self._require_open()
+        self.last_solve_info = self._checked_record = None
+        validate(self, initial_guess, source, retry_from_zero)
+        if self._checked is None:
+            self._checked = CheckedSolve(self.matrix, self.options, self.solution)
+        vector = self._assemble_rhs()
+        try:
+            self._checked_record = {
+                "source": source,
+                "accepted": False,
+                "attempts": [],
+                "retry_from_zero": retry_from_zero,
+                "criterion": "unpreconditioned_l2_rhs",
+                "pc_side": "right" if self.options.ksp_type == "gmres" else "left",
+            }
+            info = self._checked.run(self, vector, initial_guess, retry_from_zero)
+        finally:
+            vector.destroy()
+        self.last_solve_info = info
+        self.solve_count += 1
         return self.solution
 
     def refresh_matrix(self) -> None:
@@ -773,8 +887,10 @@ class PreparedLinearProblem:
         A failed reassembly closes this owner: a partially modified operator
         must not be used by a later solve.
         """
+        from petsc4py import PETSc
+        import dolfinx.fem.petsc as fem_petsc
         self._require_open()
-        self.last_solve_info = None
+        self.last_solve_info = self._checked_record = None
         try:
             if self.bc_assembly == "matrix_elimination":
                 self._lifting_matrix.zeroEntries()
@@ -795,6 +911,8 @@ class PreparedLinearProblem:
                 fem_petsc.assemble_matrix(self.matrix, self.bilinear_form, bcs=self.bcs)
                 self.matrix.assemble()
             self.ksp.setOperators(self.matrix)
+            if self._checked is not None:
+                self._checked.ksp.setOperators(self.matrix)
         except BaseException as original:
             try:
                 self.close()
@@ -804,6 +922,8 @@ class PreparedLinearProblem:
         self.matrix_assembly_count += 1
 
     def summary(self) -> dict[str, object]:
+        from copy import deepcopy
+
         return {
             "kind": "prepared_linear_problem",
             "matrix_reused": True,
@@ -812,6 +932,10 @@ class PreparedLinearProblem:
             "bc_assembly": self.bc_assembly,
             "solve_count": int(self.solve_count),
             "solver": self.options.summary(),
+            **(
+                {"checked_solve": deepcopy(self._checked_record)}
+                if self._checked_record is not None else {}
+            ),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
             ),
@@ -829,6 +953,7 @@ class PreparedLinearProblem:
         self._closed = True
         first_error = None
         resources = (
+            self._checked,
             ksp,
             matrix,
             self._lifting_matrix,
@@ -836,6 +961,7 @@ class PreparedLinearProblem:
             self._boundary_action,
         )
         self._lifting_matrix = self._prescribed = self._boundary_action = None
+        self._checked = None
         for resource in resources:
             if resource is None:
                 continue
@@ -957,11 +1083,7 @@ class PreparedMPCLinearProblem:
         solved = self.problem.solve()
         _copy_owned_function_values(self.solution, solved)
         solver = self.problem.solver
-        info = LinearSolveInfo(
-            converged_reason=int(solver.getConvergedReason()),
-            iterations=int(solver.getIterationNumber()),
-            residual_norm=float(solver.getResidualNorm()),
-        )
+        info = _linear_info(solver)
         self.last_solve_info = info
         self.solve_count += 1
         if not info.converged and self.options.error_if_not_converged:
@@ -1192,11 +1314,7 @@ def solve_matrix_system(
     try:
         selected_ksp.setOperators(A)
         selected_ksp.solve(b, x)
-        info = LinearSolveInfo(
-            converged_reason=int(selected_ksp.getConvergedReason()),
-            iterations=int(selected_ksp.getIterationNumber()),
-            residual_norm=float(selected_ksp.getResidualNorm()),
-        )
+        info = _linear_info(selected_ksp)
     finally:
         if ksp is None:
             selected_ksp.destroy()
@@ -1241,6 +1359,8 @@ def solve_linear_problem(
         PETSc KSP configuration.
     """
 
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     if bc_assembly not in {"lifting", "matrix_elimination"}:
         raise ValueError("bc_assembly must be lifting or matrix_elimination")
     bcs = [] if bcs is None else list(bcs)
@@ -1305,6 +1425,16 @@ def _raise_linear_failure(info: LinearSolveInfo) -> None:
     )
 
 
+def _variational_options(options):
+    """Reserve AgentFEM-native corrections before converting to a SNES policy."""
+    from dolfinx import has_petsc
+    from .backends._cudss import uses_cuda
+
+    if has_petsc and isinstance(options, NewtonSolverOptions) and not uses_cuda(options.linear_solver):
+        return options.for_snes()
+    return options
+
+
 def solve_nonlinear_problem(
     residual_form,
     solution,
@@ -1313,14 +1443,56 @@ def solve_nonlinear_problem(
     jacobian_form=None,
     options: NonlinearSolverOptions | NewtonSolverOptions | None = None,
     petsc_options_prefix: str = "agentfem_nonlinear_",
-) -> tuple[object, NonlinearSolveInfo]:
-    """Solve ``R(u; v) = 0`` with the current DOLFINx PETSc/SNES interface."""
+) -> tuple[object, NonlinearSolveInfo | SerialNewtonInfo]:
+    """Solve R(u; v) = 0. Only a converged solve may change the live field."""
 
+    return _solve_variational(residual_form, solution, bcs=bcs, jacobian_form=jacobian_form,
+                              options=options, petsc_options_prefix=petsc_options_prefix, plan=None)
+
+
+@contextmanager
+def _variational_sequence(options):
+    """Lend symbolic analysis to one trajectory. Always reassemble and refactor values."""
+    from .backends._cudss import uses_cuda
+
+    if not isinstance(options, NewtonSolverOptions) or not uses_cuda(options.linear_solver):
+        yield None, None
+        return
+
+    from functools import partial
+    from .backends._newton import correction_plan
+
+    with correction_plan(options) as plan:
+        yield partial(_solve_variational, plan=plan), plan.close
+
+
+def _solve_variational(residual_form, solution, *, bcs, jacobian_form, options,
+                       petsc_options_prefix, plan):
+    from dolfinx import has_petsc
+
+    options = _variational_options(options)
+    original = solution.x.array.copy()
+    accepted = False
+    try:
+        if has_petsc and not isinstance(options, NewtonSolverOptions):
+            solved, info = _solve_snes(
+                residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix)
+        else:
+            from .backends._newton import solve_serial
+            solved, info = solve_serial(residual_form, solution, bcs, jacobian_form, options,
+                                        shared_plan=plan)
+        accepted = info.converged
+        return solved, info
+    finally:
+        if not accepted:
+            solution.x.array[:] = original
+            solution.x.scatter_forward()
+
+
+def _solve_snes(residual_form, solution, bcs, jacobian_form, options, petsc_options_prefix):
     from dolfinx.fem.petsc import NonlinearProblem
 
     selected = options or NonlinearSolverOptions()
-    if isinstance(selected, NewtonSolverOptions):
-        selected = selected.for_snes()
     problem = NonlinearProblem(
         residual_form,
         solution,
@@ -2577,6 +2749,8 @@ def _distributed_reduced_residual_norm(
     reduction,
     dolfinx_mpc,
 ) -> float:
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     if reduction.transformation is not None:
         full_vector = fem_petsc.assemble_vector(residual)
         full_vector.ghostUpdate(
@@ -2609,6 +2783,8 @@ def _distributed_newton_direction(
     dolfinx_mpc,
     options,
 ) -> tuple[np.ndarray | None, LinearSolveInfo]:
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     if reduction.transformation is not None:
         full_residual = fem_petsc.assemble_vector(residual)
         full_residual.ghostUpdate(
@@ -2699,6 +2875,7 @@ def _distributed_newton_direction(
 def _homogenize_mpc_vector(vector, mpc) -> None:
     """Zero slave rows in an augmented PETSc vector."""
 
+    from petsc4py import PETSc
     with vector.localForm() as local:
         local.array_w[np.asarray(mpc.slaves, dtype=np.int32)] = 0.0
     vector.ghostUpdate(
@@ -2838,6 +3015,8 @@ def _assemble_affine_full_residual(residual_form, operators=(), *, require_tange
     keep their existing evaluation. No tangent is returned in that mode.
     """
 
+    from petsc4py import PETSc
+    import dolfinx.fem.petsc as fem_petsc
     full = fem_petsc.assemble_vector(residual_form)
     contributions = []
     try:
@@ -2885,6 +3064,7 @@ def attach_nullspace(matrix, modes, *, rhs=None):
     An optional RHS is checked for compatibility, not silently projected.
     The caller owns/destroys the returned PETSc NullSpace.
     """
+    from petsc4py import PETSc
     basis = []
     space = None
     try:

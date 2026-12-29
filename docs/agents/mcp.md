@@ -16,6 +16,12 @@ If the adapter offers no summary option, use its existing read tool; CLI
 options are not automatically MCP parameters. A failed or paused run is
 not a request to launch a second solve.
 
+For remote work, check the connected tool list first. The
+[remote commands](../reference/project_handoff.md#run-a-project-remotely)
+are CLI operations. A host with terminal access can use them on an explicitly
+selected target. After a disconnect, query the original ID before taking
+another action.
+
 ## Install for Codex
 
 Install AgentFEM first and confirm `agentfem doctor`. Then choose the project
@@ -39,8 +45,8 @@ On macOS or Linux, a supporting desktop client can open the tiny
 [AgentFEM 0.1.0 MCPB bundle](https://github.com/haoming-luo/agentfem-mcp/releases/download/v0.1.0/AgentFEM-0.1.0.mcpb)
 and ask for the single project folder AgentFEM may use. The bundle installs
 only the official connection from PyPI; it does not duplicate or replace the
-AgentFEM scientific runtime. Windows currently uses the explicit WSL2 setup
-rather than an unverified native bridge.
+AgentFEM scientific runtime. The Windows MCP setup still uses WSL2.
+For the standalone CLI, see [native Windows setup](../windows_agent_installation.md#native-windows-conda).
 
 The companion
 [SHA-256 file](https://github.com/haoming-luo/agentfem-mcp/releases/download/v0.1.0/AgentFEM-0.1.0.mcpb.sha256)

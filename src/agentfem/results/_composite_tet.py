@@ -40,6 +40,8 @@ class CompositeTetCellFields:
         for f in self.fields:
             f._agentfem_processing = {
                 "formulation": "composite_tet10",
+                "quantity": {"S": "stress", "E": "strain", "MISES": "stress",
+                             "SENER": "strain_energy_per_volume"}[f.name],
                 "representation": "cell_volume_average",
                 "source": "accepted_constitutive_quadrature"
                 if operator.material_batch is not None

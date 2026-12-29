@@ -27,6 +27,13 @@ def test_function_parameters_match_installed_signature(name, function):
     json.dumps(record, allow_nan=False)
 
 
+@pytest.mark.parametrize("name", ["integral", "l2_norm"])
+def test_unloaded_result_function_with_runtime_defaults(name, monkeypatch):
+    from agentfem import results
+    monkeypatch.delitem(vars(results), name, raising=False)
+    assert callable_record(f"results.{name}")["parameters"][0]["name"] == "expression"
+
+
 def test_field_parameters_do_not_invent_a_name_keyword():
     record = callable_record("fields.displacement")
     parameters = {item["name"]: item for item in record["parameters"]}
@@ -59,6 +66,40 @@ def test_compatibility_method_remains_identified_as_compatibility():
 def test_private_arbitrary_and_unknown_queries_rejected(name):
     with pytest.raises(ValueError):
         callable_record(name)
+
+
+def test_loaded_backend_keeps_declared_lazy_exports_inspectable():
+    pytest.importorskip("petsc4py")
+    from agentfem import backends
+    for name in ("AdditiveTangentMatrix", "create_additive_tangent_matrix",
+                 "FEniCSxTangentAction", "fenicsx_tangent_action"):
+        record = callable_record("backends." + name)
+        assert [p["name"] for p in record["parameters"]] == list(
+            inspect.signature(getattr(backends, name)).parameters)
+    with pytest.raises(ValueError):
+        callable_record("backends._additive")
+
+
+def test_gpu_task_entrypoints_can_be_inspected_without_a_gpu():
+    from agentfem._task_discovery import task_record
+    for path in task_record("GPU")["matches"][0]["entrypoints"]:
+        record = callable_record(path)
+        assert record["callable"] == path and not record["case_executed"]
+
+
+def test_nested_task_entrypoints_are_inspectable_but_imports_are_not():
+    from agentfem._task_discovery import task_record
+    from agentfem.backends import precompiled
+
+    for path in task_record("missing-forms")["matches"][0]["entrypoints"]:
+        name = path.split(".")[-1]
+        assert name in precompiled.__all__
+        record = callable_record(path)
+        assert record["callable"] == path and not record["case_executed"]
+        assert [p["name"] for p in record["parameters"]] == list(
+            inspect.signature(getattr(precompiled, name)).parameters)
+    with pytest.raises(ValueError, match="declared task"):
+        callable_record("backends.precompiled.atomic_write_text")
 
 
 def test_cli_api_query_and_mutually_exclusive_topic(capsys):
@@ -176,6 +217,8 @@ def test_uninspectable_signature_reports_the_requested_public_name(monkeypatch):
 @pytest.mark.parametrize("arguments,schema,code", [
     (["workflow"], "agentfem.capabilities", 0),
     (["--api", "fields.displacement"], "agentfem.api-callable", 0),
+    (["--api", "backends.precompiled.install"], "agentfem.api-callable", 0),
+    (["--api", "backends.precompiled.atomic_write_text"], "agentfem.cli-error", 2),
     (["--api", "constitutive.StrainHistoryRuntime"], "agentfem.api-callable", 0),
     (["--api", "fields.not_an_api"], "agentfem.cli-error", 2),
 ])

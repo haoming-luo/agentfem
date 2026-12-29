@@ -1,0 +1,670 @@
+{
+  "candidate": "b4e9752f9ef7ba40f738c41ae5b9408b3e4e409a",
+  "windows_ci": "https://github.com/haoming-luo/agentfem/actions/runs/50620399842",
+  "inventory": {
+    "id": 17363784369,
+    "size_in_bytes": 111974327,
+    "digest": "sha256:41662b6fa58f96cb535393acbd6acc93e609389d3c4cfaf50d873c9691a3e26e"
+  },
+  "mac_wheel_sha256": "9ba812f4fefe033d2bf39acafa6169a1bed5c3826862d249bcb79ca30f0144c7",
+  "counts": {
+    "windows_full_projects": 26,
+    "mac_full_projects": 26,
+    "verified_after_transfer": 26,
+    "mac_petsc_direct": 23,
+    "mac_petsc_replayed_mesh": 1,
+    "mac_precompiled_serial_matching_adaptive_grid": 2,
+    "spatial_and_profile_checkpoints": 72,
+    "indirect_payloads": 360
+  },
+  "template_comparison_counts": {
+    "dynamic-results": 37,
+    "heat-campaign": 3,
+    "nonlinear-results": 38,
+    "static-results": 20,
+    "static-solid": 24,
+    "steady-heat": 8,
+    "structural-dynamics": 30
+  },
+  "comparison_notes": [
+    "Counts refer to matched result keys, not independent validation experiments.",
+    "Adaptive press and draw-bend use the Mac wheel with PETSc and JIT disabled for strict same-grid comparison. Mac PETSc results at shared stations and final paths are separate.",
+    "The honeycomb replay uses the Windows mesh on Mac. Mesh generation is platform dependent.",
+    "Times include supervised project execution on each host. Hardware differs. No cross-host speedup claim."
+  ],
+  "projects": {
+    "composite_tet_dynamics": {
+      "case_sha256": "440d296fddc3a6bb137a0d58c74bebd7e4c660f86ee345feb48a9eddaf6e20ab",
+      "windows_seconds": 0.852,
+      "comparisons": 120,
+      "control": "petsc_mac"
+    },
+    "creep_heat_feedback": {
+      "case_sha256": "323d8d3e5b0a3c7307b5ae525bc7f2e1c927d75c4510f6f9cdb6f71d95ca1880",
+      "windows_seconds": 1.921,
+      "comparisons": 81,
+      "control": "petsc_mac"
+    },
+    "elliptic_plate": {
+      "case_sha256": "38119ea201c36cbc2e0acf1ff448e86d803cbe28f4393fb39a02b24d7bec072c",
+      "windows_seconds": 1.722,
+      "comparisons": 22,
+      "control": "petsc_mac"
+    },
+    "explicit_nodal_pulse": {
+      "case_sha256": "4c137a8df3a40cfb2b7ce4b1bca2ce2de24f2560621783474db49fcf5d017577",
+      "windows_seconds": 5.663,
+      "comparisons": 404,
+      "control": "petsc_mac"
+    },
+    "extensions/reference_material/project": {
+      "case_sha256": "1999650f35fdc88642711b0f61475202903a35d5a3ec0edda5a1dc21299d3e7b",
+      "windows_seconds": 0.949,
+      "comparisons": 21,
+      "control": "petsc_mac"
+    },
+    "geometric_elastic_cantilever": {
+      "case_sha256": "fd32bd08543f0962f3278c3cf0f0458a0a4708ed61507d8776133b21bba67af3",
+      "windows_seconds": 1.719,
+      "comparisons": 7,
+      "control": "petsc_mac"
+    },
+    "geometric_elastic_column": {
+      "case_sha256": "00b4978046488f0b6c3ee194fc1ed478d2cb3b8d23ea5ca87f17cd40d51bf772",
+      "windows_seconds": 2.62,
+      "comparisons": 14,
+      "control": "petsc_mac"
+    },
+    "history_material": {
+      "case_sha256": "0a6604d223c3d8f6d35129849e5a04a3705d313c38d2ec762a6cb4ee142905aa",
+      "windows_seconds": 3.352,
+      "comparisons": 150,
+      "control": "petsc_mac"
+    },
+    "imperfect_column": {
+      "case_sha256": "eadf3e899b812dfa3f5ddfaf7f762c5459a864ccd52cb195d8db8cbd32f93530",
+      "windows_seconds": 1.796,
+      "comparisons": 14,
+      "control": "petsc_mac"
+    },
+    "linear_buckling_column": {
+      "case_sha256": "84003cf4f30588b2f6bca5b8201eeffec6c4dabff4b1f45c7db03668f8d2f27c",
+      "windows_seconds": 0.931,
+      "comparisons": 11,
+      "control": "petsc_mac"
+    },
+    "nafems_creep_cylinder": {
+      "case_sha256": "d2901712658dda8337e0ceaec384a0d17b60eca7dd1c106f22944065f097865c",
+      "windows_seconds": 15.494,
+      "comparisons": 46,
+      "control": "petsc_mac"
+    },
+    "norton_constant_load": {
+      "case_sha256": "64b3e762edf5600edcb3fef3e312213fe636576b12c703df1c5762852b837515",
+      "windows_seconds": 0.949,
+      "comparisons": 46,
+      "control": "petsc_mac"
+    },
+    "norton_relaxation": {
+      "case_sha256": "14b9c4fcc052520530f9588e5a51debef191f5bd4a54148db97e413c44e4d9e5",
+      "windows_seconds": 1.121,
+      "comparisons": 52,
+      "control": "petsc_mac"
+    },
+    "numisheet93_draw_bend": {
+      "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+      "windows_seconds": 320.036,
+      "comparisons": 1229,
+      "control": "serial_mac",
+      "mac_serial_fields": {
+        "frames": [
+          111,
+          111
+        ],
+        "shared": 111,
+        "identical_grid": true,
+        "first_reference_index": 0,
+        "fields_checked": true,
+        "identical_suffix": true,
+        "max_absolute_difference": {
+          "Node/U": 1.6910917111090384e-12,
+          "Node/UMAG": 9.094947017729282e-13,
+          "Cell/UR_CELL": 5.3290705182007514e-14,
+          "Cell/equivalent_plastic_strain_SP1": 4.325706459695766e-14,
+          "Cell/equivalent_plastic_strain_SP2": 2.4369395390522186e-14,
+          "Cell/equivalent_plastic_strain_SP3": 1.3793220038360587e-15,
+          "Cell/equivalent_plastic_strain_SP4": 2.410571742217371e-14,
+          "Cell/equivalent_plastic_strain_SP5": 3.9745984281580604e-14
+        }
+      }
+    },
+    "numisheet93_square_cup": {
+      "case_sha256": "9f00a9261dd5f47b7e61044a90f37ef43d99f35c3d3bd89bd0ae8224788dd534",
+      "windows_seconds": 807.086,
+      "comparisons": 2644,
+      "control": "petsc_mac"
+    },
+    "reentrant_honeycomb": {
+      "case_sha256": "d476411f3f64555ed4a7a2b994afdbbebafb2db406769db5edf66a4fd383f4de",
+      "windows_seconds": 2.128,
+      "comparisons": 29,
+      "control": "petsc_mac_shared_mesh"
+    },
+    "reversible_creep_heat": {
+      "case_sha256": "13f4585ddbcafda90a46156cf583769f3c46c74158bd81510e44ef90ebc63c02",
+      "windows_seconds": 4.217,
+      "comparisons": 87,
+      "control": "petsc_mac"
+    },
+    "shallow_arch_arc_length": {
+      "case_sha256": "935f60cf5cbddc71f3ddea12441dae5513c225ae2cefc2d81e85860dfcbd1ded",
+      "windows_seconds": 2.851,
+      "comparisons": 12,
+      "control": "petsc_mac"
+    },
+    "shell_edge_bending": {
+      "case_sha256": "34c77fa3d85765ba579f3ba094ef5835cf98749dc09465fcbd1449698f7adc54",
+      "windows_seconds": 0.97,
+      "comparisons": 17,
+      "control": "petsc_mac"
+    },
+    "small_strain_relaxation": {
+      "case_sha256": "dc8dafb304339dfc6b663db2143de8001db7a5768a26591eedc73aac4865ca6b",
+      "windows_seconds": 1.567,
+      "comparisons": 18,
+      "control": "petsc_mac"
+    },
+    "spatial_shell_press": {
+      "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+      "windows_seconds": 27.872,
+      "comparisons": 1059,
+      "control": "serial_mac",
+      "mac_serial_fields": {
+        "frames": [
+          96,
+          96
+        ],
+        "shared": 96,
+        "identical_grid": true,
+        "first_reference_index": 0,
+        "fields_checked": true,
+        "identical_suffix": true,
+        "max_absolute_difference": {
+          "Node/U": 7.105427357601002e-14,
+          "Node/UMAG": 7.061018436615996e-14,
+          "Cell/UR_CELL": 3.1051550219984847e-15,
+          "Cell/equivalent_plastic_strain_SP1": 2.8449465006019636e-15,
+          "Cell/equivalent_plastic_strain_SP2": 2.2343238370581275e-15,
+          "Cell/equivalent_plastic_strain_SP3": 3.4017927363905187e-15,
+          "Cell/equivalent_plastic_strain_SP4": 5.370703881624195e-15,
+          "Cell/equivalent_plastic_strain_SP5": 6.7671562797855245e-15
+        }
+      }
+    },
+    "tabulated_j2": {
+      "case_sha256": "dbe179ac5f5d67cb66fb2bb38fe6ac47ad83a02b55a9f32eaa8335f46169d055",
+      "windows_seconds": 0.98,
+      "comparisons": 45,
+      "control": "petsc_mac"
+    },
+    "thermal_creep_hold": {
+      "case_sha256": "377216e49832f5b6889572135dfc3c845ed828fb09c65c24c668b09c25f8890b",
+      "windows_seconds": 1.039,
+      "comparisons": 53,
+      "control": "petsc_mac"
+    },
+    "thermal_creep_life": {
+      "case_sha256": "d2e7ccba3731b79cf7c9f76291b791ef16807743f55e1172f429de4f848af0ac",
+      "windows_seconds": 1.826,
+      "comparisons": 79,
+      "control": "petsc_mac"
+    },
+    "thermal_cyclic_creep": {
+      "case_sha256": "6d06312bee63d333aba4c88ba8db295cf91b2ed3009468f9575dabc8a0f990d8",
+      "windows_seconds": 2.527,
+      "comparisons": 86,
+      "control": "petsc_mac"
+    },
+    "thermal_cylinder": {
+      "case_sha256": "3e14811a39fc86e7936eb80719d3e24b24116368fbd4e50ba58d62fff59aa46b",
+      "windows_seconds": 9.967,
+      "comparisons": 23,
+      "control": "petsc_mac"
+    }
+  },
+  "Mac_PETSc_reference_vs_Windows": {
+    "nafems_creep_cylinder": {
+      "reference": {
+        "analysis_time": 1000.0,
+        "maximum_equivalent_creep_strain": 59.54686399712157,
+        "creeping_integration_points": 392.0,
+        "process_seconds": 16.87
+      },
+      "candidate": {
+        "analysis_time": 1000.0,
+        "maximum_equivalent_creep_strain": 59.546863997125044,
+        "creeping_integration_points": 392.0,
+        "process_seconds": 15.494
+      },
+      "benchmark": {
+        "accepted_increment_count": 207.0,
+        "attempt_count": 210.0,
+        "axial_stress_relative_l2": 0.00017930997401735608,
+        "displacement_degree": 6.0,
+        "final_relative_residual": 1.172481346189682e-09,
+        "final_residual_norm": 0.0005492774064450753,
+        "formulation_axisymmetric": 1.0,
+        "hoop_stress_relative_l2": 6.827331979460366e-05,
+        "maximum_creep_strain_error_estimate": 0.0004155377170495259,
+        "maximum_equivalent_creep_strain": 59.546863997125044,
+        "minimum_increment_hours": 0.0005,
+        "quadrature_degree": 12.0,
+        "radial_stress_relative_l2": 0.00015659717197674322
+      },
+      "independent_checks": {
+        "stations": 207,
+        "maximum_absolute_errors": {
+          "elastic_strain_energy_abscissa": 0.0,
+          "elastic_strain_energy_values": 2.7632922865450382e-06,
+          "internal_energy_abscissa": 0.0,
+          "internal_energy_values": 0.00032806396484375,
+          "external_work_abscissa": 0.0,
+          "external_work_values": 0.000324249267578125,
+          "creep_dissipation_abscissa": 0.0,
+          "creep_dissipation_values": 0.0003261566162109375,
+          "creep_dissipation_increment_abscissa": 0.0,
+          "creep_dissipation_increment_values": 2.462416887283325e-06,
+          "raw_S": 1.867393848442589e-07,
+          "raw_CE": 1.185999339421878e-10,
+          "raw_CEEQ": 4.980904577678302e-12,
+          "raw_MISES": 5.583444817602867e-10,
+          "raw_sites": 8.526512829121202e-14,
+          "U": 5.420588422566652e-10,
+          "mesh": 5.684341886080802e-14
+        }
+      }
+    },
+    "numisheet93_draw_bend": {
+      "reference": {
+        "die_work": 0.0,
+        "punch_work": 9453.271135978182,
+        "holder_work": 16.859981086666444,
+        "punch_stroke": 70.0,
+        "edge_0_flange_angle": -16.585344875805543,
+        "edge_0_wall_angle": 98.9412328326964,
+        "edge_5_flange_angle": -16.585344875805564,
+        "edge_5_wall_angle": 98.94116059442176,
+        "process_seconds": 223.321
+      },
+      "candidate": {
+        "die_work": 0.0,
+        "punch_work": 9453.271135978148,
+        "holder_work": 16.859981086657527,
+        "punch_stroke": 70.0,
+        "edge_0_flange_angle": -16.585344875771412,
+        "edge_0_wall_angle": 98.94123283268084,
+        "edge_5_flange_angle": -16.58534487577142,
+        "edge_5_wall_angle": 98.94116059440613,
+        "process_seconds": 320.036
+      },
+      "frames": [
+        141,
+        111
+      ],
+      "shared": 85,
+      "identical_grid": false,
+      "first_reference_index": 0,
+      "fields_checked": false,
+      "identical_suffix": false,
+      "max_absolute_difference": {
+        "Node/U": 4.338964387784472e-08,
+        "Node/UMAG": 9.564423919528053e-09,
+        "Cell/UR_CELL": 6.24617038647024e-10,
+        "Cell/equivalent_plastic_strain_SP1": 5.4317661479785784e-14,
+        "Cell/equivalent_plastic_strain_SP2": 3.1759317398183384e-14,
+        "Cell/equivalent_plastic_strain_SP3": 1.153658874160357e-15,
+        "Cell/equivalent_plastic_strain_SP4": 3.019806626980426e-14,
+        "Cell/equivalent_plastic_strain_SP5": 5.1181281435219717e-14
+      },
+      "checkpoints": 70,
+      "shared_through_forming": 71,
+      "released": {
+        "points": 702,
+        "max_abs_mm": 5.070432962384075e-11
+      },
+      "force_difference": 4.888534022029489e-12,
+      "moment_difference": 1.6007106751203537e-10,
+      "resume_Windows_69_mm_to_Mac_release_max_abs_mm": 5.064393349130114e-11,
+      "independent_checks": {
+        "frames": 85,
+        "totals": [
+          141,
+          111
+        ],
+        "maximum_absolute_errors": {
+          "die_work": 0.0,
+          "punch_work": 3.456079866737127e-11,
+          "holder_work": 8.917311333789257e-12,
+          "punch_stroke": 0.0,
+          "edge_0_flange_angle": 3.413092031223641e-11,
+          "edge_0_wall_angle": 1.5560885913146194e-11,
+          "edge_5_flange_angle": 3.4145131166951614e-11,
+          "edge_5_wall_angle": 1.5631940186722204e-11,
+          "punch_about": 0.0,
+          "punch_force": 4.888534022029489e-12,
+          "punch_moment": 1.6007106751203537e-10,
+          "holder_about": 0.0,
+          "holder_force": 1.1652900866465643e-12,
+          "holder_moment": 9.094947017729282e-11,
+          "die_about": 0.0,
+          "die_force": 2.6716406864579767e-12,
+          "die_moment": 8.549250196665525e-11,
+          "profile": 5.070432962384075e-11,
+          "connectivity": 0.0,
+          "geometry": 2.220446049250313e-16,
+          "U": 4.338964387784472e-08,
+          "UMAG": 9.564423919528053e-09,
+          "UR_CELL": 6.24617038647024e-10,
+          "equivalent_plastic_strain_SP1": 5.4317661479785784e-14,
+          "equivalent_plastic_strain_SP2": 3.1759317398183384e-14,
+          "equivalent_plastic_strain_SP3": 1.153658874160357e-15,
+          "equivalent_plastic_strain_SP4": 3.019806626980426e-14,
+          "equivalent_plastic_strain_SP5": 5.1181281435219717e-14
+        }
+      },
+      "cross_host_continuation": {
+        "frames": [
+          111,
+          72
+        ],
+        "shared": 16,
+        "identical_grid": false,
+        "first_reference_index": 69,
+        "fields_checked": true,
+        "identical_suffix": false,
+        "max_absolute_difference": {
+          "Node/U": 4.339013770504607e-08,
+          "Node/UMAG": 9.564693925767642e-09,
+          "Cell/UR_CELL": 6.246214379057591e-10,
+          "Cell/equivalent_plastic_strain_SP1": 2.6020852139652106e-14,
+          "Cell/equivalent_plastic_strain_SP2": 1.4752088439706768e-14,
+          "Cell/equivalent_plastic_strain_SP3": 0.0,
+          "Cell/equivalent_plastic_strain_SP4": 1.541822225448186e-14,
+          "Cell/equivalent_plastic_strain_SP5": 2.5091040356528538e-14
+        },
+        "time_range": [
+          569.0,
+          578.0
+        ]
+      },
+      "stored_layer_comparison": {
+        "stations": 70,
+        "scalar_entries": 18889500,
+        "maximum_absolute_difference": {
+          "layer_0_plastic_deformation_gradient": 4.1300296516055823e-14,
+          "layer_0_equivalent_plastic_strain": 5.648259637780484e-14,
+          "layer_1_plastic_deformation_gradient": 2.8199664825478976e-14,
+          "layer_1_equivalent_plastic_strain": 3.348016308635238e-14,
+          "layer_2_plastic_deformation_gradient": 3.552713678800501e-15,
+          "layer_2_equivalent_plastic_strain": 3.460976622481071e-15,
+          "layer_3_plastic_deformation_gradient": 2.55351295663786e-14,
+          "layer_3_equivalent_plastic_strain": 3.12944115066216e-14,
+          "layer_4_plastic_deformation_gradient": 4.3520742565306136e-14,
+          "layer_4_equivalent_plastic_strain": 5.33739719088544e-14,
+          "F": 6.166595012402354e-14,
+          "resultants": 3.5218761240685126e-10,
+          "tangent": 2.190732629969716e-06,
+          "shear": 6.707967514785196e-13
+        }
+      }
+    },
+    "numisheet93_square_cup": {
+      "reference": {
+        "stroke": 40.0,
+        "Dx": 29.136771001397168,
+        "Dy": 29.215978321012027,
+        "Dd": 17.587820547321886,
+        "process_seconds": 306.435
+      },
+      "candidate": {
+        "stroke": 40.0,
+        "Dx": 29.136771001397317,
+        "Dy": 29.21597832101217,
+        "Dd": 17.587820547322096,
+        "process_seconds": 807.086
+      },
+      "frames": [
+        240,
+        240
+      ],
+      "shared": 240,
+      "identical_grid": true,
+      "first_reference_index": 0,
+      "fields_checked": false,
+      "identical_suffix": true,
+      "max_absolute_difference": {
+        "Node/U": 5.067612995901527e-13,
+        "Node/UMAG": 2.948752353404416e-13,
+        "Cell/UR_CELL": 1.371151456264208e-13,
+        "Cell/equivalent_plastic_strain_SP1": 4.007905118896815e-14,
+        "Cell/equivalent_plastic_strain_SP2": 3.0031532816110484e-14,
+        "Cell/equivalent_plastic_strain_SP3": 1.9872992140790302e-14,
+        "Cell/equivalent_plastic_strain_SP4": 3.8746783559417963e-14,
+        "Cell/equivalent_plastic_strain_SP5": 5.639932965095795e-14
+      },
+      "holder_max_force_error_N": 5.821939339512028e-07,
+      "force_difference": 2.659362507984042e-09,
+      "moment_difference": 1.1626980267465115e-07,
+      "work_difference": 2.444721758365631e-09,
+      "resume_Windows_15_mm_to_Mac_40_mm_abs_mm": {
+        "Dx": 1.0658141036401503e-14,
+        "Dy": 3.481659405224491e-13,
+        "Dd": 6.039613253960852e-14
+      },
+      "independent_checks": {
+        "frames": 240,
+        "totals": [
+          240,
+          240
+        ],
+        "maximum_absolute_errors": {
+          "stroke": 0.0,
+          "Dx": 1.4921397450962104e-13,
+          "Dy": 1.4210854715202004e-13,
+          "Dd": 2.0961010704922955e-13,
+          "holder_translation": 8.1601392309949e-15,
+          "punch_translation": 0.0,
+          "die_translation": 0.0,
+          "holder_force": 2.5511326384730637e-09,
+          "holder_moment": 1.1626980267465115e-07,
+          "holder_about": 0.0,
+          "holder_measure": 1.77351466845721e-11,
+          "holder_work": 3.728928277269006e-11,
+          "holder_max_pressure": 1.751914169290103e-10,
+          "holder_max_penetration": 1.459943277382081e-14,
+          "holder_friction_dissipation": 3.637978807091713e-11,
+          "holder_separation_release": 2.942535104466515e-12,
+          "punch_force": 2.659362507984042e-09,
+          "punch_moment": 5.8687874116003513e-08,
+          "punch_about": 0.0,
+          "punch_measure": 7.105427357601002e-13,
+          "punch_work": 2.444721758365631e-09,
+          "punch_max_pressure": 1.2801137927453965e-10,
+          "punch_max_penetration": 1.0658141036401503e-14,
+          "punch_friction_dissipation": 3.4788172342814505e-11,
+          "punch_separation_release": 3.835820550079916e-13,
+          "die_force": 1.178705133497715e-09,
+          "die_moment": 3.64379957318306e-08,
+          "die_about": 0.0,
+          "die_measure": 1.77351466845721e-11,
+          "die_work": 0.0,
+          "die_max_pressure": 1.4921397450962104e-10,
+          "die_max_penetration": 1.2434497875801753e-14,
+          "die_friction_dissipation": 2.4010660126805305e-10,
+          "die_separation_release": 4.030109579389318e-12,
+          "connectivity": 0.0,
+          "geometry": 2.842170943040401e-14,
+          "U": 5.067612995901527e-13,
+          "UMAG": 2.948752353404416e-13,
+          "UR_CELL": 1.371151456264208e-13,
+          "equivalent_plastic_strain_SP1": 4.007905118896815e-14,
+          "equivalent_plastic_strain_SP2": 3.0031532816110484e-14,
+          "equivalent_plastic_strain_SP3": 1.9872992140790302e-14,
+          "equivalent_plastic_strain_SP4": 3.8746783559417963e-14,
+          "equivalent_plastic_strain_SP5": 5.639932965095795e-14
+        }
+      },
+      "cross_host_continuation": {
+        "frames": [
+          240,
+          140
+        ],
+        "shared": 140,
+        "identical_grid": false,
+        "first_reference_index": 100,
+        "fields_checked": true,
+        "identical_suffix": true,
+        "max_absolute_difference": {
+          "Node/U": 1.851585551548851e-11,
+          "Node/UMAG": 1.312461250790875e-11,
+          "Cell/UR_CELL": 6.4717120551449625e-12,
+          "Cell/equivalent_plastic_strain_SP1": 3.845007645608689e-12,
+          "Cell/equivalent_plastic_strain_SP2": 2.878655647187145e-12,
+          "Cell/equivalent_plastic_strain_SP3": 2.8456334510984505e-12,
+          "Cell/equivalent_plastic_strain_SP4": 5.8222593413148616e-12,
+          "Cell/equivalent_plastic_strain_SP5": 5.6343818499726694e-12
+        },
+        "time_range": [
+          16.08,
+          41.0
+        ]
+      }
+    },
+    "spatial_shell_press": {
+      "reference": {
+        "punch_work": 4099.132571729841,
+        "left_work": 0.0,
+        "right_work": 0.0,
+        "process_seconds": 36.184
+      },
+      "candidate": {
+        "punch_work": 4099.22256885275,
+        "left_work": 0.0,
+        "right_work": 0.0,
+        "process_seconds": 27.872
+      },
+      "frames": [
+        84,
+        96
+      ],
+      "shared": 41,
+      "identical_grid": false,
+      "first_reference_index": 0,
+      "fields_checked": false,
+      "identical_suffix": false,
+      "max_absolute_difference": {
+        "Node/U": 3.0145243317125647e-05,
+        "Node/UMAG": 3.0165243250390716e-05,
+        "Cell/UR_CELL": 2.779905433510782e-06,
+        "Cell/equivalent_plastic_strain_SP1": 3.566064730974039e-07,
+        "Cell/equivalent_plastic_strain_SP2": 3.8335173649446295e-07,
+        "Cell/equivalent_plastic_strain_SP3": 2.046846875672359e-07,
+        "Cell/equivalent_plastic_strain_SP4": 3.185174369596186e-07,
+        "Cell/equivalent_plastic_strain_SP5": 3.970837505265501e-07
+      },
+      "released": {
+        "points": 183,
+        "max_abs_mm": 2.32687244091645e-05
+      },
+      "peak_work_relative_delta": 2.1955162789542316e-05
+    }
+  },
+  "native_inputs": {
+    "branch": "feat/056-native-forms",
+    "integrated": "410f35e7",
+    "workflow": 50612390828,
+    "artifact": 17359744769,
+    "modules": 529,
+    "sha256": "fdd9e7be86cf26fb5bd9aceb7aa0feec80424f03473d964abc69073ec4d29cb6"
+  },
+  "mac_serial_solver_controls": {
+    "numisheet93_square_cup": {
+      "calls": {
+        "mumps_factor": 0,
+        "vector": 0,
+        "columns": 0
+      },
+      "physical_checks": {
+        "frames": 240,
+        "quarter_balance_N": 5.808506102766842e-07,
+        "quarter_holder_error_N": 5.821821105200797e-07,
+        "peak_punch_kN": 59.83731313792596,
+        "max_penetration_mm": 0.051389612667047224,
+        "quarter_cells": 784,
+        "stroke_mm": 40.0,
+        "draw_in_mm": {
+          "Dx": {
+            "value": 29.13677100139712,
+            "experiment": [
+              26.75,
+              29.6
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dy": {
+            "value": 29.215978321011995,
+            "experiment": [
+              26.75,
+              29.58
+            ],
+            "inside": true,
+            "distance_mm": 0.0
+          },
+          "Dd": {
+            "value": 17.58782054732187,
+            "experiment": [
+              14.6,
+              16.31
+            ],
+            "inside": false,
+            "distance_mm": 1.2778205473218698
+          }
+        }
+      },
+      "exact_restart_frames": 140,
+      "restart_calls": {
+        "mumps_factor": 0,
+        "vector": 0,
+        "columns": 0
+      }
+    },
+    "numisheet93_draw_bend": {
+      "calls": {
+        "mumps_factor": 6802,
+        "vector": 850,
+        "columns": 6327
+      },
+      "exact_restart_frames": 42,
+      "restart_calls": {
+        "mumps_factor": 542,
+        "vector": 801,
+        "columns": 93
+      }
+    },
+    "spatial_shell_press": {
+      "calls": {
+        "mumps_factor": 211,
+        "vector": 211,
+        "columns": 0
+      }
+    },
+    "nafems_creep_cylinder": {
+      "calls": {
+        "mumps_factor": 1433,
+        "vector": 1433,
+        "columns": 0
+      }
+    }
+  }
+}

@@ -33,15 +33,17 @@ def make_step(kind):
             solver_options=solvers.newton(maximum_iterations=8, line_search="basic"))
     if kind == "finite_strain_material":
         return runpy.run_path(str(tests/"test_finite_strain_material_step.py"))["build"](degree=2)[0]
-    return runpy.run_path(str(tests/"test_viscoelasticity.py"))["_global_viscoelastic_relaxation_patch"]()
+    # One axial cell with nu=0 is already equilibrated after Dirichlet
+    # projection. An interior plane makes the linear solve necessary.
+    return runpy.run_path(str(tests/"test_viscoelasticity.py"))["_global_viscoelastic_relaxation_patch"](nx=2)
 
 
 @pytest.mark.parametrize("kind", ["plasticity", "small_strain_material", "viscoelasticity", "finite_strain_material"])
 @pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt, SystemExit])
 @pytest.mark.parametrize("phase", ["linear_solve", "residual_lifting"])
 def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
-    import importlib
-    implementation = importlib.import_module("agentfem.mechanics."+kind)
+    from dolfinx.fem import petsc
+    from agentfem import solvers
     step = make_step(kind)
     before = step.solution.x.array.copy()
     state_before = step.state.snapshot()
@@ -51,10 +53,12 @@ def test_owned_backend_objects_are_released(kind, failure, phase, monkeypatch):
     response_before = {name:field.values.copy() for name,field in response_fields.items()}
     captured = []
     def interrupt(*args, **kwargs):
-        captured.extend((args[0], args[2]) if phase == "linear_solve" else (args[0],))
+        # The Newton driver owns the RHS as well as the tangent and correction.
+        captured.extend(args[:3] if phase == "linear_solve" else args[:1])
         raise failure("injected owned-resource interruption")
-    owner, name = ((implementation, "solve_matrix_system") if phase == "linear_solve"
-                  else (implementation.fem_petsc, "apply_lifting"))
+    # All four materials use the same solver and assembly boundaries.
+    owner, name = ((solvers, "solve_matrix_system") if phase == "linear_solve"
+                   else (petsc, "apply_lifting"))
     try:
         with monkeypatch.context() as patch:
             patch.setattr(owner, name, interrupt)

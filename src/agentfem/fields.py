@@ -18,6 +18,7 @@ from dolfinx import fem
 from mpi4py import MPI
 
 from . import spaces
+from ._mpi_collectives import object_allreduce
 from .kernel import dofs
 from ._prescribed_fields import PrescribedField, prescribed
 
@@ -169,14 +170,17 @@ class UnknownField:
     def max_value(self) -> float:
         """Return the distributed maximum value of the field."""
 
-        local = float(np.max(self.value.x.array))
-        return self.value.function_space.mesh.comm.allreduce(local, op=MPI.MAX)
+        values = self.value.x.array
+        # A rank with no entries must still participate, even for all-negative fields.
+        local = float(np.max(values)) if values.size else -np.inf
+        return object_allreduce(self.value.function_space.mesh.comm, local, op=MPI.MAX)
 
     def max_abs(self) -> float:
         """Return the distributed maximum absolute value of the field."""
 
-        local = float(np.max(np.abs(self.value.x.array)))
-        return self.value.function_space.mesh.comm.allreduce(local, op=MPI.MAX)
+        values = self.value.x.array
+        local = float(np.max(np.abs(values))) if values.size else 0.0
+        return object_allreduce(self.value.function_space.mesh.comm, local, op=MPI.MAX)
 
 
 @dataclass(frozen=True)
@@ -240,8 +244,22 @@ class DisplacementPressureUnknown:
         return _standalone_component(self.value, 1, name=name)
 
 
+class _NamedMixed:
+    """Independent snapshots of named components, including vector blocks."""
+
+    def snapshots(self):
+        return {name: _standalone_component(self.value, i, name=name, warp=False)
+                for i, name in enumerate(self.component_names)}
+
+    def refresh(self, components):
+        self.value.x.scatter_forward()
+        for i, component in enumerate(components):
+            component.interpolate(self.value.sub(i))
+            component.x.scatter_forward()
+
+
 @dataclass(frozen=True)
-class VelocityPressureUnknown:
+class VelocityPressureUnknown(_NamedMixed):
     """Taylor--Hood velocity/pressure unknown for incompressible flow."""
 
     name: str
@@ -254,6 +272,7 @@ class VelocityPressureUnknown:
     velocity_degree: int = 2
     pressure_degree: int = 1
     kind: str = "velocity_pressure"
+    component_names = ("Velocity", "Pressure")
 
     @property
     def function_space(self):
@@ -272,7 +291,7 @@ class VelocityPressureUnknown:
     def collapsed_velocity(self, *, name: str = "V"):
         """Return a standalone velocity field copied from the mixed state."""
 
-        return _standalone_component(self.value, 0, name=name)
+        return _standalone_component(self.value, 0, name=name, warp=False)
 
     def collapsed_pressure(self, *, name: str = "P"):
         """Return a standalone pressure field copied from the mixed state."""
@@ -280,13 +299,65 @@ class VelocityPressureUnknown:
         return _standalone_component(self.value, 1, name=name)
 
 
-def _standalone_component(function, component, *, name):
+def _standalone_component(function, component, *, name, warp=True):
     space = spaces.independent_subspace(function.function_space, component)
     result = fem.Function(space, name=name)
+    if result.ufl_shape and not warp:
+        # A block's vector shape alone does not give it displacement units.
+        result._agentfem_processing = {"warp_compatible": False}
     function.x.scatter_forward()
     result.interpolate(function.sub(component))
     result.x.scatter_forward()
     return result
+
+
+def _warp_vector(field):
+    return (len(getattr(field, "ufl_shape", ())) == 1
+            and getattr(field, "_agentfem_processing", {}).get("warp_compatible", True))
+
+
+@dataclass(frozen=True)
+class _MixedFields(_NamedMixed, UnknownField):
+    component_names: tuple[str, ...] = ()
+
+
+def mixed_scalar_unknown(domain, *, degrees: dict[str, int]) -> UnknownField:
+    """Create ordered continuous scalar fields for a monolithic system.
+
+    Pass e.g. degrees={"a": 2, "b": 1}. Use ufl.split on trial and test,
+    component_dirichlet in insertion order, and linear_system(unknown=...).
+    For residuals, split w.value and pass the bundle w as the nonlinear
+    solution or transient current. solve_result() returns named snapshots.
+    """
+    return mixed_unknown(domain, degrees=degrees)
+
+
+def mixed_unknown(domain, *, degrees: dict[str, int], vectors: tuple[str, ...] = ()) -> UnknownField:
+    """Ordered continuous Lagrange blocks; vector blocks use the mesh dimension.
+
+    For example degrees={"flux": 2, "potential": 1}, vectors=("flux",).
+    Split trial/test with ufl.split, not flat indexing. For incompressible
+    flow prefer velocity_pressure, which checks the Taylor–Hood orders.
+    """
+    import basix.ufl
+
+    if not isinstance(degrees, dict) or len(degrees) < 2 or any(
+        not isinstance(key, str) or not key.strip() or key != key.strip() or "/" in key
+        or type(order) is not int or order < 1 for key, order in degrees.items()
+    ):
+        raise ValueError("Expected at least two named scalar or vector fields with positive integer degrees.")
+    if (not isinstance(vectors, (tuple, list)) or any(not isinstance(k, str) or k not in degrees
+                                                     for k in vectors)
+            or len(set(vectors)) != len(vectors)):
+        raise ValueError("vectors must name distinct blocks in degrees.")
+    domain = getattr(domain, "domain", domain)
+    elements = [basix.ufl.element("Lagrange", domain.basix_cell(), order,
+                                 shape=(domain.geometry.dim,) if key in vectors else ())
+                for key, order in degrees.items()]
+    space = fem.functionspace(domain, basix.ufl.mixed_element(elements))
+    return _MixedFields(name="Mixed", kind="mixed" if vectors else "mixed_scalar", space=space,
+                         component_names=tuple(degrees), value=spaces.named_function(space, "Mixed"),
+                         trial=spaces.trial_function(space), test=spaces.test_function(space))
 
 
 def scalar_unknown(domain, *, name: str = "Unknown", degree: int = 1, value=0.0) -> UnknownField:
@@ -322,6 +393,31 @@ def vector_unknown(
         trial=spaces.trial_function(V),
         test=spaces.test_function(V),
     )
+
+
+class _ShellUnknown(UnknownField):
+    """Boundary-condition views of one generalized field, without copies."""
+
+    @property
+    def displacement(self):
+        return self.value.sub(0)
+
+    @property
+    def rotation(self):
+        return self.value.sub(1)
+
+
+def shell(domain) -> UnknownField:
+    """Create translation and axial rotation for a linear elastic shell.
+
+    Use a 3D midsurface: P2/CR1 on triangles or MITC4-type Q1/Q1 on
+    quadrilaterals. Clamp the pair or prescribe its displacement and
+    rotation separately. Use operators.linear_shell_operator for stiffness.
+    """
+    space = spaces._shell_space(domain)
+    return _ShellUnknown(name="Shell", kind="shell", space=space,
+                         value=spaces.named_function(space, "Shell"),
+                         trial=spaces.trial_function(space), test=spaces.test_function(space))
 
 
 def displacement(domain, *, degree: int = 1, dim: int | None = None, value=0.0, element=None, element_policy=None) -> UnknownField:
@@ -512,6 +608,22 @@ def empty_like(field_or_function, *, name: str | None = None) -> Field:
     return Field(fem.Function(function.function_space, name=name or "Field"))
 
 
+def nodal_transfer(source, *, target):
+    """Prepare a checked pointwise transfer to a different nodal space.
+
+    Call ``plan.apply()`` to interpolate the current source into a **new**
+    Field in the target space. Neither input is overwritten. ``plan.summary()``
+    describes the mapping, not the source values. Collective on the target
+    mesh communicator. For continuous scalar/blocked P1 or P2 fields on
+    affine triangles/tetrahedra in the same physical frame. Coverage is
+    checked at interpolation points only. Not a conservative projection,
+    a unit conversion or a transfer of crack traces or material history.
+    """
+    from ._nodal_transfer import NodalTransfer
+
+    return NodalTransfer(unwrap(source), unwrap(target))
+
+
 def compute(expression, *, name: str | None = None) -> Field:
     """Return a computed field.
 
@@ -554,7 +666,7 @@ def dot(left, right) -> float:
     left_function = unwrap(left)
     right_function = unwrap(right)
     local = float(np.dot(dofs.owned_array(left_function), dofs.owned_array(right_function)))
-    return left_function.function_space.mesh.comm.allreduce(local, op=MPI.SUM)
+    return object_allreduce(left_function.function_space.mesh.comm, local, op=MPI.SUM)
 
 
 def weighted_dot(left, weights, right=None) -> float:
@@ -578,7 +690,7 @@ def weighted_dot(left, weights, right=None) -> float:
             "weighted_dot requires weights with at least the local owned dof length."
         )
     local = float(np.sum(owned_weights * left_values * right_values))
-    return left_function.function_space.mesh.comm.allreduce(local, op=MPI.SUM)
+    return object_allreduce(left_function.function_space.mesh.comm, local, op=MPI.SUM)
 
 
 def norm(field, *, weight=None) -> float:

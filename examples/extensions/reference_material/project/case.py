@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 from mpi4py import MPI
 
-from agentfem import benchmarks, fields, materials, mesh, models, project, studies
+from agentfem import benchmarks, fields, materials, mesh, models, project, studies, units
 from agentfem.diagnostics import max_magnitude
 
 
@@ -23,11 +23,14 @@ def main():
     )
     model = models.create(
         study=studies.static_solid(dimension=2, assumption="plane_strain"),
-        mesh=domain,
+        mesh=domain, units=units.si(),
         name="external_material_cantilever",
     )
     displacement = model.field(fields.displacement(domain, degree=2))
     material = materials.load("agentfem_reference_alloy")
+    elastic = material.resolve_for(model.study)
+    if (elastic.young, elastic.poisson, elastic.density) != (210.e9, .30, 7800.):
+        raise ValueError("The frozen SI cantilever reference requires the original alloy card.")
     model.material(material)
     model.clamp(
         displacement,

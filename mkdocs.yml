@@ -12,6 +12,7 @@ copyright: Copyright &copy; 2026 Haoming Luo. AgentFEM is Apache-2.0 licensed.
 # primary reader journey. Keeping them out of the sidebar prevents release and
 # internal design history from competing with the user manual.
 not_in_nav: |
+  get_started/zh.md
   release_0.2.0.md
   release_0.2.0a1.md
   release_0.2.0a2.md
@@ -20,6 +21,7 @@ not_in_nav: |
   release_2026_08_26.md
   publishing.md
   development_testing.md
+  reference/windows_native_feasibility.md
   project/engineering_notes.md
   architecture_review.md
   fem_foundation_audit_2026_08_05.md
@@ -195,6 +197,7 @@ nav:
       - Elastic Beam Foundation: reference/elastic_beam_foundation.md
       - Elastic Plate Foundation: reference/elastic_plate_foundation.md
       - Elastic Shell Discriminator: reference/elastic_shell_foundation.md
+      - Solid Bending and Nodal Loads: reference/solid_bending.md
       - Scientific Functions: reference/scientific_function_reference.md
       - Output Variables: result_field_semantics.md
       - Operator Contracts: operator_contracts.md
@@ -215,6 +218,7 @@ nav:
   - Project:
       - project/index.md
       - Product Roadmap: product_roadmap.md
+      - One Project Across Platforms (Planned): portable_projects.md
       - Coupling Design (Planned): coupling_design.md
       - Nonmatching Interfaces (Experimental): nonmatching_interfaces.md
       - Uniform-Strain Hex8 (Experimental): hex8_uniform_strain.md
@@ -229,6 +233,10 @@ nav:
           - Project Compatibility and Upgrades: project_upgrades.md
           - Platform and Optional Dependencies: platform_support.md
       - Licensing: licensing.md
+      - "0.6.2": release_062.md
+      - Release 0.6.0: release_060.md
+      - Release 0.5.6: release_056.md
+      - Release 0.5.5: release_055.md
       - Release 0.5.4: release_054.md
       - Release 0.5.3: release_053.md
       - Release 0.5.2: release_052.md

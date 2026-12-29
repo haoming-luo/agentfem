@@ -1,0 +1,346 @@
+{
+  "run": "https://github.com/haoming-luo/agentfem/actions/runs/50573136626",
+  "revision": "fc67175df81313678715862c328e95fa9309befb",
+  "windows": {
+    "mode": "windows",
+    "python": "3.13.18",
+    "packages": {
+      "agentfem": "0.5.5",
+      "fenics-basix": "0.11.0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "fenics-ufl": "2026.1.0",
+      "h5py": "3.16.0",
+      "mpi4py": "4.1.2",
+      "numpy": "2.5.5",
+      "packaging": "26.4",
+      "petsc4py": null,
+      "scipy": "1.18.1"
+    }
+  },
+  "mac": {
+    "mode": "petsc",
+    "python": "3.11.15",
+    "packages": {
+      "agentfem": "0.5.5",
+      "fenics-basix": "0.11.0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "fenics-ufl": "2026.1.0",
+      "h5py": "3.16.0",
+      "mpi4py": "4.1.2",
+      "numpy": "2.4.6",
+      "packaging": "26.2",
+      "petsc4py": "3.25.2",
+      "scipy": "1.17.1"
+    }
+  },
+  "sha256": {
+    "manifest.json": "452a0e20bc966f72af0893ad3fbd17b3105ab2bd869388ce2e73154470d21e34",
+    "win-64.txt": "3cb7c6248752424f800798f6741f46defa1b7308cfc29ea5f4fb48f94725c87e",
+    "agentfem-0.5.5-py3-none-any.whl": "87a394057d5090b73fd529c6ebd8279239dd8b8b21e6d5bc4a0058356cda0720"
+  },
+  "pack": {
+    "modules": 116,
+    "bytes": 2482176,
+    "runtime": {
+      "schema": 1,
+      "platform": "win32",
+      "machine": "AMD64",
+      "extension": ".cp313-win_amd64.pyd",
+      "dolfinx": "0.11.0",
+      "ufl": "2026.1.0",
+      "ffcx": "0.11.0",
+      "basix": "0.11.0",
+      "scalar": "float64"
+    }
+  },
+  "admission": {
+    "verified": true,
+    "candidate": "windows",
+    "projects_per_host": 18,
+    "frames_per_host": 38,
+    "solver_imports": false
+  },
+  "negative": {
+    "cubic_elasticity": "AFM-FORM-UNSUPPORTED",
+    "quadratic_heat": "AFM-FORM-UNSUPPORTED",
+    "free_translation": "AFM-SERIAL-SINGULAR"
+  },
+  "comparisons": [
+    {
+      "project": "热传导 wall 30",
+      "sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+      "max_absolute_errors": {
+        "Temperature": 3.097966327914037e-11
+      },
+      "windows_run_s": 1.242,
+      "windows_exact_error_K": 5.32054400537163e-11,
+      "mac_exact_error_K": 2.2794210963184014e-11,
+      "windows_hot_edge_error_W": 9.81231096375268e-10
+    },
+    {
+      "project": "热传导 wall 17",
+      "sha256": "8828312d653187201e2cd3304772c9fe25440e6f97ef917fbf70760ab61931c8",
+      "max_absolute_errors": {
+        "Temperature": 5.059064278611913e-12
+      },
+      "windows_run_s": 1.261,
+      "windows_exact_error_K": 1.1709744285326451e-11,
+      "mac_exact_error_K": 6.87805368215777e-12,
+      "windows_hot_edge_error_W": 1.1928591447940562e-10
+    },
+    {
+      "project": "beam",
+      "sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+      "max_absolute_errors": {
+        "U": 4.721700461174372e-16,
+        "UMAG": 4.766152750246277e-16,
+        "S": 0.000027894973754882812,
+        "E": 1.1270281582986819e-16,
+        "MISES": 0.000023495405912399292,
+        "force": 3.816094249486923e-7,
+        "moment": 3.387394826859236e-7,
+        "energy": 4.7208459363901056e-11
+      },
+      "windows_free_residual": 1.4224342960089342e-12,
+      "windows_run_s": 1.265
+    },
+    {
+      "project": "double",
+      "sha256": "52bf0b1be34bd4097e5c8c16a2b03f29e993802d8df0f8ddabc4a430289d721f",
+      "max_absolute_errors": {
+        "U": 9.443400922348744e-16,
+        "UMAG": 9.532305500492555e-16,
+        "S": 0.000055789947509765625,
+        "E": 2.2540563165973637e-16,
+        "MISES": 0.000046990811824798584,
+        "force": 7.632188498973846e-7,
+        "moment": 6.774789653718472e-7,
+        "energy": 1.8883383745560423e-10
+      },
+      "windows_free_residual": 1.4224342960089342e-12,
+      "windows_run_s": 1.338
+    },
+    {
+      "project": "strip",
+      "sha256": "c9a3ceeadfabe751c26e59fe631caf9dd01bd60206d3e0cd0a796bd06cc17829",
+      "max_absolute_errors": {
+        "U": 4.87890977618477e-19,
+        "UMAG": 5.014435047745458e-19,
+        "S": 1.2014061212539673e-7,
+        "E": 1.4907779871675686e-18,
+        "MISES": 1.180451363325119e-7,
+        "force": 1.996522769331932e-8,
+        "moment": 9.713403414934874e-9,
+        "energy": 1.226574397605873e-12
+      },
+      "windows_free_residual": 1.7360551785620994e-15,
+      "windows_run_s": 1.328
+    },
+    {
+      "project": "combined",
+      "sha256": "ac8030a49afb13ef45e48d0f7adfbf363d4dcaa5c591734fa474521b357a5e7f",
+      "max_absolute_errors": {
+        "U": 4.814941848008125e-16,
+        "UMAG": 4.858309934907545e-16,
+        "S": 0.000028450042009353638,
+        "E": 1.1496608786493168e-16,
+        "MISES": 0.00002396106719970703,
+        "force": 3.6944402381777763e-7,
+        "moment": 3.288150765001774e-7,
+        "energy": 4.907008133159252e-11
+      },
+      "windows_free_residual": 1.3330423625574488e-12,
+      "windows_run_s": 1.309
+    },
+    {
+      "project": "tension-hexahedron-1",
+      "sha256": "99d956bc4d30f646e56ce2ff549e63043cdd62c7721c306048fc65dd754867ad",
+      "max_absolute_errors": {
+        "U": 2.676624113323589e-19,
+        "UMAG": 2.676624113323589e-19,
+        "S": 3.096647560596466e-8,
+        "E": 3.7947076036992655e-19,
+        "MISES": 3.096647560596466e-8,
+        "force": 6.548361852765083e-11,
+        "moment": 1.9099388737231493e-11,
+        "energy": 7.216449660063518e-15
+      },
+      "windows_free_residual": 1.6094535415603266e-14,
+      "windows_run_s": 1.364
+    },
+    {
+      "project": "tension-hexahedron-2",
+      "sha256": "e835b8376c98a53e7024f536ff97611175c4adb3088c7a6a3fd770623fa98db6",
+      "max_absolute_errors": {
+        "U": 1.5212711732687234e-18,
+        "UMAG": 1.5212711732687234e-18,
+        "S": 1.57160684466362e-7,
+        "E": 1.954952042262925e-18,
+        "MISES": 1.5436671674251556e-7,
+        "force": 3.7325662560760975e-9,
+        "moment": 4.747562343254685e-10,
+        "energy": 2.3370194668359545e-14
+      },
+      "windows_free_residual": 7.473961977787665e-14,
+      "windows_run_s": 1.403
+    },
+    {
+      "project": "tension-tetrahedron-1",
+      "sha256": "188b6df6bd47b41ffad9f8a6cc413525345db48fbb11230e4161cae13040eda2",
+      "max_absolute_errors": {
+        "U": 8.131516293641283e-20,
+        "UMAG": 8.131516293641283e-20,
+        "S": 1.1408701539039612e-8,
+        "E": 1.3891340334970526e-19,
+        "MISES": 1.1408701539039612e-8,
+        "force": 1.1641532182693481e-10,
+        "moment": 4.729372449219227e-11,
+        "energy": 9.992007221626409e-16
+      },
+      "windows_free_residual": 2.3925028164389154e-14,
+      "windows_run_s": 1.34
+    },
+    {
+      "project": "tension-tetrahedron-2",
+      "sha256": "b68a69b6406cd0fa8e04671c49889ad04fc5f1ab97cc6306631f9be3fb541989",
+      "max_absolute_errors": {
+        "U": 1.5348237004247922e-18,
+        "UMAG": 1.5382118322138094e-18,
+        "S": 1.594889909029007e-7,
+        "E": 1.98544522836408e-18,
+        "MISES": 1.564621925354004e-7,
+        "force": 3.030436346307397e-9,
+        "moment": 2.992237568832934e-10,
+        "energy": 2.4313884239290928e-14
+      },
+      "windows_free_residual": 8.510057653857474e-14,
+      "windows_run_s": 1.336
+    },
+    {
+      "project": "tension-quadrilateral-1",
+      "sha256": "bd6e3aaf44f568293d13163cc467d8845818c403ed944493f9a84c623369bc1d",
+      "max_absolute_errors": {
+        "U": 2.710505431213761e-20,
+        "UMAG": 2.710505431213761e-20,
+        "S": 4.190951585769653e-9,
+        "E": 5.759824041329242e-20,
+        "MISES": 3.725290298461914e-9,
+        "force": 6.402842700481415e-10,
+        "moment": 2.582964953035116e-10,
+        "energy": 5.329070518200751e-15
+      },
+      "windows_free_residual": 2.7073156469113405e-15,
+      "windows_run_s": 1.263
+    },
+    {
+      "project": "tension-quadrilateral-2",
+      "sha256": "647a4711d28c163a0b77d6847980307be58c9efc641be8d0dcf1efbbf1e14cbc",
+      "max_absolute_errors": {
+        "U": 4.743384504624082e-19,
+        "UMAG": 4.743384504624082e-19,
+        "S": 5.681067705154419e-8,
+        "E": 7.148958074826295e-19,
+        "MISES": 5.587935447692871e-8,
+        "force": 1.1117663234472275e-8,
+        "moment": 2.4010660126805305e-10,
+        "energy": 7.860379014346108e-14
+      },
+      "windows_free_residual": 1.1414301544712044e-14,
+      "windows_run_s": 1.307
+    },
+    {
+      "project": "tension-triangle-1",
+      "sha256": "419264434112b2880f603fbd80071f69d437417c0f1efbd21239bf9b968835d6",
+      "max_absolute_errors": {
+        "U": 1.3552527156068805e-20,
+        "UMAG": 1.3552527156068805e-20,
+        "S": 3.958120942115784e-9,
+        "E": 4.743384504624082e-20,
+        "MISES": 3.4924596548080444e-9,
+        "force": 7.566995918750763e-10,
+        "moment": 1.4551915228366852e-11,
+        "energy": 7.105427357601002e-15
+      },
+      "windows_free_residual": 5.295734578691413e-15,
+      "windows_run_s": 1.283
+    },
+    {
+      "project": "tension-triangle-2",
+      "sha256": "a4763205e15d097ecfb36666b0a3271c21bede01af53568a56f5b80f35a0c093",
+      "max_absolute_errors": {
+        "U": 3.6253010142484055e-19,
+        "UMAG": 3.6253010142484055e-19,
+        "S": 4.1443854570388794e-8,
+        "E": 5.183841637196318e-19,
+        "MISES": 4.1676685214042664e-8,
+        "force": 9.080395102500916e-9,
+        "moment": 2.4811015464365482e-9,
+        "energy": 5.773159728050814e-14
+      },
+      "windows_free_residual": 1.7170895089744112e-14,
+      "windows_run_s": 1.252
+    },
+    {
+      "project": "transient-hexahedron-1",
+      "sha256": "58e4e3b4f82e5e29d9e118f8dd925bda53275b20f06f0c6dc6db0298ffbdfa25",
+      "max_absolute_errors": {
+        "Temperature": 1.2505552149377763e-12,
+        "center_temperature": 5.115907697472721e-13,
+        "thermal_content": 3.637978807091713e-12,
+        "applied_heat_rate": 0,
+        "outward_heat_rate": 1.6393275625858905e-12,
+        "heat_balance_residual": 1.375344282905644e-12
+      },
+      "windows_run_s": 1.291,
+      "windows_exact_error_K": 7.958078640513122e-13,
+      "mac_exact_error_K": 1.0231815394945443e-12
+    },
+    {
+      "project": "transient-tetrahedron-1",
+      "sha256": "dd4a1f0e8915efd3ad349138557e6e9291ecfcacbca59c0d03628e0fbc109f0b",
+      "max_absolute_errors": {
+        "Temperature": 1.3073986337985843e-12,
+        "center_temperature": 1.0800249583553523e-12,
+        "thermal_content": 4.092726157978177e-12,
+        "applied_heat_rate": 8.526512829121202e-14,
+        "outward_heat_rate": 6.833106225907001e-12,
+        "heat_balance_residual": 2.659206188582175e-12
+      },
+      "windows_run_s": 1.29,
+      "windows_exact_error_K": 1.0231815394945443e-12,
+      "mac_exact_error_K": 1.1937117960769683e-12
+    },
+    {
+      "project": "transient-quadrilateral-1",
+      "sha256": "f01c5b3647c9500de102c1b367a3bfe42ef79a50da642d45625a75d0223aec36",
+      "max_absolute_errors": {
+        "Temperature": 3.979039320256561e-13,
+        "center_temperature": 1.1368683772161603e-13,
+        "thermal_content": 3.637978807091713e-12,
+        "applied_heat_rate": 0,
+        "outward_heat_rate": 9.582556970144651e-12,
+        "heat_balance_residual": 1.0051959264956167e-12
+      },
+      "windows_run_s": 1.376,
+      "windows_exact_error_K": 2.8421709430404007e-13,
+      "mac_exact_error_K": 2.2737367544323206e-13
+    },
+    {
+      "project": "transient-triangle-1",
+      "sha256": "47cd88ac2d0c46914a1c777a392a06c854a7a5d4995f79d50af8b7c64526492a",
+      "max_absolute_errors": {
+        "Temperature": 4.547473508864641e-13,
+        "center_temperature": 2.2737367544323206e-13,
+        "thermal_content": 1.3642420526593924e-12,
+        "applied_heat_rate": 1.4210854715202004e-14,
+        "outward_heat_rate": 1.3349099603487956e-12,
+        "heat_balance_residual": 1.822764161829582e-12
+      },
+      "windows_run_s": 1.368,
+      "windows_exact_error_K": 3.979039320256561e-13,
+      "mac_exact_error_K": 5.115907697472721e-13
+    }
+  ]
+}

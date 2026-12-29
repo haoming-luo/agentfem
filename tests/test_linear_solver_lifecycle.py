@@ -9,7 +9,7 @@ from agentfem import solvers
 
 
 @pytest.mark.parametrize('borrowed', [False, True])
-@pytest.mark.parametrize('phase', ['setOperators', 'solve', 'getConvergedReason'])
+@pytest.mark.parametrize('phase', ['setOperators', 'solve', 'getConvergedReason', 'getPC'])
 @pytest.mark.parametrize('error', [RuntimeError, KeyboardInterrupt])
 def test_linear_failure_releases_only_owned_ksp(monkeypatch, borrowed, phase, error):
     destroyed = []
@@ -35,7 +35,9 @@ def test_configure_failure_releases_new_ksp(monkeypatch, error):
         raise error('injected setup failure')
     solver = SimpleNamespace(setType=fail, destroy=lambda: destroyed.append(True))
     factory = SimpleNamespace(create=lambda comm: solver)
-    monkeypatch.setattr(solvers, 'PETSc', SimpleNamespace(KSP=lambda: factory))
+    # Patch the factory where the lazy import resolves it.
+    from petsc4py import PETSc
+    monkeypatch.setattr(PETSc, 'KSP', lambda: factory)
     with pytest.raises(error, match='injected setup failure'):
         solvers.create_ksp(None)
     assert destroyed == [True]

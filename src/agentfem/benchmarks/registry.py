@@ -41,6 +41,17 @@ class BenchmarkSpec:
 
 _BENCHMARKS = (
     BenchmarkSpec(
+        identifier="barlat_lian_endpoint_and_shell_patch",
+        capability="barlat_lian",
+        level="material_point_and_finite_element",
+        reference="Barlat and Lian (1989), doi:10.1016/0749-6419(89)90019-3",
+        criterion=(
+            "spectral yield and associated flow, volume preservation, finite-difference "
+            "tangent, uniaxial shell patch, rollback and restart identity"
+        ),
+        automated_test="tests/test_barlat_lian.py",
+    ),
+    BenchmarkSpec(
         identifier="saint_venant_kirchhoff_material_and_patch",
         capability="saint_venant_kirchhoff",
         level="material_point_and_finite_element",

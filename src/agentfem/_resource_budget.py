@@ -10,9 +10,8 @@ from . import _execution_environment as environment
 from ._mpi_collectives import object_allgather
 
 
-def memory_limits():
-    """Inspect effective Linux cgroup ancestors and the process address limit."""
-    limits = []
+def _controllers(controller):
+    """Walk readable ancestors of the process, including scoped mounts."""
     memberships = environment._read('/proc/self/cgroup').splitlines()
     mounts = environment._read('/proc/self/mountinfo').splitlines()
     for line in memberships:
@@ -21,7 +20,7 @@ def memory_limits():
             continue
         _, controllers, member = fields
         version = 2 if controllers == '' else 1
-        if version == 1 and 'memory' not in controllers.split(','):
+        if version == 1 and controller not in controllers.split(','):
             continue
         for mount_line in mounts:
             before, sep, after = mount_line.partition(' - ')
@@ -30,7 +29,7 @@ def memory_limits():
                 continue
             if right[0] != ('cgroup2' if version == 2 else 'cgroup'):
                 continue
-            if version == 1 and 'memory' not in right[2].split(','):
+            if version == 1 and controller not in right[2].split(','):
                 continue
             root = Path(environment._unescape_mount(left[3]))
             mount = Path(environment._unescape_mount(left[4]))
@@ -41,17 +40,41 @@ def memory_limits():
                 continue
             current = mount / relative
             while current.is_relative_to(mount):
-                filename, usage = ('memory.max', 'memory.current') if version == 2 else ('memory.limit_in_bytes', 'memory.usage_in_bytes')
-                raw = environment._read(current / filename).strip()
-                used = environment._read(current / usage).strip()
-                if raw.isdigit() and 0 <= int(raw) < 2**60:
-                    limit = int(raw)
-                    limits.append({'source': f'cgroup_v{version}', 'path': str(current),
-                        'limit_bytes': limit, 'usage_bytes': int(used) if used.isdigit() else None,
-                        'remaining_bytes': max(0, limit-int(used)) if used.isdigit() else None})
+                yield version, current
                 if current == mount:
                     break
                 current = current.parent
+
+
+def cpu_quota():
+    """CPU time per unit wall time, not a measured core count or reservation."""
+    quotas = []
+    for version, path in _controllers('cpu'):
+        if version == 2:
+            fields = environment._read(path / 'cpu.max').split()
+            if len(fields) != 2:
+                continue
+            amount, period = fields
+        else:
+            amount = environment._read(path / 'cpu.cfs_quota_us').strip()
+            period = environment._read(path / 'cpu.cfs_period_us').strip()
+        if amount.isdigit() and period.isdigit() and int(amount) and int(period):
+            quotas.append(int(amount) / int(period))
+    return min(quotas, default=None)
+
+
+def memory_limits():
+    """Inspect effective Linux cgroup ancestors and the process address limit."""
+    limits = []
+    for version, current in _controllers('memory'):
+        filename, usage = ('memory.max', 'memory.current') if version == 2 else ('memory.limit_in_bytes', 'memory.usage_in_bytes')
+        raw = environment._read(current / filename).strip()
+        used = environment._read(current / usage).strip()
+        if raw.isdigit() and 0 <= int(raw) < 2**60:
+            limit = int(raw)
+            limits.append({'source': f'cgroup_v{version}', 'path': str(current),
+                'limit_bytes': limit, 'usage_bytes': int(used) if used.isdigit() else None,
+                'remaining_bytes': max(0, limit-int(used)) if used.isdigit() else None})
     address = None
     try:
         import resource
@@ -62,6 +85,24 @@ def memory_limits():
         pass
     return {'cgroups': limits, 'address_space_limit_bytes': address,
         'scope': 'readable limits only; absence means unknown or no readable finite limit, not unlimited capacity'}
+
+
+def capacity(project, output):
+    """One read-only snapshot for model budgets and remote planning."""
+    runtime = environment.execution_environment(project=project, output=output)
+    limits = memory_limits()
+    available = [runtime['memory_bytes']['MemAvailable']] if 'MemAvailable' in runtime['memory_bytes'] else []
+    available.extend(item['remaining_bytes'] for item in limits['cgroups'] if item['remaining_bytes'] is not None)
+    quota = cpu_quota()
+    if quota is not None and runtime['visible_cpus'] and quota < runtime['visible_cpus']:
+        runtime['findings'].append({
+            'code': 'AFM-PERF-CPU-QUOTA', 'severity': 'advisory',
+            'message': 'CPU quota is below visible CPU count. Compare fewer library threads '
+                       'on a representative solve before scaling out.'})
+    return {'visible_cpus': runtime['visible_cpus'], 'cpu_quota': quota,
+            'host_memory_bytes': runtime['memory_bytes'], 'limits': limits,
+            'available_memory_ceiling_bytes': min(available, default=None),
+            'findings': runtime['findings']}
 
 
 def budget(model, *, target=None, step_options=None, fields=(), frames=None, output_directory=None, grid=None):
@@ -126,15 +167,8 @@ def budget(model, *, target=None, step_options=None, fields=(), frames=None, out
                 'quota_checked': False}
         except OSError:
             disk = {'free_bytes': None, 'filesystem_probe': str(parent), 'quota_checked': False}
-        runtime = environment.execution_environment(project=Path.cwd(), output=destination)
-        limits = memory_limits()
-        available = [runtime['memory_bytes']['MemAvailable']] if 'MemAvailable' in runtime['memory_bytes'] else []
-        available.extend(item['remaining_bytes'] for item in limits['cgroups'] if item['remaining_bytes'] is not None)
-        local = {'rank': mesh.comm.rank, 'host': socket.gethostname(), 'visible_cpus': runtime['visible_cpus'],
-            'host_memory_bytes': runtime['memory_bytes'], 'limits': limits,
-            'available_memory_ceiling_bytes': min(available) if available else None,
-            'disk': disk, 'findings': runtime['findings']}
-        return local
+        return {'rank': mesh.comm.rank, 'host': socket.gethostname(), 'disk': disk,
+                **capacity(Path.cwd(), destination)}
     with _defer_automatic_gc():
         local = collective_call(inspect_local, comm=mesh.comm, label="resource availability snapshot")
     ranks = object_allgather(mesh.comm, local)

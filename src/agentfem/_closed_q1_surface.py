@@ -10,6 +10,8 @@ ray intersections are retained, including warped facets.
 
 import numpy as np
 
+from .boundary_models.rigid import _vertex_bounds
+from ._contact_path_guard import _norm3
 from ._q1_ray import AmbiguousRay, q1_ray_crossings
 from ._q1_surface_search import Q1SurfaceSearch
 
@@ -62,7 +64,7 @@ class ClosedQ1Surface:
             if len(seen) != len(adjacency):
                 raise ValueError("Closed Q1 solid has a nonmanifold vertex.")
         self.search = Q1SurfaceSearch(x, node_ids=cells, execution=execution, _indexed=True)
-        self.lower, self.upper = x.min(axis=0), x.max(axis=0)
+        self.lower, self.upper = _vertex_bounds(x)
         self.scale = float(np.linalg.norm(self.upper - self.lower))
         self._vertex_shape = x.shape
         self._interior_sign = (
@@ -90,7 +92,7 @@ class ClosedQ1Surface:
         result.search = Q1SurfaceSearch(
             x, node_ids=self.search.node_ids, _previous=self.search,
             execution=self.execution, _indexed=True)
-        result.lower, result.upper = x.min(axis=0), x.max(axis=0)
+        result.lower, result.upper = _vertex_bounds(x)
         result.scale = float(np.linalg.norm(result.upper - result.lower))
         result._vertex_shape = x.shape
         result._interior_sign = self._interior_sign
@@ -176,7 +178,7 @@ class ClosedQ1Surface:
         )
         query = np.asarray(points, dtype=float)
         delta = query - found["points"]
-        distance = np.linalg.norm(delta, axis=1)
+        distance = _norm3(delta)
         tolerance = self.zero_gap_resolution(query)
         gaps = np.zeros(len(query))
         normal = found["normals"].copy()

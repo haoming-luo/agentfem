@@ -19,6 +19,7 @@ import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
 
+from .._model_support import target_space as _space
 from .. import amplitudes
 from ..ir.values import describe_value
 from ..kernel import constants, dofs
@@ -990,6 +991,8 @@ def fixed(
         raise ValueError(
             "fixed requires a geometric location. Pass on=... or location=...."
         )
+    if getattr(target, "kind", None) == "shell":
+        raise ValueError("Clamp the shell or fix shell.displacement and shell.rotation separately.")
     label = name or f"fixed_{getattr(selected_location, 'name', 'location')}"
     if components is None:
         components = _all_components_or_none(target)
@@ -1127,11 +1130,20 @@ def pin(
     tolerance: float = 1.0e-10,
     name: str = "pin",
 ):
-    """Create an explicit point support at one physical coordinate."""
+    """Point support or a single scalar reference, e.g. pin(vp.pressure, at=(x, y)).
+
+    Only use a pressure pin when the pressure is free up to one constant.
+    It does not enforce compatible boundary fluxes.
+    """
 
     coordinate = np.asarray(at, dtype=float).reshape(-1)
-    shape = tuple(getattr(getattr(target, "value", target), "ufl_shape", ()))
-    if len(shape) != 1 or coordinate.size != int(shape[0]):
+    function = getattr(target, "value", target)
+    shape = tuple(function.ufl_shape)
+    space = function.function_space
+    if not shape:
+        if components is not None or coordinate.size != space.mesh.geometry.dim:
+            raise ValueError("Scalar pin requires one mesh coordinate and no components.")
+    elif len(shape) != 1 or coordinate.size != int(shape[0]):
         raise ValueError("pin coordinate must match the displacement dimension.")
     selected_tolerance = float(tolerance)
     if (
@@ -1158,8 +1170,7 @@ def pin(
         name=name,
     )
 
-    function = getattr(target, "value", target)
-    comm = function.function_space.mesh.comm
+    comm = space.mesh.comm
     for index, item in enumerate(support.dirichlet):
         indices, owned = item.bc.dof_indices()
         count = int(comm.allreduce(int(owned), op=MPI.SUM))
@@ -1169,10 +1180,17 @@ def pin(
                 f"degrees of freedom ({item.name}); "
                 "choose a mesh node or adjust the coordinate/tolerance."
             )
-        space = function.function_space
-        points = space.tabulate_dof_coordinates()[
-            np.asarray(indices[:owned]) // space.dofmap.index_map_bs
-        ]
+        if not shape and count != 1:
+            raise ValueError(f"AFM-CONSTRAINT-PIN-AMBIGUOUS: expected one scalar dof, found {count}.")
+        if space.component():
+            collapsed, parent = space.collapse()
+            points = collapsed.tabulate_dof_coordinates()[
+                np.isin(parent, indices[:owned]).reshape(-1, collapsed.dofmap.index_map_bs).any(axis=1)
+            ]
+        else:
+            points = space.tabulate_dof_coordinates()[
+                np.asarray(indices[:owned]) // space.dofmap.index_map_bs
+            ]
         matched = [point[: coordinate.size].tolist() for point in points]
         support.dirichlet[index] = replace(
             item,
@@ -1227,8 +1245,25 @@ def prescribed(
 
 
 def clamped(target, *, on=None, location=None, value=0.0, name: str | None = None):
-    """Fix every displacement component on a support boundary."""
+    """Fix all translations and, for a shell pair, all rotations on a support."""
 
+    if getattr(target, "kind", None) == "shell":
+        if np.ndim(value) != 0 or float(value) != 0.:
+            raise ValueError("Prescribe shell displacement and rotation separately for nonzero values.")
+        from ..mesh import BoundaryRegion
+
+        region = _select_location(location=location, on=on)
+        if isinstance(region, BoundaryRegion):
+            if region.domain is not target.space.mesh:
+                raise ValueError("Select a support on the shell mesh.")
+            # A rim marker can match every point of the midsurface. Use its
+            # exterior edges for both subspaces, not the interior matches.
+            if region.selection == "geometric" and region.facet_tags is not None:
+                region = replace(region, selection="hybrid")
+        label = name or "clamped"
+        fixed_pair = clamped(target.displacement, on=region, name=label + "_U")
+        fixed_pair.extend(clamped(target.rotation, on=region, name=label + "_UR"))
+        return fixed_pair
     available = _all_components_or_none(target)
     if available is None:
         raise ValueError("clamped requires a vector displacement-like field.")
@@ -1435,16 +1470,6 @@ def _axis_component(axis: int | str) -> int:
     if selected not in {0, 1, 2}:
         raise ValueError("normal_axis must be x, y, z, 0, 1, or 2.")
     return selected
-
-
-def _space(target):
-    if hasattr(target, "space"):
-        return target.space
-    if hasattr(target, "function_space"):
-        return target.function_space
-    if hasattr(target, "value") and hasattr(target.value, "function_space"):
-        return target.value.function_space
-    return target
 
 
 def _region_marker(location):
@@ -1712,9 +1737,10 @@ def constraint_capabilities(constraint) -> ConstraintCapabilities | None:
         return ConstraintCapabilities(
             kind="periodic_constraint",
             enforcement="exact_multi_point_constraint",
-            analyses=("linear_static", "first_order_transient"),
+            analyses=(("linear_static", "first_order_transient")
+                      if constraint.supports_parallel else ("linear_static",)),
             strict=True,
-            supports_parallel=True,
+            supports_parallel=constraint.supports_parallel,
             reaction_evidence="provider_dual_required",
             work_evidence="homogeneous_constraint_zero_work",
         )

@@ -243,3 +243,23 @@ def test_large_accumulated_creep_does_not_set_newton_precision_floor():
     np.testing.assert_allclose(step.state.creep_strain.values-old,
                                np.broadcast_to(np.diag([.0002, -.0001, -.0001]), step.state.creep_strain.values.shape),
                                atol=5.e-12, rtol=0.)
+
+
+def test_editable_case_tracks_coefficient_and_rejects_wrong_reference(tmp_path, monkeypatch):
+    from pathlib import Path
+    import runpy
+
+    path = Path(__file__).resolve().parents[1] / "examples/norton_constant_load/case.py"
+    main = runpy.run_path(str(path))["main"]
+    monkeypatch.chdir(tmp_path)
+    for rate, axial in ((1.e-4, 2.e-4), (2.e-4, 4.e-4)):
+        result = main(coefficient=rate)
+        np.testing.assert_allclose(result.quantity("axial_creep_strain"), axial, rtol=1e-8, atol=1e-12)
+
+    # Keep the independent formula; make only the model use yesterday's coefficient.
+    original = main.__globals__["make_step"]
+    def stale(count, coefficient, **inputs):
+        return original(count, 1.e-4, **inputs)
+    monkeypatch.setitem(main.__globals__, "make_step", stale)
+    with pytest.raises(RuntimeError, match="Norton comparison failed"):
+        main(coefficient=2.e-4)

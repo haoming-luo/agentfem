@@ -1,0 +1,56 @@
+{
+  "mode": "windows",
+  "python": "3.13.18 | packaged by conda-forge | (main, Nov 27 2026, 03:59:20) [MSC v.1944 64 bit (AMD64)]",
+  "timings_s": {
+    "evidence-doctor": 0.695,
+    "evidence-capabilities": 0.675,
+    "evidence-init-\u70ed\u4f20\u5bfc wall 30": 0.421,
+    "\u70ed\u4f20\u5bfc wall 30-check": 0.691,
+    "\u70ed\u4f20\u5bfc wall 30-run": 1.233,
+    "\u70ed\u4f20\u5bfc wall 30-inspect": 0.393,
+    "\u70ed\u4f20\u5bfc wall 30-verify": 0.385,
+    "evidence-init-\u70ed\u4f20\u5bfc wall 17": 0.432,
+    "\u70ed\u4f20\u5bfc wall 17-check": 0.663,
+    "\u70ed\u4f20\u5bfc wall 17-run": 1.173,
+    "\u70ed\u4f20\u5bfc wall 17-inspect": 0.387,
+    "\u70ed\u4f20\u5bfc wall 17-verify": 0.399,
+    "evidence-init-unsupported": 0.415,
+    "unsupported-run": 1.092
+  },
+  "cases": [
+    {
+      "nodes": 217,
+      "conductivity": 45,
+      "max_error_K": 5.32054400537163e-11,
+      "cold_K": 364.2857142857642,
+      "convective_W": 321.42857142882207,
+      "reaction_W": 321.4285714275902,
+      "error_W": 9.81231096375268e-10,
+      "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545"
+    },
+    {
+      "nodes": 126,
+      "conductivity": 15,
+      "max_error_K": 1.1709744285326451e-11,
+      "cold_K": 337.5000000000083,
+      "convective_W": 187.50000000004263,
+      "reaction_W": 187.49999999988074,
+      "error_W": 1.1928591447940562e-10,
+      "case_sha256": "8828312d653187201e2cd3304772c9fe25440e6f97ef917fbf70760ab61931c8"
+    }
+  ],
+  "packages": {
+    "agentfem": "0.5.5",
+    "fenics-basix": "0.11.0",
+    "fenics-dolfinx": "0.11.0",
+    "fenics-ffcx": "0.11.0",
+    "fenics-ufl": "2026.1.0",
+    "h5py": "3.16.0",
+    "mpi4py": "4.1.2",
+    "numpy": "2.5.5",
+    "packaging": "26.4",
+    "petsc4py": null,
+    "scipy": "1.18.1"
+  },
+  "unsupported": "AFM-FORM-UNSUPPORTED"
+}

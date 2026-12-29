@@ -120,3 +120,16 @@ def test_mpi_timeout_reaches_launcher_without_run_supervision(monkeypatch):
     assert cli.main(['mpi-run', '-n', '2', '--timeout', '3', '--', 'python', 'case.py']) == 0
     assert observed[0].command == 'mpi-run'
     assert observed[0].timeout == 3.
+
+
+def test_supervisor_observes_timeout_without_a_manifest(tmp_path):
+    project(tmp_path, "import time\ntime.sleep(90)\n")
+    run = subprocess.run(
+        [sys.executable, '-m', 'agentfem.cli', 'run', '--project', str(tmp_path),
+         '--run-id', 'deadline', '--local-runtime', '--supervise', '--timeout', '1', '--json'],
+        capture_output=True, text=True, timeout=25,
+    )
+    assert run.returncode == 124, run.stderr
+    record = json.loads((tmp_path / 'outputs/local-test/deadline/process.json').read_text())
+    assert record['status'] == 'timed_out'
+    assert record['process_exit_observed'] and not record['manifest_exists']

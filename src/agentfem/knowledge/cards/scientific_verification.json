@@ -77,6 +77,17 @@
     ]
   },
   "usage": {
+    "tasks": [
+      {
+        "id": "verify",
+        "title": "物理验证 / Verify a scientific result",
+        "aliases": ["验证结果", "解析解", "verify", "verification"],
+        "entrypoints": ["agentfem.verification.VerificationClaim", "agentfem.results.l2_norm", "agentfem.results.integral"],
+        "prerequisites": "Provide result, field name, exact field, integration measure dx and an independent L2 tolerance.",
+        "limitations": "File integrity and solver convergence alone do not validate physics. Check each field, balance and refinement. A deliberately wrong input should fail the same reference.",
+        "snippet": "from agentfem import results, verification\nerror = results.l2_norm(result.field(name) - exact, measure=dx)\nclaim = verification.VerificationClaim.compare(name=name, observable='L2 error', actual=error, expected=0., absolute_tolerance=tolerance, reference='analytical solution')\nresult.verify('release', claims=[claim]).require()\n"
+      }
+    ],
     "minimal_example": "result.verify('engineering', required_quantities=('response',)).require()\ndataset = report.require_dataset(quality='engineering')",
     "examples": [
       "tests/test_verification.py",

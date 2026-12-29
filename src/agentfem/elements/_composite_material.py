@@ -3,16 +3,17 @@
 """Transactional material integration over the composite projected quadrature."""
 
 import numpy as np
-from ..constitutive.small_strain_user_material import (
-    SmallStrainMaterialPointBatchInput,
-    validated_small_strain_batch_update,
-)
+from ..constitutive.small_strain_explicit import _ENGINEERING_PAIRS
+from ..constitutive.small_strain_user_material import SmallStrainMaterialPointBatchInput
 
 
 class CompositeMaterialBatch:
     def __init__(
         self, elements, material, *, mean_dilatation=False, dofs_per_cell=None
     ):
+        from ..constitutive._device_batch import DeviceBatch
+
+        self._workspace = DeviceBatch()
         self.material = material
         self.dofs_per_cell = (
             (3 * elements[0].gradient_coefficients.shape[1] if elements else 30)
@@ -38,7 +39,7 @@ class CompositeMaterialBatch:
         self.dissipation = np.zeros(n)
         self.time = 0.0
         self.trial = None
-        self.pairs = ((0, 0), (1, 1), (2, 2), (0, 1), (1, 2), (0, 2))
+        self.pairs = _ENGINEERING_PAIRS
 
     def evaluate(self, displacement, time):
         self.trial = None
@@ -69,42 +70,17 @@ class CompositeMaterialBatch:
             m.provider.state_schema,
             m.provider.parameter_schema,
         )
-        r = validated_small_strain_batch_update(m.provider, request)
-        if r.stored_energy_density is None or r.dissipation_density_increment is None:
-            raise ValueError(
-                "Explicit material must report stored energy and dissipation."
-            )
-        if r.minimum_suggested_time_scale < 1:
-            raise ValueError(
-                "Material requests a smaller increment; fixed explicit step rejected."
-            )
-        C = r.consistent_tangent.copy()
-        if r.tangent_convention.shear_convention == "tensor":
-            C[:, :, 3:] *= 0.5
-        # Congruence keeps strain units balanced and tests the envelope relatively.
-        inv = np.linalg.inv(np.linalg.cholesky(m.elastic_envelope))
-        scaled = np.einsum("ij,qjk,lk->qil", inv, C, inv)
-        if not np.allclose(scaled, scaled.transpose(0, 2, 1), rtol=0, atol=1e-10):
-            raise ValueError("Material engineering tangent must be symmetric.")
-        eig = np.linalg.eigvalsh(scaled)
-        if eig.min() < -1e-9 or eig.max() > 1 + 1e-9:
-            raise ValueError(
-                "Material tangent violates positive elastic stability envelope."
-            )
-        if np.any(r.dissipation_density_increment < -1e-12):
+        sigma, states, stored, increment = m._trial(request, self._workspace)
+        if np.any(increment < -1e-12):
             raise ValueError("Material dissipation must be nonnegative.")
         stress = np.stack(
-            [r.cauchy_stress[:, i, j] for i, j in self.pairs], axis=-1
+            [sigma[:, i, j] for i, j in self.pairs], axis=-1
         ).reshape(-1, self.points_per_cell, 6)
         force = np.einsum("cq,cqij,cqi->cj", self.weights, self.B, stress)
-        self.trial = (
-            eps,
-            r.state_new.copy(),
-            r.cauchy_stress.copy(),
-            r.stored_energy_density.copy(),
-            self.dissipation + np.maximum(r.dissipation_density_increment, 0),
-            float(time),
-        )
+        dissipation = self.dissipation + np.maximum(increment, 0)
+        if not (np.isfinite(force).all() and np.isfinite(dissipation).all()):
+            raise ValueError("Nonfinite explicit force or accumulated dissipation.")
+        self.trial = (eps, states, sigma, stored, dissipation, float(time))
         return force
 
     def commit(self):
@@ -123,21 +99,22 @@ class CompositeMaterialBatch:
     def rollback(self):
         self.trial = None
 
+    def transaction_snapshot(self):
+        """In-process rollback uses detached arrays. Only checkpoints need lists."""
+        from .._resident_field_records import _freeze
+
+        return {name: _freeze(getattr(self, name)) for name in self._fields} | {"time": self.time}
+
+    _fields = ("strain", "states", "stress", "stored", "dissipation")
+
     def snapshot(self):
-        return dict(
-            strain=self.strain.tolist(),
-            states=self.states.tolist(),
-            stress=self.stress.tolist(),
-            stored=self.stored.tolist(),
-            dissipation=self.dissipation.tolist(),
-            time=self.time,
-        )
+        return {name: getattr(self, name).tolist() for name in self._fields} | {"time": self.time}
 
     def restore(self, record):
         values = {}
-        if set(record) != set(self.snapshot()):
+        if set(record) != {*self._fields, "time"}:
             raise ValueError("Material checkpoint fields mismatch.")
-        for name in ("strain", "states", "stress", "stored", "dissipation"):
+        for name in self._fields:
             a = np.asarray(record[name], dtype=float).reshape(getattr(self, name).shape)
             if not np.isfinite(a).all():
                 raise ValueError("Nonfinite material checkpoint.")

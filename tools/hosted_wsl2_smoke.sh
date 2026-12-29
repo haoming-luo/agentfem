@@ -5,7 +5,9 @@
 set -euo pipefail
 [[ $(uname -r) == *[Ww][Ss][Ll]2* ]] || { echo "Expected WSL2" >&2; exit 2; }
 dist="$PWD/dist"
-root=$(mktemp -d)
+# A fresh wsl.exe connection may start a new VM after the native install.
+# Ubuntu can mount /tmp in memory, so keep the target on the Linux disk.
+root=$(mktemp -d "$HOME/agentfem-wsl.XXXXXXXX")
 cd "$root"
 # The hosted Windows step extracted this binary from the pinned archive.
 install -Dm755 "$dist/micromamba" bin/micromamba
@@ -43,3 +45,5 @@ agentfem workspace --json
 test "$HOME/AgentFEMProjects" -ef "$dist/AgentFEMProjects"
 python release_gate.py --dist "$dist" --smoke --mpi-ranks 2 --require-platform wsl2 \
   --report "$dist/agentfem-agent-acceptance.json" --platform-report "$dist/agentfem-platform-acceptance.json"
+# The optional native client uses the same isolated environment.
+printf '%s\n' "$root" > "$dist/wsl-root.txt"

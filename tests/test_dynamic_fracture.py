@@ -363,7 +363,7 @@ def test_load_free_work_checks_difference_and_both_force_endpoints(monkeypatch):
     for _ in range(2):
         with np.errstate(over="raise"), pytest.raises(FloatingPointError):
             ledger.advance(displacement=state.u)
-        monkeypatch.setattr(fracture, "_finite_difference", None)
+        monkeypatch.setattr("agentfem._dynamic_energy._finite_difference", None)
 
 
 def test_dynamic_energy_ledger_accounts_for_friction_and_separation_channels():

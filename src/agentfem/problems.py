@@ -9,15 +9,18 @@ from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path
 from time import perf_counter
+from typing import TYPE_CHECKING
 
 import numpy as np
 import ufl
-from dolfinx import fem
+from dolfinx import default_scalar_type, fem
 from mpi4py import MPI
-from petsc4py import PETSc
 
+from ._model_support import describe_record as _describe_asset
 from . import assembly
 from . import fields
+from ._compute_learning import observed as _observed
+from ._compute_learning import observed_system as _observed_system
 from . import time
 from ._solver_lifecycle import PreparedSolve
 from .dynamics import ModalSolveInfo
@@ -25,11 +28,11 @@ from .diagnostics import PerformanceLedger
 from .events import SolveEvent
 from .constraints.affine import AffineConstraintDualHistory
 from .kernel import dofs
-from .mechanics.modal import ModalAnalysisStep
 from .operators.core import LumpedMassOperator
 from ._problem_fields import reaction_field as _reaction_field
 from .solvers import (
     AffineNewtonOptions,
+    LinearStart,
     LinearSolverOptions,
     NewtonSolverOptions,
     NonlinearSolverOptions,
@@ -47,6 +50,10 @@ from .state import (
 )
 
 
+if TYPE_CHECKING:
+    from .mechanics.modal import ModalAnalysisStep
+
+
 # Public compatibility types implemented by their current ownership modules.
 # The documentation generator follows this explicit map; ordinary private
 # imports remain private and are not inferred as API merely because imported.
@@ -61,6 +68,17 @@ _DOCUMENTED_REEXPORTS = {
     "FirstOrderTransientStep": "_transient_problems",
     "ImplicitDynamicsStep": "_transient_problems",
 }
+
+
+if TYPE_CHECKING:
+    from .mechanics.modal import ModalAnalysisStep
+
+
+def __getattr__(name):
+    if name == "ModalAnalysisStep":
+        from .mechanics.modal import ModalAnalysisStep
+        return ModalAnalysisStep
+    raise AttributeError(name)
 
 
 @dataclass
@@ -169,6 +187,20 @@ class LinearVariationalProblem:
         )
 
 
+class _SerialEffectiveProblem(LinearVariationalProblem):
+    """Prepare the weighted operator terms of an implicit dynamic step."""
+
+    def prepare(self) -> PreparedSolve:
+        return self._prepare_serial(None)
+
+    def _prepare_serial(self, plan):
+        from .backends._serial_dynamics import PreparedEffectiveSystem
+
+        return PreparedEffectiveSystem(
+            self.bilinear_form, self.linear_form, self.solution, self.bcs, self.solver_options, plan=plan
+        )
+
+
 @dataclass
 class LinearSystemProblem:
     """Engineering-level linear system problem, usually ``K x = F``."""
@@ -181,6 +213,10 @@ class LinearSystemProblem:
     solver_options: LinearSolverOptions | None = None
     last_solve_info: object | None = field(default=None, init=False)
     last_lifecycle_summary: dict[str, object] | None = field(default=None, init=False)
+
+    def _precompiled_forms(self):
+        yield self.system.lhs_form()
+        yield self.system.rhs_form()
 
     @classmethod
     def from_operators(
@@ -199,6 +235,8 @@ class LinearSystemProblem:
 
         from . import operators
 
+        if isinstance(unknown, fields._NamedMixed) and solution is not None and solution is not unknown.value:
+            raise ValueError("Use the mixed unknown's own solution field.")
         strong_bcs, mpc_constraint = _split_linear_constraints(
             constraints=constraints,
             bcs=bcs,
@@ -212,25 +250,48 @@ class LinearSystemProblem:
             solver_options=solver_options,
         )
 
-    def solve(self):
+    def _validate_start(self, start):
+        if start is not None:
+            from dolfinx import has_petsc
+            if not isinstance(start, LinearStart):
+                raise TypeError("Use solvers.LinearStart() or omit start.")
+            from .backends._cudss import uses_cuda
+            if not has_petsc or self.mpc_constraint is not None or uses_cuda(self.solver_options):
+                raise NotImplementedError(
+                    "AFM-LINEAR-INITIAL: checked starts require a PETSc system without MPC."
+                )
+
+    def solve(self, *, start: LinearStart | None = None):
         """Compile the system operators and solve into ``solution``."""
 
+        self.last_solve_info = self.last_lifecycle_summary = None
+        self._validate_start(start)
         prepared = self.prepare()
         try:
-            return self.solve_prepared(prepared)
+            return self.solve_prepared(prepared, start=start)
         finally:
             close = getattr(prepared, "close", None)
             if callable(close):
                 close()
 
+    def _prepare_serial(self, plan):
+        from .backends._serial_linear import PreparedSerialLinear
+        return PreparedSerialLinear.from_system(
+            self.system, self._solution(), self.bcs, self.solver_options, self.mpc_constraint, plan=plan
+        )
+
     def prepare(self) -> PreparedSolve:
         """Prepare the constant linear operator for one or more solves."""
 
+        from dolfinx import has_petsc
+        from .backends._cudss import uses_cuda
+        if not has_petsc or uses_cuda(self.solver_options):
+            return self._prepare_serial(None)
         solution = self._solution()
         if self.mpc_constraint is None:
             return prepare_linear_problem(
                 fem.form(self.system.lhs_form()),
-                fem.form(self.system.rhs_form()),
+                assembly.make_form(self.system.rhs_form()),
                 solution,
                 bcs=self.bcs,
                 options=self.solver_options,
@@ -245,22 +306,40 @@ class LinearSystemProblem:
             petsc_options_prefix="agentfem_linear_system_mpc_",
         )
 
-    def solve_prepared(self, prepared: PreparedSolve):
+    def solve_prepared(self, prepared: PreparedSolve, *, start: LinearStart | None = None):
         """Solve with a compatible prepared lifecycle and retain evidence."""
 
-        solution = prepared.solve()
+        self.last_solve_info = self.last_lifecycle_summary = None
+        if start is None:
+            solution = prepared.solve()
+        else:
+            self._validate_start(start)
+            if getattr(prepared, "solution", None) is not self._solution():
+                raise ValueError("Prepare the checked operator for this solution.")
+            try:
+                solution = prepared.solve_checked(
+                    initial_guess=fields.unwrap(start.initial_guess),
+                    source=start.source,
+                    retry_from_zero=start.retry_from_zero,
+                )
+            except Exception:
+                report = prepared.summary()
+                if "checked_solve" in report and not report["checked_solve"]["accepted"]:
+                    self.last_lifecycle_summary = report
+                raise
         self.last_solve_info = prepared.last_solve_info
         self.last_lifecycle_summary = dict(prepared.summary())
         return solution
 
-    def solve_result(self, *, name: str | None = None):
+    @_observed_system
+    def solve_result(self, *, name: str | None = None, start: LinearStart | None = None):
         """Solve and return a :class:`SimulationResult`."""
 
         from .results._problem import from_linear_system_problem
         from .results.performance import attach_performance
 
         started = perf_counter()
-        solution = self.solve()
+        solution = self.solve(start=start)
         solve_seconds = perf_counter() - started
         result_started = perf_counter()
         result = from_linear_system_problem(
@@ -295,9 +374,9 @@ class LinearSystemProblem:
                 else _describe_asset(self.mpc_constraint)
             ),
             "solver": (
-                self.solver_options.summary()
-                if self.solver_options is not None
-                else LinearSolverOptions().summary()
+                self.last_lifecycle_summary["solver"]
+                if self.last_lifecycle_summary and "solver" in self.last_lifecycle_summary
+                else (self.solver_options or LinearSolverOptions()).summary()
             ),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
@@ -313,12 +392,20 @@ class LinearSystemProblem:
         and contact reactions require their own verified definitions.
         """
 
+        from dolfinx import has_petsc
+        solution = self._solution()
+        if not has_petsc:
+            from .backends._serial_linear import actions
+            internal, applied = actions(self.system, solution)
+            reaction = fem.Function(solution.function_space, name=name)
+            reaction.x.array[:] = internal - applied
+            return reaction
+
         import dolfinx.fem.petsc as fem_petsc
         from petsc4py import PETSc
 
-        solution = self._solution()
         lhs = fem.form(self.system.lhs_form())
-        rhs = fem.form(self.system.rhs_form())
+        rhs = assembly.make_form(self.system.rhs_form())
         matrix = fem_petsc.assemble_matrix(lhs)
         matrix.assemble()
         external = fem_petsc.assemble_vector(rhs)
@@ -348,7 +435,7 @@ class LinearSystemProblem:
 
 @dataclass
 class NonlinearVariationalProblem:
-    """Nonlinear residual problem ``R(u; v) = 0`` solved by PETSc SNES."""
+    """Nonlinear residual problem solved by SNES or serial Newton."""
 
     residual_form: object
     solution: object
@@ -359,11 +446,24 @@ class NonlinearVariationalProblem:
     petsc_options_prefix: str = "agentfem_nonlinear_"
     procedure: object | None = None
     last_solve_info: object | None = field(default=None, init=False)
+    unknown: fields._NamedMixed | None = field(default=None, init=False, repr=False)
+
+    def _precompiled_forms(self):
+        from .backends._newton import automatic_tangent
+
+        yield self.residual_form
+        if self.jacobian_form is not None:
+            yield self.jacobian_form
+        else:
+            yield automatic_tangent(self.residual_form, self.solution)
 
     def solve(self):
         """Solve and return the live DOLFINx solution field."""
 
-        solution, info = solve_nonlinear_problem(
+        return self._solve_with(solve_nonlinear_problem)
+
+    def _solve_with(self, solver):
+        solution, info = solver(
             self.residual_form,
             self.solution,
             bcs=self.bcs,
@@ -375,13 +475,15 @@ class NonlinearVariationalProblem:
         return solution
 
     def solve_result(self):
-        """Solve and return a result with SNES convergence evidence."""
+        """Solve and return a result with nonlinear convergence evidence."""
 
         from .results._problem import from_nonlinear_variational_problem
         from .results.performance import attach_performance
 
         started = perf_counter()
         solution = self.solve()
+        if not self.last_solve_info.converged:
+            raise RuntimeError("AFM-NEWTON-FAILED: cannot publish an unconverged solution.")
         solve_seconds = perf_counter() - started
         result_started = perf_counter()
         result = from_nonlinear_variational_problem(
@@ -400,16 +502,18 @@ class NonlinearVariationalProblem:
         )
 
     def summary(self) -> dict[str, object]:
+        from dolfinx import has_petsc
+        from .solvers import newton
+
+        options = self.solver_options
+        if options is None:
+            options = NonlinearSolverOptions() if has_petsc else newton()
         return {
             "kind": "nonlinear_variational_problem",
             "name": self.name,
             "solution": getattr(self.solution, "name", type(self.solution).__name__),
             "num_bcs": len(self.bcs),
-            "solver": (
-                self.solver_options.summary()
-                if self.solver_options is not None
-                else NonlinearSolverOptions().summary()
-            ),
+            "solver": options.summary(),
             "last_solve": (
                 None if self.last_solve_info is None else self.last_solve_info.as_dict()
             ),
@@ -466,9 +570,13 @@ class AnalysisStep:
 
         return self.problem.bcs
 
-    def solve(self, *, prepared=None):
-        """Solve this analysis step."""
+    def solve(self, *, prepared=None, start: LinearStart | None = None):
+        """Solve this analysis step, optionally from a checked linear start."""
 
+        if start is not None:
+            if prepared is None:
+                return self.problem.solve(start=start)
+            return self.problem.solve_prepared(prepared, start=start)
         if prepared is None:
             return self.problem.solve()
         return self.problem.solve_prepared(prepared)
@@ -479,6 +587,7 @@ class AnalysisStep:
             raise NotImplementedError("Strong-constraint reaction_field does not represent affine/MPC constraint duals.")
         return self.problem.reaction_field(name=name)
 
+    @_observed
     def solve_result(
         self,
         *,
@@ -487,6 +596,7 @@ class AnalysisStep:
         field_variables=None,
         strict_output: bool = False,
         metadata=None,
+        start: LinearStart | None = None,
     ):
         """Solve while retaining the existing ``solve()`` return contract.
 
@@ -499,13 +609,16 @@ class AnalysisStep:
         ``field_variables=()`` deliberately suppresses all derived fields and
         returns only the primary solution.  A non-empty tuple overrides the
         default without exposing solver or projection plumbing in the model.
+        For linear static systems, opt into a true-residual check with
+        ``start=solvers.LinearStart()``; supply a field and source to start
+        from an approximation instead of zero free degrees of freedom.
         """
 
         from .results._analysis_step import from_analysis_step
         from .results.performance import attach_performance
 
         started = perf_counter()
-        solution = self.problem.solve()
+        solution = self.problem.solve() if start is None else self.solve(start=start)
         solve_seconds = perf_counter() - started
         result_started = perf_counter()
         result = from_analysis_step(
@@ -636,20 +749,35 @@ def nonlinear(
     name: str = "nonlinear",
     petsc_options_prefix: str = "agentfem_nonlinear_",
 ) -> NonlinearVariationalProblem:
-    """Create a general nonlinear residual problem."""
+    """Accept raw UFL or named operators; omit J for automatic differentiation.
 
-    from . import procedures
+    For named mixed scalars, build the residual with w.value and pass w as
+    solution to retain separate field names and independent result snapshots.
+    """
 
-    return NonlinearVariationalProblem(
-        residual_form=residual,
-        jacobian_form=jacobian,
-        solution=solution,
+    from . import operators, procedures
+
+    def expression(term, role):
+        if not isinstance(term, operators.OperatorForm):
+            return term
+        term.check()
+        if term.role != role:
+            raise ValueError(f"Expected role={role!r} for {term.name!r}, got {term.role!r}.")
+        return term.expression
+
+    problem = NonlinearVariationalProblem(
+        residual_form=expression(residual, "residual"),
+        jacobian_form=expression(jacobian, "matrix"),
+        solution=fields.unwrap(solution),
         bcs=_collect_bcs(constraints=constraints, bcs=bcs),
         solver_options=solver_options,
         name=name,
         petsc_options_prefix=petsc_options_prefix,
         procedure=procedures.nonlinear_static(),
     )
+    if isinstance(solution, fields._NamedMixed):
+        problem.unknown = solution
+    return problem
 
 
 def incremental_nonlinear(
@@ -809,7 +937,7 @@ def first_order_transient(
         target_function = fields.unwrap(target)
         inverse_dt = fem.Constant(
             target_function.function_space.mesh,
-            PETSc.ScalarType(1.0 / dt),
+            default_scalar_type(1.0 / dt),
         )
     except (AttributeError, TypeError):
         # Preserve compatibility for symbolic construction without a concrete
@@ -934,7 +1062,7 @@ def first_order_transient_run(
 def nonlinear_first_order_transient_run(
     *,
     residual,
-    jacobian,
+    jacobian=None,
     current,
     previous,
     dt: float,
@@ -954,29 +1082,37 @@ def nonlinear_first_order_transient_run(
     name: str = "nonlinear_first_order_transient",
     petsc_options_prefix: str = "agentfem_nonlinear_transient_",
 ) -> FirstOrderTransientStep:
-    """Create a nonlinear implicit-Euler step with the shared lifecycle."""
+    """Advance an integrated implicit-Euler residual, differentiating it if jacobian is omitted.
+
+    Include the storage term in residual, using distinct current and previous
+    functions on the same space. update_load(t) must also accept the last
+    accepted time on rollback. The step copies current to previous on success.
+    For mixed scalars pass current=w and previous=w.value.copy(), after
+    setting initial data. Build the residual with ufl.split(w.value).
+    """
 
     from . import procedures
 
-    if dt <= 0.0:
+    if not np.isfinite(dt) or dt <= 0.0:
         raise ValueError("nonlinear_first_order_transient_run requires dt > 0.")
-    if steps <= 0:
+    if isinstance(steps, bool) or not isinstance(steps, (int, np.integer)) or steps <= 0:
         raise ValueError("nonlinear_first_order_transient_run requires steps > 0.")
-    procedure = procedures.implicit_euler()
-    problem = NonlinearVariationalProblem(
-        residual_form=residual,
-        jacobian_form=jacobian,
-        solution=current,
-        bcs=_collect_bcs(constraints=constraints, bcs=bcs),
+    live, previous = fields.unwrap(current), fields.unwrap(previous)
+    if (live.function_space != previous.function_space
+            or np.shares_memory(live.x.array, previous.x.array)):
+        raise ValueError("Use distinct current and previous functions on the same space.")
+    procedure = procedures.implicit_euler(nonlinear=True)
+    problem = nonlinear(
+        residual, current, jacobian=jacobian, constraints=constraints, bcs=bcs,
         solver_options=solver_options,
         name=name,
         petsc_options_prefix=petsc_options_prefix,
-        procedure=procedure,
     )
+    problem.procedure = procedure
     return FirstOrderTransientStep(
         name=name,
         problem=problem,
-        current=current,
+        current=live,
         previous=previous,
         dt=float(dt),
         steps=int(steps),
@@ -1079,6 +1215,8 @@ def modal_analysis(
 
     from . import procedures
 
+    from .mechanics.modal import ModalAnalysisStep
+
     _require_study_analysis(study, "modal")
     return ModalAnalysisStep(
         name=name,
@@ -1095,6 +1233,77 @@ def modal_analysis(
         rigid_mode_tolerance=float(rigid_mode_tolerance),
         procedure=procedures.modal(),
     )
+
+
+def _effective_problem(terms, force, solution, bcs, options):
+    """Build either initial equilibrium or a Newmark corrector from the same terms."""
+    from dolfinx import has_petsc
+    from .backends._cudss import uses_cuda
+
+    rhs = None if force is None else force.expression
+    if not has_petsc or uses_cuda(options):
+        return _SerialEffectiveProblem(terms, rhs, solution, bcs, options)
+    lhs = sum(weight * form for form, weight, _, _ in terms if weight)
+    for form, _, weight, predictor in terms:
+        if weight:
+            term = weight * ufl.action(form, predictor)
+            rhs = -term if rhs is None else rhs - term
+    return LinearVariationalProblem(
+        fem.form(lhs), fem.form(rhs), solution, bcs, options  # jit-only: PETSc; serial binds each term above
+    )
+
+
+def second_order_transient_run(
+    system, *, current, initial_velocity=None, dt: float, steps: int,
+    constraints=(), bcs=None, update_load=None, solver_options=None,
+    progress=True, save_every=None, checkpoint_policy=None,
+    name: str = "second_order_transient",
+) -> ImplicitDynamicsStep:
+    """Advance M u_tt + C u_t + K u = F(t) by average-acceleration Newmark.
+
+    Pass operators.second_order_system(M, K, C, F) on one scalar or vector
+    space. Set current.value to u(0); initial_velocity is an interpolation
+    callable or same-space function (default zero). Fixed Dirichlet data
+    must match u(0) and have zero velocity. Omit F for free vibration.
+
+    Construction calls update_load(0.) and solves for the initial acceleration.
+    Only the load may vary. step.solve_result() registers the primary field.
+    Read derivatives from step.state.v.value and step.state.a.value, or pass
+    output="wave.xdmf" to solve_result to save all three fields together.
+    Quadratic energies assume symmetric mass and stiffness.
+    """
+    from .state import second_order_state
+    from ._second_order import initialize, fixed_load_update
+
+    if (not np.isfinite(dt) or dt <= 0 or isinstance(steps, bool)
+            or not isinstance(steps, (int, np.integer)) or steps <= 0):
+        raise ValueError("Expected finite dt > 0 and a positive integer number of steps.")
+    system.check()
+    value = fields.unwrap(current)
+    state = second_order_state(
+        value, displacement_name=value.name, velocity_name=f"{value.name}_t",
+        acceleration_name=f"{value.name}_tt",
+    )
+    supports = _collect_bcs(constraints=constraints, bcs=bcs)
+    initialize(system, state, fields.unwrap(initial_velocity), supports)
+    update = fixed_load_update(system, state, supports, update_load)
+    step = implicit_dynamics(
+        state=state, mass=system.M, damping=system.C, stiffness=system.K,
+        force=system.F, dt=dt, steps=steps, bcs=supports, update_load=update,
+        solver_options=solver_options, progress=progress, save_every=save_every,
+        checkpoint_policy=checkpoint_policy, name=name,
+    )
+    if update is not None:
+        update(0.)
+    terms = [(system.M.expression, 1., 0., None)]
+    if system.C is not None:
+        terms.append((system.C.expression, 0., 1., state.v.value))
+    terms.append((system.K.expression, 0., 1., value))
+    _effective_problem(
+        terms, system.F, state.a.value, step.problem.bcs, solver_options
+    ).solve()
+    state.rollback()
+    return step
 
 
 def implicit_dynamics(
@@ -1140,31 +1349,21 @@ def implicit_dynamics(
     af = selected.alpha_f
     beta = selected.beta
     gamma = selected.gamma
-    effective_expression = (
-        (1.0 - am) * mass.expression
-        + (1.0 - af) * gamma * dt * (0 if damping is None else damping.expression)
-        + (1.0 - af) * beta * dt**2 * stiffness.expression
-    )
     V = state.a.value.function_space
     u_predictor = fem.Function(V, name="DisplacementPredictor")
     v_predictor = fem.Function(V, name="VelocityPredictor")
     u_alpha_predictor = fem.Function(V, name="DisplacementAlphaPredictor")
     v_alpha_predictor = fem.Function(V, name="VelocityAlphaPredictor")
-    rhs = force.expression - am * ufl.action(
-        mass.expression,
-        state.a.value,
-    )
+    # Each term contributes to the effective matrix and the predictor force.
+    # Share the time-discretization coefficients between both assembly paths.
+    terms = [(mass.expression, 1.0 - am, am, state.a.value)]
     if damping is not None:
-        rhs -= ufl.action(damping.expression, v_alpha_predictor)
-    rhs -= ufl.action(stiffness.expression, u_alpha_predictor)
+        terms.append((damping.expression, (1.0 - af) * gamma * dt, 1., v_alpha_predictor))
+    terms.append((stiffness.expression, (1.0 - af) * beta * dt**2, 1., u_alpha_predictor))
     source_bcs = _collect_bcs(constraints=constraints, bcs=bcs)
     acceleration_bcs = _zero_kinematic_bcs(source_bcs)
-    problem = LinearVariationalProblem(
-        bilinear_form=fem.form(effective_expression),
-        linear_form=fem.form(rhs),
-        solution=state.a_next.value,
-        bcs=acceleration_bcs,
-        solver_options=solver_options,
+    problem = _effective_problem(
+        terms, force, state.a_next.value, acceleration_bcs, solver_options
     )
     return ImplicitDynamicsStep(
         name=name,
@@ -1323,14 +1522,6 @@ def _as_list(value) -> list:
     if isinstance(value, tuple):
         return list(value)
     return [value]
-
-
-def _describe_asset(asset) -> object:
-    if hasattr(asset, "as_dict"):
-        return asset.as_dict()
-    if hasattr(asset, "summary"):
-        return asset.summary()
-    return getattr(asset, "name", repr(asset))
 
 
 def _require_study_analysis(study, analysis: str) -> None:

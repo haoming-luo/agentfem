@@ -73,6 +73,48 @@ def test_result_manifest_uses_the_same_local_file_as_show(tmp_path):
         directory.result(manifest)
 
 
+def test_named_run_checks_only_its_registered_display_files(tmp_path, monkeypatch):
+    from agentfem import provenance
+
+    run = tmp_path / "001-earlier"
+    run.mkdir()
+    manifest, index, data = (run / name for name in ("result.json", "mesh.xdmf", "mesh.h5"))
+    index.write_text('<Xdmf><DataItem Format="HDF">mesh.h5:/p</DataItem></Xdmf>')
+    data.write_bytes(b"first")
+    extra = run / "unrelated.csv"
+    extra.write_bytes(b"other")
+    record = {"schema": "agentfem.simulation-result", "status": "completed",
+              "metadata": {"visualization": {"primary_artifact": "index"}},
+              "artifacts": {"index": index.name, "heavy": data.name, "report": extra.name}}
+    record["provenance_seal"] = provenance.seal_manifest(record, base=run, producer_version="test")
+    manifest.write_text(json.dumps(record))
+    directory = ResultDirectory(tmp_path)
+    read = []
+    digest = provenance._file_digest
+
+    def observe(path):
+        read.append(path)
+        return digest(path)
+
+    monkeypatch.setattr(provenance, "_file_digest", observe)
+    assert directory.result(manifest) == index
+    assert sorted(read) == sorted([index, data])
+    data.write_bytes(b"other")  # same size
+    with pytest.raises(ValueError, match="AFM-SEAL-004.*mesh.h5"):
+        directory.result(manifest)
+    assert directory.result(index) == index
+    data.write_bytes(b"first")
+    assert directory.result(manifest) == index
+    record["metadata"]["title"] = "changed"
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="AFM-SEAL-003"):
+        directory.result(manifest)
+    record["provenance_seal"]["seal_id"] = "changed"
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match="AFM-SEAL-002"):
+        directory.result(manifest)
+
+
 def test_reject_parent_and_symlink_escape(tmp_path):
     root = tmp_path / "project"
     root.mkdir()
@@ -192,3 +234,76 @@ def test_result_browser_root_uses_nearest_project(tmp_path):
     (project / "agentfem.toml").write_text("unused")
     assert result_browser_root(result) == project
     assert result_browser_root(result.parent) == result.parent
+
+
+def test_parallel_frame_checks_all_pieces_within_the_selected_run(tmp_path):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "results.pvd").write_text('<VTKFile><Collection><DataSet file="frame.pvtu"/></Collection></VTKFile>')
+    manifest = run / "result.json"
+    manifest.write_text(json.dumps({
+        "schema": "agentfem.simulation-result", "status": "completed",
+        "metadata": {"visualization": {"primary_artifact": "display"}},
+        "artifacts": {"display": "results.pvd"}}))
+    directory = ResultDirectory(tmp_path)
+    index = run / "frame.pvtu"
+
+    def pieces(last):
+        index.write_text('<VTKFile type="PUnstructuredGrid"><PUnstructuredGrid>'
+                         f'<Piece Source="p0.vtu"/><Piece Source="{last}"/>'
+                         '</PUnstructuredGrid></VTKFile>')
+
+    (run / "p0.vtu").touch()
+    pieces("p1.vtu")
+    with pytest.raises(FileNotFoundError):
+        directory.result(manifest)
+    (run / "p1.vtu").touch()
+    assert directory.result(manifest) == run / "results.pvd"
+    (tmp_path / "another.vtu").touch()
+    pieces("../another.vtu")
+    with pytest.raises(ValueError, match="inside"):
+        directory.result(manifest)
+    pieces("frame.pvtu")
+    with pytest.raises(ValueError, match="VTU"):
+        directory.result(manifest)
+
+
+def test_read_only_view_does_not_create_project_exports(tmp_path):
+    from agentfem._viewer_files import ViewerDownloads
+
+    exports = tmp_path / "viewer-exports"
+    downloads = ViewerDownloads(exports)
+    served = Path(downloads.directory)
+    try:
+        assert not exports.exists()
+        folder = exports / "view-1"
+        folder.mkdir(parents=True)
+        (folder / "view.json").write_text("{}")
+        (folder / "private.txt").write_text("not a download")
+        assert downloads.publish(folder) == "viewer-exports/view-1/"
+        assert [p.name for p in (served / "view-1").iterdir()] == ["view.json"]
+        downloads.forget(folder)
+        assert not (served / "view-1/view.json").exists()
+        assert (folder / "view.json").is_file()
+    finally:
+        downloads.close()
+    assert not served.exists()
+
+
+def test_viewer_rejects_redirected_exports(tmp_path):
+    from agentfem._viewer_files import ViewerDownloads
+
+    folder = tmp_path / "exports" / "view-1"
+    folder.mkdir(parents=True)
+    secret = tmp_path / "private"
+    secret.write_text("private")
+    try:
+        (folder / "figure.png").symlink_to(secret)
+    except OSError:
+        pytest.skip("File links unavailable")
+    downloads = ViewerDownloads(folder.parent)
+    try:
+        with pytest.raises(ValueError, match="symlinks"):
+            downloads.publish(folder)
+    finally:
+        downloads.close()

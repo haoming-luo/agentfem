@@ -82,6 +82,33 @@ def _deformable_reference_rows(pair, count):
                   'moving_projection_geometric_tangent_included': False}
 
 
+def _trace_body_rows(diagnostics, cell_nodes, cell_rows, coordinates, input_indices):
+    """Attribute assembled body rows only. A penalty belongs to its own operator."""
+    controllers = [item for report in diagnostics.values() for item in report["controllers"]]
+    # One connectivity scan for both physical and numerical rankings. Do not
+    # build an inverse mesh or retain per-cell data in a checkpoint.
+    selected = np.zeros(len(coordinates), dtype=bool)
+    for item in controllers:
+        selected[item["node_index"]] = True
+    cells, local = np.nonzero(selected[cell_nodes])
+    owners = cell_nodes[cells, local]
+    for item in controllers:
+        node = item["node_index"]
+        item["reference_coordinates"] = coordinates[node].tolist()
+        hits = owners == node
+        ids = cells[hits]
+        rows = cell_rows[ids, local[hits]]
+        total = float(rows.sum())
+        order = np.lexsort((input_indices[ids], -rows))[:3]
+        item["incident_cell_count"] = len(ids)
+        item["leading_body_cells"] = [
+            {"input_cell_index": int(input_indices[ids[i]]),
+             "center": coordinates[cell_nodes[ids[i]]].mean(axis=0).tolist(),
+             "body_row_fraction": float(rows[i]/total)}
+            for i in order if rows[i] > 0
+        ]
+
+
 def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
                               rigid_adapters, deformable, viscosity):
     from .._penalty_stability import penalty_stencil_row_sums
@@ -101,9 +128,9 @@ def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
         return np.column_stack([np.bincount(nodes.ravel(), weights=values[:, :, j].ravel(),
                                            minlength=count) for j in range(3)])
 
-    contributions = {'body_hourglass': assemble(
-        internal.cells.tangent_envelope_cell_row_majorant(
-            positive_modulus=policy.reference_modulus))}
+    body_rows = internal.cells.tangent_envelope_cell_row_majorant(
+        positive_modulus=policy.reference_modulus)
+    contributions = {'body_hourglass': assemble(body_rows)}
     # Protect declared traces, not just initially loaded rows: a new patch
     # can enter contact as the surface moves.
     protected = np.zeros(count, dtype=bool)
@@ -143,8 +170,13 @@ def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
     plan = plan_nodal_inertia(physical, stiffness_rows=contributions, damping_rows=damping,
         target_increment=policy.target_increment, safety_factor=policy.safety_factor)
     mass = FixedScaledInertia(internal.mass_diagonal, factor=plan.nodal_factors)
-    if mass.summary()['added_mass_ratio'] > policy.maximum_added_mass_ratio:
-        raise ValueError('Mass scaling exceeds its added-mass budget')
+    ratio = mass.summary()['added_mass_ratio']
+    if ratio > policy.maximum_added_mass_ratio:
+        raise ValueError(
+            f"AFM-MASS-BUDGET: target_increment={policy.target_increment:g} requires "
+            f"added_mass_ratio={ratio:.8g} across {plan.summary()['nodes_scaled']} nodes; "
+            f"exceeds its added-mass budget of {policy.maximum_added_mass_ratio:g}. "
+            "Review the target increment and Step dt together; mass was not applied.")
     diagnostics = {}
     coordinates = history.u.value.function_space.tabulate_dof_coordinates()
     for name, nodal_mass in (('physical_mass', physical),
@@ -154,10 +186,10 @@ def lower_initial_mass_scaling(policy, internal, history, *, dt, cohesive,
             requested_increment=dt, safety_factor=policy.safety_factor,
             initial_policy=policy if name == 'physical_mass' else None,
             _regions=(nodes, protected) if name == 'numerical_mass' else None)
-        for controller in diagnostic['controllers']:
-            controller['reference_coordinates'] = coordinates[controller['node_index']].tolist()
         diagnostic['node_identity_scope'] = 'current_serial_displacement_node_order'
         diagnostics[name] = diagnostic
+    _trace_body_rows(diagnostics, nodes, body_rows, coordinates,
+                     history.u.value.function_space.mesh.topology.original_cell_index)
     report = {**policy.summary(), 'plan': plan.summary(), 'operator_details': details,
               'increment_diagnostics': diagnostics,
               'maximum_unscaled_stiffness_rows': {key: float(row.max(initial=0))

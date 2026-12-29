@@ -1,0 +1,112 @@
+name: Windows native forms
+
+on:
+  push:
+    branches: [feat/056-native-forms]
+    paths:
+      - '.github/workflows/windows-native-forms.yml'
+      - 'src/agentfem/**'
+      - 'validation/portability/**'
+      - 'pyproject.toml'
+      - 'setup.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONNOUSERSITE: "1"
+  AGENTFEM_BUILD_NATIVE: "0"
+  MAMBA_ROOT_PREFIX: D:\af-mamba
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Resolve the native stack and build the forms
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          mkdir dist
+          Invoke-WebRequest 'https://conda.anaconda.org/conda-forge/win-64/micromamba-2.10.0-0.tar.bz2' -OutFile bootstrap.tar.bz2
+          if ((Get-FileHash bootstrap.tar.bz2).Hash -ne "6283f25f8142606d86e81a43c7103b5d4f1d5c2027e3f9d7326eff23b33930d8") { throw "bootstrap hash" }
+          tar -xjf bootstrap.tar.bz2 Library/bin/micromamba.exe
+          Copy-Item bootstrap.tar.bz2 dist/
+          $mm = (Resolve-Path Library/bin/micromamba.exe).Path
+          $prefix = "D:\af-build"
+          & $mm create -y -p $prefix --no-rc --override-channels -c conda-forge python=3.13 fenics-dolfinx=0.11 python-mumps=0.0.6 mumps-seq=5.8.2 numpy scipy h5py mpi4py matplotlib-base python-gmsh packaging pip "setuptools>=77" wheel
+          $lock = & $mm env export --no-rc -p $prefix --explicit
+          if ($lock -notcontains '@EXPLICIT' -or !($lock -match '/fenics-dolfinx-')) { throw "Missing explicit Windows lock" }
+          $lock | Set-Content -Encoding ascii dist/win-64.txt
+          & $mm run -p $prefix python -m pip wheel --no-deps --no-build-isolation --no-index -w dist .
+          $wheel = (Get-Item dist/agentfem-*.whl).FullName
+          & $mm run -p $prefix python -m pip install --no-deps --no-index $wheel
+          & $mm run -p $prefix python validation/portability/build_forms.py dist/forms-v1 --cache D:\af-jit
+          Copy-Item validation/portability/verify_installed.py dist/
+          Copy-Item validation/portability/verify_stiffness.py dist/
+          Copy-Item validation/portability/standard_projects.py dist/
+          Copy-Item validation/portability/shell_verification.py dist/
+          Copy-Item validation/portability/axisymmetric_verification.py dist/
+          Copy-Item validation/portability/periodic_verification.py dist/
+          & $mm run -p $prefix python validation/portability/standard_projects.py stage dist/standard-inputs
+          Copy-Item validation/portability/solid_verification.py dist/
+          Copy-Item validation/portability/heat_verification.py dist/
+          Copy-Item validation/portability/nonlinear_verification.py dist/
+          Copy-Item validation/portability/history_verification.py dist/
+          Copy-Item validation/portability/creep.py dist/
+          Copy-Item validation/portability/maxwell.py dist/
+          Copy-Item validation/portability/reaction.py dist/
+          Copy-Item validation/portability/j2.py dist/
+          Copy-Item validation/portability/tension.py dist/
+          Copy-Item validation/portability/transient.py dist/
+          Copy-Item validation/portability/Test-AgentFEM.cmd dist/
+          # Track A replaces the root pure wheel. Keep the host-specific
+          # arithmetic extension in a separate wheel for the shell replay.
+          $env:AGENTFEM_BUILD_NATIVE = "1"
+          & $mm run -p $prefix python -m pip wheel --no-cache-dir --no-deps --no-build-isolation --no-index -w dist/accelerated .
+          $native = (Get-Item dist/accelerated/agentfem-*.whl).FullName
+          & $mm run -p $prefix python -m pip install --no-deps --no-index --force-reinstall $native
+          & $mm run -p $prefix python -c "from agentfem import _hill_surface; print(_hill_surface.__file__)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-q1-inputs
+          path: dist/
+          if-no-files-found: error
+          retention-days: 5
+
+  consume:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      # No checkout, same package lock, different prefix, no activation or JIT cache.
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-q1-inputs
+          path: dist
+      - name: Run installed projects without a build environment
+        shell: cmd
+        run: call dist\Test-AgentFEM.cmd --ci
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-q1-results
+          path: |
+            dist/stiffness.json
+            dist/standard-results/
+            dist/evidence/*.json
+            dist/evidence/*.npz
+            dist/evidence/*/case.py
+            dist/evidence/*/outputs/*/result.json
+            dist/evidence/*/outputs/*/logs/
+            dist/evidence/*/outputs/*/temperature.*
+            dist/evidence/*/outputs/*/fields.*
+          if-no-files-found: warn
+          retention-days: 14

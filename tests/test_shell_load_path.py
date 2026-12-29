@@ -33,6 +33,20 @@ def advance(control, *, fail=None, duration=4., time_controls=(), start=3.):
     return run,history,attempts,factor
 
 
+def test_interrupt_restores_controls_without_retry():
+    tool = SimpleNamespace(value=2.)
+
+    def stop(t, dt):
+        raise KeyboardInterrupt
+
+    run, history, attempts, factor = advance(
+        steps.automatic(initial=.25), fail=stop, time_controls=[(tool, lambda t: t)])
+    with pytest.raises(KeyboardInterrupt):
+        run()
+    assert len(attempts) == 1 and not history
+    assert (factor.value, tool.value) == (0., 2.)
+
+
 def test_unit_clock_reaches_identical_stations_after_split():
     def segment(start, count):
         run, _, attempts, _ = advance(steps.fixed(count), start=start, duration=count)

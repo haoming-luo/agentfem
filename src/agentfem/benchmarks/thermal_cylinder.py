@@ -4,7 +4,6 @@
 from math import pi
 import numpy as np
 from mpi4py import MPI
-import ufl
 
 from .. import constitutive, eigenstrains, fields, mesh, models, results, studies, units
 from ..constitutive import elasticity
@@ -14,17 +13,23 @@ REFERENCE = 'https://www.solids4foam.com/tutorials/more-tutorials/solid-mechanic
 
 
 def thermal_cylinder_benchmark(*, radial_cells=16, angular_cells=64,
-                               metric_degree=6, output=None, comm=MPI.COMM_WORLD):
+                               metric_degree=6, field_degree=2, output=None, comm=MPI.COMM_WORLD):
     """Return analytical evidence and a standard Result from sequential Steps.
 
     Temperature and stress are solved, not prescribed from the reference.
-    Quadratic hexahedral geometry and fields use the existing mapped-grid API.
+    Geometry stays quadratic. Set field_degree=3 for cubic temperature and
+    displacement. The error integral is evaluated on the unsmoothed solution.
     """
     for name, value, minimum in (('radial_cells', radial_cells, 1),
                                   ('angular_cells', angular_cells, 2),
                                   ('metric_degree', metric_degree, 4)):
         if isinstance(value, (bool, np.bool_)) or not isinstance(value, (int, np.integer)) or value < minimum:
             raise ValueError(f'{name} must be an integer >= {minimum}.')
+    if (isinstance(field_degree, (bool, np.bool_))
+            or not isinstance(field_degree, (int, np.integer))
+            or field_degree not in (2, 3)):
+        raise ValueError("field_degree must be the integer 2 or 3.")
+    field_degree = int(field_degree)
     ri, ro, young, nu, alpha = .5, .7, 200.e9, .3, 1.e-5
 
     def mapping(p):
@@ -40,7 +45,7 @@ def thermal_cylinder_benchmark(*, radial_cells=16, angular_cells=64,
     material = constitutive.thermoelastic(young=young, poisson=nu, density=1.,
         thermal_expansion=alpha, conductivity=1., specific_heat=1., reference_temperature=300.)
     heat = models.create(study=studies.steady_heat_transfer(dimension=3), mesh=domain, units=units.si())
-    temperature = heat.field(fields.temperature(domain, degree=2, value=300.))
+    temperature = heat.field(fields.temperature(domain, degree=field_degree, value=300.))
     heat.material(material)
     heat.prescribed_temperature(temperature, on=inner, value=400.)
     heat.prescribed_temperature(temperature, on=outer, value=300.)
@@ -48,8 +53,8 @@ def thermal_cylinder_benchmark(*, radial_cells=16, angular_cells=64,
 
     study = studies.static_solid(dimension=3)
     solid = models.create(study=study, mesh=domain, units=units.si())
-    u = solid.field(fields.displacement(domain, degree=2))
-    target_temperature = solid.field(fields.temperature(domain, degree=2, value=300.))
+    u = solid.field(fields.displacement(domain, degree=field_degree))
+    target_temperature = solid.field(fields.temperature(domain, degree=field_degree, value=300.))
     solid.material(material)
     solid.fix(u, on=mesh.face(domain, axis='x', value=0., tag=3), component=0)
     solid.fix(u, on=mesh.face(domain, axis='y', value=0., tag=4), component=1)
@@ -82,42 +87,54 @@ def assess_thermal_cylinder(model, u, temperature, material, *, radii, temperatu
     delta = inner-outer
     if outer != material.reference_temperature:
         raise ValueError("The thermal-stress reference requires a stress-free outer temperature.")
-    x = ufl.SpatialCoordinate(domain)
-    r = ufl.sqrt(x[0]**2+x[1]**2)
-    er = ufl.as_vector((x[0]/r, x[1]/r, 0.))
-    et = ufl.as_vector((-x[1]/r, x[0]/r, 0.))
-    sigma = (elasticity.stress(u, material, study=study)
-             - elasticity.thermal_expansion_stress(temperature, material, study=study))
+    from ..constitutive.quadrature import QuadratureField
+    sites = QuadratureField.create(domain, name="audit", degree=metric_degree)
+    x = sites.owned_physical_points
+    weights = sites.owned_physical_weights().reshape(x.shape[:2])
+    r = np.hypot(x[..., 0], x[..., 1])
+    er = x.copy()
+    er[..., 2] = 0.
+    er /= r[..., None]
+    et = np.stack((-er[..., 1], er[..., 0], er[..., 2]), axis=-1)
+    sigma = sites.evaluate_owned(
+        elasticity.stress(u, material, study=study)
+        - elasticity.thermal_expansion_stress(temperature, material, study=study))
+    computed = sites.evaluate_owned(temperature.value)
     logarithm = np.log(ro/ri)
     factor = expansion*young*delta/(2.*(1.-poisson)*logarithm)
     common = ri**2/(ro**2-ri**2)*logarithm
-    radial = factor*(-ufl.ln(ro/r)-common*(1.-ro**2/r**2))
-    hoop = factor*(1.-ufl.ln(ro/r)-common*(1.+ro**2/r**2))
-    exact_temperature = outer+delta*ufl.ln(ro/r)/logarithm
-    dx = ufl.Measure('dx', domain=domain, metadata={'quadrature_degree': metric_degree})
+    radial = factor*(-np.log(ro/r)-common*(1.-ro**2/r**2))
+    hoop = factor*(1.-np.log(ro/r)-common*(1.+ro**2/r**2))
+    exact_temperature = outer+delta*np.log(ro/r)/logarithm
+
+    def normal(direction):
+        return np.einsum("...i,...ij,...j->...", direction, sigma, direction)
+
     def norm(value):
-        return results.l2_norm(value, measure=dx, comm=comm)
+        local = np.sum(weights*np.square(value))
+        return np.sqrt(comm.allreduce(local, op=MPI.SUM))
+
     if delta == 0.:
         # The analytical stress is exactly zero: relative error is undefined.
         # Use dimensional RMS errors, with an independent 1e-8 K numerical
         # budget propagated through the constrained thermoelastic modulus.
-        volume_root = norm(ufl.as_ufl(1.))
+        volume_root = norm(1.)
         temperature_budget = 1.e-8
         return Elasticity3DBenchmark('thermal_cylinder', REFERENCE, comm.size, {
-            'temperature_rms_error_K': norm(temperature.value-outer)/volume_root,
-            'stress_rms_Pa': norm(sigma)/volume_root,
+            'temperature_rms_error_K': norm(computed-outer)/volume_root,
+            'stress_rms_Pa': norm(np.linalg.norm(sigma, axis=(-2, -1)))/volume_root,
         }, {'temperature_rms_error_K': temperature_budget,
             'stress_rms_Pa': np.sqrt(3.)*young*abs(expansion)*temperature_budget/(1.-2.*poisson)},
             dict(kind='isothermal stress-free null test', radial_cells=radial_cells,
                  angular_cells=angular_cells, metric_degree=metric_degree))
     quantities = {
-        'temperature_relative_l2': norm(temperature.value-exact_temperature)/norm(ufl.as_ufl(delta)),
-        'radial_stress_relative_l2': norm(ufl.dot(er, sigma*er)-radial)/norm(radial),
-        'hoop_stress_relative_l2': norm(ufl.dot(et, sigma*et)-hoop)/norm(hoop),
+        'temperature_relative_l2': norm(computed-exact_temperature)/norm(delta),
+        'radial_stress_relative_l2': norm(normal(er)-radial)/norm(radial),
+        'hoop_stress_relative_l2': norm(normal(et)-hoop)/norm(hoop),
     }
     evidence = Elasticity3DBenchmark('thermal_cylinder', REFERENCE, comm.size, quantities,
         {name: .01 for name in quantities},
         dict(kind='unsmoothed volume L2', radial_cells=radial_cells, angular_cells=angular_cells,
-             geometry_degree=2, field_degree=2, metric_degree=metric_degree,
+             geometry_degree=2, field_degree=int(u.space.ufl_element().degree), metric_degree=metric_degree,
              temperature_reference='T_outer+(T_inner-T_outer)*log(ro/r)/log(ro/ri)', axial_condition='plane strain'))
     return evidence

@@ -134,12 +134,9 @@ class CompositeDistributedLoad:
         collective_call(prepare, comm=internal.comm, label="Composite load preparation")
 
     def assemble_vector(self):
-        from petsc4py import PETSc
+        from ..backends import _dual
 
-        internal = self.internal
-        vector = internal.displacement.x.petsc_vec.duplicate()
-
-        def local():
+        def local(values):
             scale = (
                 float(_constant(self.asset.scale, 1)[0])
                 if isinstance(self.asset, loads.AmplitudeLoad)
@@ -149,20 +146,10 @@ class CompositeDistributedLoad:
                 self.base.pressure if self.kind == "pressure" else self.base.value,
                 1 if self.kind == "pressure" else 3,
             )
-            with vector.localForm() as form:
-                form.set(0)
-                for ids, weight, normal in self.weights:
-                    force = -value[0] * normal if self.kind == "pressure" else value
-                    np.add.at(
-                        form.array.reshape(-1, 3), ids, scale * weight[:, None] * force
-                    )
+            for ids, weight, normal in self.weights:
+                force = -value[0] * normal if self.kind == "pressure" else value
+                np.add.at(
+                    values.reshape(-1, 3), ids, scale * weight[:, None] * force
+                )
 
-        try:
-            collective_call(local, comm=internal.comm, label="Composite load assembly")
-            vector.ghostUpdate(
-                addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE
-            )
-            return vector
-        except Exception:
-            vector.destroy()
-            raise
+        return _dual.assemble(self.internal.displacement, local, label="Composite load assembly")

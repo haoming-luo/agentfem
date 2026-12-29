@@ -117,4 +117,14 @@ def test_roundoff_at_planned_boundary_is_not_scientific_failure_or_pass():
     )
     assert result["classification"] == "roundoff_boundary"
     assert result["roundoff_boundary_nodes"] == 1
+    assert result["nodes_above_roundoff_band"] == 0
     assert not result["nonlinear_path_certified"]
+
+
+def test_strict_excess_and_roundoff_have_distinct_counts():
+    result = diagnose_nodal_increment(
+        [1., 1.], stiffness_rows={"body": [[np.nextafter(4., 5.), 0.], [5., 0.]]},
+        requested_increment=1., safety_factor=1.)
+    assert result["nodes_exceeding_supplied_bound"] == 2
+    assert result["nodes_above_roundoff_band"] == 1
+    assert result["roundoff_boundary_nodes"] == 1

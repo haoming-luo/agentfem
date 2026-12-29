@@ -4,8 +4,9 @@ Use the installed `agentfem-view --help` for available options. Open the recorde
 visualization artifact or its project with `agentfem-view /path/to/project`.
 When supported, pass a completed run's `result.json` to open its local
 primary field directly. For a live or paused run select a saved field file.
-The optional viewer dependencies are installed once with
-`python -m pip install 'agentfem[viewer]'`; do not reinstall a working environment.
+On native Windows, use the environment's `agentfem-view.cmd`. The Conda
+package already includes the viewer. For an existing standalone Python
+viewer environment, install `agentfem[viewer]` only if it is missing.
 No simulation or AI service is needed to view existing results.
 
 For an agent's embedded browser, add `--no-browser` and open the printed local

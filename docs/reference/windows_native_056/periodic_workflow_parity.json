@@ -1,0 +1,669 @@
+{
+  "source": "8fa6a8050732bfb619293ee03601fefd02ca6026",
+  "artifacts": {
+    "returned-runs-pwsh": {
+      "id": 17356915249,
+      "size_in_bytes": 60855,
+      "digest": "sha256:bd571d6be2c3992223fb6eb4c208a06fc50ce0da717844f1cb29bb9794a5b52f"
+    },
+    "native-install-candidate": {
+      "id": 17356411946,
+      "size_in_bytes": 17221528,
+      "digest": "sha256:53f8a42bb3305dbdd1aed7b7ac22a84f254f3f67943aed612673c51b10853abc"
+    },
+    "returned-runs-powershell": {
+      "id": 17356367491,
+      "size_in_bytes": 60896,
+      "digest": "sha256:7a315e8072f0d43e288fc29b01d7db9bb9274df514198915850c15ea5b4e9969"
+    },
+    "installed-inventory": {
+      "id": 17355824257,
+      "size_in_bytes": 8649289,
+      "digest": "sha256:f83fa0319445894585c5aa8a584b66d4e79dcf899cc2ef327edc9697b5098a0b"
+    }
+  },
+  "windows_ci": 50602423546,
+  "installed_inventory_zip_sha256": "f83fa0319445894585c5aa8a584b66d4e79dcf899cc2ef327edc9697b5098a0b",
+  "native_forms_commit": "f13513b9d4e0873e201866c8332b5779c4f6218b",
+  "native_forms_ci": 50598038482,
+  "native_forms_artifact": 17354133969,
+  "native_forms_zip_sha256": "6ba49dea8186bf2311839f96b27f7e3b982e33e956a49ef21adcbcadcb941904",
+  "mac_control_wheel_sha256": "9ec515b62a2efef55cb11a8b6bbc27e9fbd9efaa9b5599258a7d8cdad5d8ada8",
+  "comparison": "Windows x64 serial float64, installed vs Mac arm64 PETSc, installed",
+  "readback_mac": {
+    "pwsh": {
+      "verified": 4,
+      "tamper_rejected": 4
+    },
+    "powershell": {
+      "verified": 4,
+      "tamper_rejected": 4
+    }
+  },
+  "mac_supervised_vs_direct": {
+    "templates": {
+      "verified_exit": 7,
+      "compared": 160,
+      "largest_difference": 0.0
+    },
+    "projects": {
+      "verified_exit": 22,
+      "compared": 1391,
+      "largest_difference": 0.0
+    }
+  },
+  "templates": {
+    "exit_observed": 7,
+    "surveyed": 7,
+    "passed_full": 7,
+    "passed": [
+      {
+        "name": "dynamic-results",
+        "case_sha256": "10637725d337cf18ad90e00c1af60956f4d51e89c9d3159a68342a972990d133",
+        "frames": 3,
+        "field_arrays": 12,
+        "integration_point_arrays": 0,
+        "compared_entries": 37
+      },
+      {
+        "name": "heat-campaign",
+        "case_sha256": "0a8709aba9acc6f050de28073fc923a7466fbeff65ed8f1452b81d55d363d7fd",
+        "frames": 0,
+        "field_arrays": 0,
+        "integration_point_arrays": 0,
+        "compared_entries": 3
+      },
+      {
+        "name": "nonlinear-results",
+        "case_sha256": "b8a49941b5c3bea236e245f36cf3519693af7e2f777ee8306057e18b0ef94a86",
+        "frames": 5,
+        "field_arrays": 15,
+        "integration_point_arrays": 0,
+        "compared_entries": 38
+      },
+      {
+        "name": "static-results",
+        "case_sha256": "bc008059d5f8e236ebcb600bed2cc2da0f422cc0ab01e80a6f794b996ced8d5e",
+        "frames": 1,
+        "field_arrays": 3,
+        "integration_point_arrays": 0,
+        "compared_entries": 20
+      },
+      {
+        "name": "static-solid",
+        "case_sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 24
+      },
+      {
+        "name": "steady-heat",
+        "case_sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+        "frames": 1,
+        "field_arrays": 1,
+        "integration_point_arrays": 0,
+        "compared_entries": 8
+      },
+      {
+        "name": "structural-dynamics",
+        "case_sha256": "75b11cee05fd35fa982a81a654a8e3648d894059a5ea6567e23e3bcf7a3f5935",
+        "frames": 2,
+        "field_arrays": 8,
+        "integration_point_arrays": 0,
+        "compared_entries": 30
+      }
+    ]
+  },
+  "projects": {
+    "exit_observed": 22,
+    "surveyed": 26,
+    "passed_full": 22,
+    "passed": [
+      {
+        "name": "composite_tet_dynamics",
+        "case_sha256": "440d296fddc3a6bb137a0d58c74bebd7e4c660f86ee345feb48a9eddaf6e20ab",
+        "frames": 6,
+        "field_arrays": 42,
+        "integration_point_arrays": 0,
+        "compared_entries": 120,
+        "supporting_inputs": {
+          "agentfem.toml": "a887f2cb064705d4e467ecc6715cb4e84eb6bd99a84aa2ad337bab9bb422fbca"
+        }
+      },
+      {
+        "name": "creep_heat_feedback",
+        "case_sha256": "323d8d3e5b0a3c7307b5ae525bc7f2e1c927d75c4510f6f9cdb6f71d95ca1880",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 5,
+        "compared_entries": 81,
+        "supporting_inputs": {
+          "agentfem.toml": "b450570e6d859614f0407cec74b94fa9fb818522a51ba4e51f933821844cb1e9"
+        }
+      },
+      {
+        "name": "elliptic_plate",
+        "case_sha256": "38119ea201c36cbc2e0acf1ff448e86d803cbe28f4393fb39a02b24d7bec072c",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 22,
+        "supporting_inputs": {
+          "agentfem.toml": "d03166372957f20338648d1c53a3f7e032deb90cd0a431ae136ac28a2ab636a2"
+        }
+      },
+      {
+        "name": "explicit_nodal_pulse",
+        "case_sha256": "4c137a8df3a40cfb2b7ce4b1bca2ce2de24f2560621783474db49fcf5d017577",
+        "frames": 50,
+        "field_arrays": 200,
+        "integration_point_arrays": 0,
+        "compared_entries": 404,
+        "supporting_inputs": {
+          "agentfem.toml": "3aab33657649f0de0f2be9536c027cf87ef536fb826974c51e4108d1f4eaeec5"
+        }
+      },
+      {
+        "name": "extensions/reference_material/project",
+        "case_sha256": "1999650f35fdc88642711b0f61475202903a35d5a3ec0edda5a1dc21299d3e7b",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 21,
+        "supporting_inputs": {
+          "agentfem.toml": "af4be1fa3b9884f874c06adcb71100902e3066696cdfdc6aa1d2874ebfc4e426"
+        }
+      },
+      {
+        "name": "geometric_elastic_cantilever",
+        "case_sha256": "fd32bd08543f0962f3278c3cf0f0458a0a4708ed61507d8776133b21bba67af3",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 7,
+        "supporting_inputs": {
+          "agentfem.toml": "3b0a25d73d57e01cff45391046560192483676acdcb1d3ce7d499d1d0cf11a4f"
+        }
+      },
+      {
+        "name": "geometric_elastic_column",
+        "case_sha256": "00b4978046488f0b6c3ee194fc1ed478d2cb3b8d23ea5ca87f17cd40d51bf772",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 14,
+        "supporting_inputs": {
+          "agentfem.toml": "adda1780321d2097e1be00011535219594642f56a36450f13a2418b82c22d79f"
+        }
+      },
+      {
+        "name": "history_material",
+        "case_sha256": "0a6604d223c3d8f6d35129849e5a04a3705d313c38d2ec762a6cb4ee142905aa",
+        "frames": 16,
+        "field_arrays": 96,
+        "integration_point_arrays": 0,
+        "compared_entries": 150,
+        "supporting_inputs": {
+          "agentfem.toml": "2bc26e7662c68454dff5cbf7bbb4288fd2fbf2f06acb45dd6006457eda010f76",
+          "material.py": "48f6662e3d97e1e95ef9963a351e2e6e34e63952a9395e5a1592c18772a32035"
+        }
+      },
+      {
+        "name": "imperfect_column",
+        "case_sha256": "eadf3e899b812dfa3f5ddfaf7f762c5459a864ccd52cb195d8db8cbd32f93530",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 14,
+        "supporting_inputs": {
+          "agentfem.toml": "2ad8eb8d9d15faec4c8415a093e7c7cb714c6938e31e7c85b3e86a0cd6e30fe1"
+        }
+      },
+      {
+        "name": "linear_buckling_column",
+        "case_sha256": "84003cf4f30588b2f6bca5b8201eeffec6c4dabff4b1f45c7db03668f8d2f27c",
+        "frames": 1,
+        "field_arrays": 4,
+        "integration_point_arrays": 0,
+        "compared_entries": 11,
+        "supporting_inputs": {
+          "agentfem.toml": "7a4b014499caa0654145296f38602ead6f3699dc62163c493e85d45ec3b4ff09"
+        }
+      },
+      {
+        "name": "norton_constant_load",
+        "case_sha256": "64b3e762edf5600edcb3fef3e312213fe636576b12c703df1c5762852b837515",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 46,
+        "supporting_inputs": {
+          "agentfem.toml": "493eb4719d2b64ca7c8e08340aae5a609c05f7c04b654e93d2401501a9e8eb08"
+        }
+      },
+      {
+        "name": "norton_relaxation",
+        "case_sha256": "14b9c4fcc052520530f9588e5a51debef191f5bd4a54148db97e413c44e4d9e5",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 52,
+        "supporting_inputs": {
+          "agentfem.toml": "eeb6c6dbcf3158d1c64d9c2bb5c730d3e53536bbe41226e2319912bd04d73026"
+        }
+      },
+      {
+        "name": "reversible_creep_heat",
+        "case_sha256": "13f4585ddbcafda90a46156cf583769f3c46c74158bd81510e44ef90ebc63c02",
+        "frames": 1,
+        "field_arrays": 10,
+        "integration_point_arrays": 6,
+        "compared_entries": 87,
+        "supporting_inputs": {
+          "agentfem.toml": "3588164936a0152a0937cc87901b17e9013da43aca5dd22b0b82f428e026766b"
+        }
+      },
+      {
+        "name": "shallow_arch_arc_length",
+        "case_sha256": "935f60cf5cbddc71f3ddea12441dae5513c225ae2cefc2d81e85860dfcbd1ded",
+        "frames": 1,
+        "field_arrays": 2,
+        "integration_point_arrays": 0,
+        "compared_entries": 12,
+        "supporting_inputs": {
+          "agentfem.toml": "deb198372db1c3dd042668c4bff62171f19a5c5a0e9cf9f1b5bcbe668ee62572"
+        }
+      },
+      {
+        "name": "shell_edge_bending",
+        "case_sha256": "34c77fa3d85765ba579f3ba094ef5835cf98749dc09465fcbd1449698f7adc54",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 0,
+        "compared_entries": 17,
+        "supporting_inputs": {
+          "agentfem.toml": "48830a56f93c99e96e8dd5b1f64c9b1c1d3c10df4119a273d192227b0c9d0c12"
+        }
+      },
+      {
+        "name": "small_strain_relaxation",
+        "case_sha256": "dc8dafb304339dfc6b663db2143de8001db7a5768a26591eedc73aac4865ca6b",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 2,
+        "compared_entries": 18,
+        "supporting_inputs": {
+          "agentfem.toml": "020fc5fa0754d6d6b2058ed3d5265344164dcda6e5ac00c40138e0f14ad868b3",
+          "material.py": "d1f7b1b947dc92d7e503914c92535c58b7ba95f2b3f2311af644ff6b272d8d8f"
+        }
+      },
+      {
+        "name": "tabulated_j2",
+        "case_sha256": "dbe179ac5f5d67cb66fb2bb38fe6ac47ad83a02b55a9f32eaa8335f46169d055",
+        "frames": 1,
+        "field_arrays": 7,
+        "integration_point_arrays": 4,
+        "compared_entries": 45,
+        "supporting_inputs": {
+          "agentfem.toml": "b727f7441622f4dcb8cbad507c2e7a3610f7b323329c82f071fc6eedb372bf31"
+        }
+      },
+      {
+        "name": "thermal_creep_hold",
+        "case_sha256": "377216e49832f5b6889572135dfc3c845ed828fb09c65c24c668b09c25f8890b",
+        "frames": 1,
+        "field_arrays": 8,
+        "integration_point_arrays": 4,
+        "compared_entries": 53,
+        "supporting_inputs": {
+          "agentfem.toml": "4ab0bb94606d457a8c571426c4fcc316d8ec3eee0e8a7e0ecd9e3d5dfd430eb6"
+        }
+      },
+      {
+        "name": "thermal_creep_life",
+        "case_sha256": "d2e7ccba3731b79cf7c9f76291b791ef16807743f55e1172f429de4f848af0ac",
+        "frames": 1,
+        "field_arrays": 8,
+        "integration_point_arrays": 4,
+        "compared_entries": 79,
+        "supporting_inputs": {
+          "agentfem.toml": "92b9a0debc9e20dce564bfc4ab6e2d5657334797ec4507855262683ffa102b55"
+        }
+      },
+      {
+        "name": "thermal_cyclic_creep",
+        "case_sha256": "6d06312bee63d333aba4c88ba8db295cf91b2ed3009468f9575dabc8a0f990d8",
+        "frames": 1,
+        "field_arrays": 10,
+        "integration_point_arrays": 7,
+        "compared_entries": 86,
+        "supporting_inputs": {
+          "agentfem.toml": "981d62fa07cccabe36dbdc3ed685c124afcc4373c7e6ed393d4f8d8a4d1de726"
+        }
+      },
+      {
+        "name": "thermal_cylinder",
+        "case_sha256": "3e14811a39fc86e7936eb80719d3e24b24116368fbd4e50ba58d62fff59aa46b",
+        "frames": 1,
+        "field_arrays": 9,
+        "integration_point_arrays": 0,
+        "compared_entries": 23,
+        "supporting_inputs": {
+          "agentfem.toml": "6a8af4e01c4f59188304dbb9fe1c2ed4a086d0a0262d57a8e2fd51f7ce865060"
+        }
+      },
+      {
+        "name": "reentrant_honeycomb",
+        "case_sha256": "d476411f3f64555ed4a7a2b994afdbbebafb2db406769db5edf66a4fd383f4de",
+        "frames": 1,
+        "field_arrays": 5,
+        "integration_point_arrays": 0,
+        "compared_entries": 29,
+        "supporting_inputs": {
+          "agentfem.toml": "a40261cb1b9969682d89de3d5d2bb10f72f606f061d5e6278ed88339696fcd3c"
+        }
+      }
+    ],
+    "blocked": [
+      {
+        "name": "nafems_creep_cylinder",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "numisheet93_draw_bend",
+        "scope": "partial",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      },
+      {
+        "name": "numisheet93_square_cup",
+        "scope": "partial",
+        "stage": "run",
+        "first_code": "timeout"
+      },
+      {
+        "name": "spatial_shell_press",
+        "scope": "full",
+        "stage": "run",
+        "first_code": "AFM-FORM-UNSUPPORTED"
+      }
+    ]
+  },
+  "max_absolute_delta": {
+    "history_all_frames_displacement": 2.1510571102112408e-16,
+    "history_all_frames_age_s": 4.440892098500626e-16,
+    "history_all_frames_Q": 3.7470027081099033e-16,
+    "history_all_frames_P": 1.5276668818842154e-13,
+    "history_all_frames_S": 1.6697754290362354e-13,
+    "honeycomb_effective_stiffness": 5.929479129918036e-12,
+    "honeycomb_poisson_ratios": 5.797584634592567e-13,
+    "honeycomb_apparent_poisson_ratio": 2.69340105774063e-13,
+    "template_temperature_K": 3.097966327914037e-11,
+    "dynamic_tip_m": 8.470329472543003e-22,
+    "neo_hookean_reaction_N": 1.4370016288012266e-09,
+    "neo_hookean_displacement_m": 9.792514021889076e-16,
+    "neo_hookean_cauchy_stress_Pa": 1.7967972209430594e-09,
+    "standard_project_temperature_K": 4.7123194235609844e-11,
+    "tabulated_j2_point_stress_Pa": 3.725290298461914e-07,
+    "critical_factors": 4.2290260182653583e-10,
+    "imperfection_lateral_response": 8.86101525487959e-09,
+    "shallow_arch_factor_vs_deflection": 1.1379786002407855e-15,
+    "pulse_sensor_mm": 9.159339953157541e-16,
+    "composite_tet_displacement_m": 8.673617379884035e-18,
+    "thermal_cylinder_stress_Pa": 0.0007722377777099609
+  },
+  "comparison_scope": {
+    "templates_direct": 7,
+    "projects_direct": 21,
+    "projects_shared_mesh": [
+      "reentrant_honeycomb"
+    ],
+    "direct_honeycomb": {
+      "comparison": "Independently generated Gmsh meshes, descriptive only. No pointwise claim.",
+      "periodic/poisson_ratios/None": {
+        "mac": [
+          [
+            0.0,
+            -1.4325220574283364
+          ],
+          [
+            -0.5904804624392593,
+            0.0
+          ]
+        ],
+        "windows": [
+          [
+            0.0,
+            -1.4325070255618846
+          ],
+          [
+            -0.5904676258593914,
+            0.0
+          ]
+        ],
+        "max_abs_difference": 1.5031866451797882e-05
+      },
+      "periodic/effective_stiffness/None": {
+        "mac": [
+          [
+            51.23047257332207,
+            -30.250593201949258,
+            0.0002184227416952542
+          ],
+          [
+            -30.250593201949183,
+            21.11701744022293,
+            -0.000216249775224015
+          ],
+          [
+            0.0002184227418846857,
+            -0.0002162497749452134,
+            0.2893924927647732
+          ]
+        ],
+        "windows": [
+          [
+            51.230297013028704,
+            -30.249831790140757,
+            0.000194151311309069
+          ],
+          [
+            -30.249831790140686,
+            21.116707447923513,
+            -2.6382995521901174e-05
+          ],
+          [
+            0.000194151311325972,
+            -2.6382995487200247e-05,
+            0.28937906625446014
+          ]
+        ],
+        "max_abs_difference": 0.000761411808500867
+      },
+      "quantity/right_reaction/None": {
+        "mac": 0.04444854390919833,
+        "windows": 0.0444570163086231,
+        "max_abs_difference": 8.472399424773458e-06
+      },
+      "quantity/strain_energy/None": {
+        "mac": 0.00011548070455742306,
+        "windows": 0.00011550271649881718,
+        "max_abs_difference": 2.201194139411593e-08
+      },
+      "quantity/apparent_poisson_ratio/None": {
+        "mac": -1.302608043206549,
+        "windows": -1.3025994250165729,
+        "max_abs_difference": 8.618189976106194e-06
+      },
+      "finite_array.xdmf/0/points": {
+        "mac": 8588,
+        "windows": 8624
+      },
+      "finite_array.xdmf/0/Triangle_6": {
+        "mac": 3466,
+        "windows": 3484
+      }
+    },
+    "shared_mesh_inputs": {
+      "inputs": {
+        "agentfem.toml": "a40261cb1b9969682d89de3d5d2bb10f72f606f061d5e6278ed88339696fcd3c",
+        "case.py": "d476411f3f64555ed4a7a2b994afdbbebafb2db406769db5edf66a4fd383f4de"
+      },
+      "meshes": [
+        {
+          "dimension": 2,
+          "sha256": "87314b974dcdb36836b73682105a0cba473b906aac8a42c14de59a1f863d0d26"
+        },
+        {
+          "dimension": 2,
+          "sha256": "219a4e6faa7f229f6e5d637be08ee0ca8f95b4eead74521e52f0f82ea7d68033"
+        }
+      ]
+    },
+    "shared_mesh_absolute_deltas": {
+      "periodic/effective_stiffness/None": 5.929479129918036e-12,
+      "periodic/compliance/None": 9.701572878384468e-12,
+      "periodic/young_moduli/None": 2.539746191132508e-11,
+      "periodic/poisson_ratios/None": 5.797584634592567e-13,
+      "periodic/shear_moduli/None": 8.124056982694583e-13,
+      "periodic/cell_volume/None": 2.220446049250313e-15,
+      "periodic/solid_fraction/None": 1.1102230246251565e-16,
+      "finite_array.xdmf/0/time": 0.0,
+      "finite_array.xdmf/0/points": 8.881784197001252e-16,
+      "finite_array.xdmf/0/Triangle_6": 0.0,
+      "finite_array.xdmf/0/Node/U": 1.1217676093577822e-13,
+      "finite_array.xdmf/0/Node/UMAG": 1.1001095867602118e-13,
+      "finite_array.xdmf/0/Cell/S": 1.2194790316444326e-11,
+      "finite_array.xdmf/0/Cell/E": 1.2008531782891144e-14,
+      "finite_array.xdmf/0/Cell/MISES": 1.0773770764416213e-11,
+      "scale/force": 4.353462035311395e-12,
+      "quantity/external_force_resultant/None": 0.0,
+      "quantity/reaction_force_resultant/None": 6.199748149477373e-13,
+      "quantity/provider_reaction_force_resultant/None": 0.0,
+      "quantity/force_balance_residual/None": 6.199748149477373e-13,
+      "quantity/relative_force_balance_error/None": 1.1373212184952626e-12,
+      "quantity/strain_energy/None": 1.7913865920163308e-15,
+      "quantity/natural_load_work/None": 0.0,
+      "quantity/prescribed_motion_work/None": 5.160260239944758e-16,
+      "quantity/provider_constraint_work/None": 0.0,
+      "quantity/external_work/None": 5.160260239944758e-16,
+      "quantity/energy_balance_error/None": 2.3074126160108066e-15,
+      "quantity/apparent_poisson_ratio/None": 2.69340105774063e-13,
+      "quantity/right_reaction/None": 1.986188991054405e-13
+    }
+  },
+  "windows_controls": {
+    "array_apparent_nu": -1.3025994250165729,
+    "periodic_nu_xy": -1.4325070255618846,
+    "max_periodic_relative_error": 0.0,
+    "max_hill_mandel_relative_error": 3.805557619640097e-12,
+    "first_factor": 0.5131443531364188,
+    "euler_relative_error": 0.0017460498080567044,
+    "largest_eigenpair_relative_residual": 4.347665076283104e-10,
+    "arch_steps": 80,
+    "arch_peak_equilibrium_residual": 8.529599846281845e-09,
+    "pulse_steps": 1222,
+    "pulse_max_absolute_energy_defect_over_peak_work": 3.2408547307976294e-06
+  },
+  "installed_accelerators": {
+    "pwsh": [
+      "hex_arithmetic",
+      "hill_surface"
+    ],
+    "powershell": [
+      "hex_arithmetic",
+      "hill_surface"
+    ]
+  },
+  "installation": {
+    "pwsh": {
+      "shell": "7.6.11",
+      "channel": "tuna",
+      "packages": 221,
+      "install_seconds": 66.4621125,
+      "prerequisites": [
+        "unsupported",
+        "unsupported",
+        "unknown"
+      ],
+      "concurrent_install_rejected": true,
+      "previous_generation_ready": true,
+      "supervised_timeout_seconds": 2.3276929,
+      "repair": "offline"
+    },
+    "powershell": {
+      "shell": "5.1.26100.34029",
+      "channel": "conda-forge",
+      "packages": 221,
+      "install_seconds": 43.0619,
+      "prerequisites": [
+        "unsupported",
+        "unsupported",
+        "unknown"
+      ],
+      "concurrent_install_rejected": true,
+      "previous_generation_ready": true,
+      "supervised_timeout_seconds": 2.2661604,
+      "repair": "offline"
+    }
+  },
+  "windows_catalogue_counts": {
+    "step_providers": 31,
+    "constitutive": 21,
+    "mesh_cells": 15
+  },
+  "coverage": {
+    "full_verified": [
+      "composite_tet_dynamics",
+      "creep_heat_feedback",
+      "elliptic_plate",
+      "explicit_nodal_pulse",
+      "extensions/reference_material/project",
+      "geometric_elastic_cantilever",
+      "geometric_elastic_column",
+      "history_material",
+      "imperfect_column",
+      "linear_buckling_column",
+      "norton_constant_load",
+      "norton_relaxation",
+      "reentrant_honeycomb",
+      "reversible_creep_heat",
+      "shallow_arch_arc_length",
+      "shell_edge_bending",
+      "small_strain_relaxation",
+      "tabulated_j2",
+      "thermal_creep_hold",
+      "thermal_creep_life",
+      "thermal_cyclic_creep",
+      "thermal_cylinder"
+    ],
+    "partial_verified": [],
+    "unverified": [
+      "nafems_creep_cylinder",
+      "numisheet93_draw_bend",
+      "numisheet93_square_cup",
+      "spatial_shell_press"
+    ]
+  },
+  "mac_control_scope": "Installed reference with identical package sources. The capture and replay drivers are external validation tools.",
+  "mac_mpi_controls": {
+    "axisymmetric_ranks": 2,
+    "periodic_restart_ranks": [
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        1
+      ]
+    ],
+    "phases": [
+      1,
+      2
+    ]
+  }
+}

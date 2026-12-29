@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import numpy as np
 
+from ._model_support import describe as _describe
 from . import constraints as constraint_api
 from . import loads as load_api
+from ._thermal_facets import thermal_terms
 
 
 def linear_static(
@@ -39,7 +41,8 @@ def linear_static(
         update_at_step_end(1.0)
 
     if getattr(model.study, "is_heat_transfer", False):
-        boundary_stiffness, boundary_source = _thermal_boundary_terms(model, target)
+        boundaries, loads = thermal_terms(model, include_loads=F is None)
+        boundary_stiffness, boundary_source = _thermal_boundary_terms(boundaries, target)
         if K is None:
             K = model.conduction(target)
         if boundary_stiffness:
@@ -51,8 +54,8 @@ def linear_static(
             )
         if F is None:
             sources = []
-            if model.loads:
-                sources.append(model.external_force(target))
+            if loads:
+                sources.append(model.external_force(target, loads=loads))
             sources.extend(boundary_source)
             F = (
                 operators.combine(*sources, name="Q", kind="thermal_source")
@@ -303,7 +306,8 @@ def heat_transfer(
     if isinstance(stiffness, ufl.Form):
         stiffness = operators.from_ufl(stiffness, name="K", role="matrix")
     operators.first_order_system(capacity, stiffness, Q).check()
-    boundary_stiffness, boundary_source = _thermal_boundary_terms(model, target)
+    boundaries, loads = thermal_terms(model, include_loads=Q is None)
+    boundary_stiffness, boundary_source = _thermal_boundary_terms(boundaries, target)
     if boundary_stiffness:
         stiffness = operators.combine(
             stiffness,
@@ -312,8 +316,8 @@ def heat_transfer(
             kind="conduction_and_exchange",
         )
     source = Q
-    if source is None and model.loads:
-        source = model.external_force(target)
+    if source is None and loads:
+        source = model.external_force(target, loads=loads)
     if boundary_source:
         source = operators.combine(
             *((() if source is None else (source,)) + tuple(boundary_source)),
@@ -422,7 +426,8 @@ def _nonlinear_heat_transfer(
     outward_forms = []
     boundary_sources = []
     unsupported = []
-    for boundary in model.boundary_models:
+    boundaries, loads = thermal_terms(model, include_loads=Q is None)
+    for boundary in boundaries:
         if hasattr(boundary, "residual"):
             residual += boundary.residual(temperature, test)
             if hasattr(boundary, "outward_heat_rate_form"):
@@ -438,8 +443,8 @@ def _nonlinear_heat_transfer(
         )
 
     source = Q
-    if source is None and model.loads:
-        source = model.external_force(target)
+    if source is None and loads:
+        source = model.external_force(target, loads=loads)
     if source is not None:
         residual -= getattr(source, "expression", source)
     monitor_source = source
@@ -477,17 +482,17 @@ def _nonlinear_heat_transfer(
     )
 
 
-def _thermal_boundary_terms(model, target):
+def _thermal_boundary_terms(boundaries, target):
     stiffness = []
     source = []
     unsupported = []
-    for item in model.boundary_models:
+    for item in boundaries:
         if hasattr(item, "operator") and hasattr(item, "source"):
             stiffness.append(item.operator(target))
             source.append(item.source(target))
         else:
             unsupported.append(getattr(item, "name", type(item).__name__))
-    if unsupported and getattr(model.study, "is_heat_transfer", False):
+    if unsupported:
         raise ValueError(
             f"Heat-transfer steps cannot consume these boundary models: {unsupported}."
         )
@@ -556,16 +561,6 @@ def _linear_static_result_units(model) -> dict[str, str | None]:
         "E_MECH": "1",
         "E_MATERIAL": "1",
     }
-
-
-def _describe(item):
-    if item is None:
-        return None
-    if hasattr(item, "summary"):
-        return item.summary()
-    if hasattr(item, "as_dict"):
-        return item.as_dict()
-    return getattr(item, "name", repr(item))
 
 
 __all__ = ()

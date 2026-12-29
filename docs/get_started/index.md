@@ -5,36 +5,65 @@ description: "Set up an AgentFEM environment, create a first project and inspect
 
 # Getting started
 
-Start with a small 2D cantilever. If AgentFEM is already installed, go
-straight to [your first project](#first-project).
+[中文快速入门](zh.md)
+
+The first project models a cantilever under a downward load. If the solver
+is already installed, skip to [First project](#first-project).
 
 ## Let your agent install it
 
-Give your agent this prompt; add “use the mirror channel / 走镜像通道” if desired:
+Copy this prompt into an agent that can run commands on your computer.
 
 ```text
-Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json.
-Reuse a working FEniCSx environment, or install AgentFEM and FEniCSx together.
-Stop when the environment is ready. Ask before running an example.
+Install AgentFEM using https://haoming-luo.github.io/agentfem/agentfem.json
+Reuse a compatible environment if available. For a new Windows x64 install,
+use native Conda. Run the health check and report the version, environment
+path and solver readiness. Stop before creating a project.
 ```
 
-Prefer manual setup? Use [installation](../getting_started.md), or the
-[Windows WSL/Ubuntu route](../windows_agent_installation.md). After installation,
-check the environment once with `agentfem doctor`. On WSL, prepare
-`agentfem workspace --protect` once and keep projects in `~/AgentFEMProjects`.
+For the Tsinghua University (TUNA) mirror, add **“Use the mirror channel.”**
+Use one source throughout the installation.
 
-Installation is complete when the environment is ready. You can stop here.
-Your agent may offer a first example; it should wait for your choice.
+| Platform | Manual setup |
+| --- | --- |
+| Windows x64 | [Native solver and viewer](../windows_agent_installation.md#native-windows-conda). No WSL or compiler required. |
+| Linux, macOS or WSL2 | [PETSc and MPI](../getting_started.md#prepare-the-numerical-environment). On WSL2, run `agentfem workspace --protect` once. |
+
+The installation is complete when `doctor` confirms the solver is ready.
+Creating a project is optional.
 
 ## First project
 
-When you want to try a small model, run these commands from your project directory:
+Start in a writable directory that does not already contain a folder named
+`beam`. Choose the commands for your platform.
+
+### Windows PowerShell
+
+Use `$prefix` from the [Windows health check](../windows_agent_installation.md#native-windows-conda).
+In a new window, set it to the full environment path reported at installation.
+
+```powershell
+$afm = Join-Path $prefix 'agentfem.cmd'
+& $afm init beam --template static-solid
+if ($LASTEXITCODE -ne 0) { throw "Could not create the beam project" }
+Set-Location -LiteralPath .\beam
+& $afm run --name baseline
+```
+
+The remaining examples use `agentfem` as shorthand. In PowerShell, use
+`& $afm` instead. For example, run `& $afm check` to check your edits.
+
+### Linux, macOS and WSL2
+
+Run these commands in the activated environment.
 
 ```bash
 agentfem init beam --template static-solid
 cd beam
 agentfem run --name baseline
 ```
+
+### Read the result
 
 The summary shows the result path and `displacement_max_abs` in metres.
 This is the largest absolute displacement component over all displacement
@@ -44,7 +73,10 @@ name, entrypoint and output location.
 
 ## View and change the result
 
-Open the reported XDMF file in ParaView, keeping the HDF5 file next to it.
+On Windows, run `& "$prefix\agentfem-view.cmd" .\outputs\001-baseline`
+from the `beam` directory to open the saved run in the included viewer.
+
+On any platform, you can open the reported XDMF file in ParaView, keeping the HDF5 file next to it.
 Apply **Warp By Vector** once to the reference geometry using displacement.
 The left edge should stay fixed and the loaded right edge should move down.
 
@@ -58,15 +90,21 @@ outputs/001-baseline/
 └── logs/                case logs when running with --json
 ```
 
-Edit the load or material in `case.py` and run `agentfem run --name trial`
-for a separate result. To check edits without solving, use `agentfem check`.
+In `case.py`, change only the vertical traction in `model.traction` from
+`-1.0e6` to `-5.0e5` Pa. Run `agentfem run --name trial` (PowerShell
+`& $afm run --name trial`). The new result goes in `outputs/002-trial`.
+
+To check edits without solving, use `agentfem check`.
 To revisit the baseline, use `agentfem show outputs/001-baseline`.
 Add `--files` to list the registered artifacts.
 
 ## Check what matters
 
-For this linear model, halving the traction should halve
-`displacement_max_abs` if nothing else changes. For a tip probe and support
+In this linear model, halving the traction halves the displacement.
+For the default mesh, expect `displacement_max_abs` to drop from about
+**0.4274 mm** to **0.2137 mm**. Multiply the reported values in metres by 1,000 to compare.
+
+For a tip probe and support
 reaction, the [3D static-results template](../workflow_usability.md#find-a-task-and-use-its-installed-project)
 records both. It is a different model from this 2D plane-strain example.
 

@@ -1,7 +1,335 @@
 # AgentFEM product roadmap
 
-Updated 2026-12-16. This page owns current priorities, not historical run logs.
+## 0.6.2 candidate · verified PDE extensions and optional GPU execution
 
+**Give an agent a new equation, boundary data and a checkable target.**
+It should be able to produce a readable, runnable case using installed help
+alone. Prefer a physical Study, then existing operators. Supply only the
+missing weak terms. Keep the physical assumptions and acceptance criteria
+in the case. Keep assembly, differentiation, state transitions, results
+and verification in the platform. No per-equation solver or new Step family.
+
+| Gate | Deliverable | Acceptance |
+| --- | --- | --- |
+| P0 · Find the right level | [Installed guidance](guide/ufl_adoption.md) for the [eleven benchmark families](pdeagent_bench.md#boundaries-of-the-adapter). | Bilingual queries resolve to a physical workflow or operator recipe. Check imports and execute snippets. Distinguish available building blocks from verified solves. |
+| P0 · Compose fields | Stationary and time-dependent coupled nonlinear scalars on the same interfaces. | Check both fields against independent solutions, read back every saved frame, reject a reversed flux despite convergence. Force a failed increment, compare restart with continuous execution and reject swapped component order. |
+| P0 · Independent first use | A fresh agent receives a new coupled problem and only the installed package. | No repository lookup, custom assembly, time loop or solver. Check field errors and refinement against predeclared tolerances. Repeat with changed data. Publish and reopen the exact run. |
+| P0 · Qualify targets | Test the same case on the frozen installation and retain existing Study regressions. | Compare serial and two-rank results. On native Windows run supported forms and reject missing signatures before state advances. No silent JIT, target switch or changed physics. |
+| P0 · Extend without desktop compilation | [Preflight all reviewed integrals](guide/ufl_adoption.md#adding-reviewed-weak-forms-on-windows), including tangents and checks. | Compile only missing keys on a matching builder. On another Windows runner verify the independent digest, reject conflicts, install once, reuse in a fresh process and compare all fields with both PETSc targets. |
+| P1 · Broaden coverage | Vector–scalar systems, pressure references, second-order transients and split fourth-order problems. | Promote each path only with a reference solution, constraint or balance check and a failing control. Reuse existing flow, dynamics and split operators. |
+
+**Evidence so far.** The [first-use study](guide/ufl_adoption.md#first-use-verification-on-an-installed-package)
+tested a linear pair and a separate nonlinear transient on one Mac.
+The [combined numerical check](guide/ufl_adoption.md#combined-check-two-nonlinear-transient-fields)
+passed on one and two Mac PETSc ranks. A [blind three-field test](guide/ufl_adoption.md#blind-test-three-reacting-fields)
+now exercises a new agent on a coupled nonlinear transient, including
+a changed coefficient and a wrong equation that still conserves the total.
+The [mixed-system checks](guide/ufl_adoption.md#mixed-fields-pressure-references-and-fourth-order-equations)
+cover continuous vector–scalar fields, pressure gauges in closed Stokes
+flow and a Navier biharmonic split. The [cross-target workload](guide/ufl_adoption.md#adding-reviewed-weak-forms-on-windows)
+now checks incremental installation on a second Windows runner and
+compares every fine-grid field, not just summary errors. The
+[second-order transient gate](guide/ufl_adoption.md#second-order-transients)
+adds a blind damped-wave case, independent space and time refinement,
+and a wrong damping coefficient that a displacement-only check misses.
+The [restart check](guide/ufl_adoption.md#resume-a-second-order-problem)
+compares the actual continuation frames, rejects a changed input and
+reopens the selected result even after a later failure. Track checkpoint
+fidelity separately from errors against the analytic solution.
+The Windows, Linux and macOS installed checks for the joint development
+snapshot are recorded in `evidence/installed_projects/2026-12-27-062-joint.md`.
+These checks do not qualify arbitrary mixed
+elements, open flow, clamped plates or user-side compilation on Windows.
+Keep the [platform contract](platform_support.md)
+and [portable project checks](portable_projects.md) as regression requirements.
+
+### Candidate gates
+
+| Check | Evidence and remaining decision |
+| --- | --- |
+| Model and verify | [Custom equations](release_062.md) use the shared solver and result paths. Keep field-wise controls and negative tests. Do not certify a new model from solver convergence. |
+| Editable projects | Apply the [case review](reference/benchmark_architecture.md#review-a-new-case-or-a-migration) to changed projects. Verify both the default and a changed physical input from an installed package; check run identity, units and independent evidence. |
+| Install and recover | [Windows](https://github.com/haoming-luo/agentfem/actions/runs/52061889328), [Unix](https://github.com/haoming-luo/agentfem/actions/runs/52061884937) and [numerical parity](https://github.com/haoming-luo/agentfem/actions/runs/52061871789) passed on 6100dd62. Repeat on the PR head. The [8c31c1c3 package](https://github.com/haoming-luo/agentfem/actions/runs/52066794801) also passed a direct upgrade and rollback against 0.6.1 on macOS ARM64, separate from the 0.6.0 migration. |
+| Accelerate | The [installed nonlinear Step](internal/gpu_execution.md#nonlinear-step-on-a-tesla-t4) passed with CPU, CUDA material, cuDSS and both on 8c31c1c3. Retain rejection checks and the slower T4 result on this small control. The [automatic policy](internal/gpu_execution.md#learning-from-ordinary-solves) starts fresh workloads on CPU. Recheck eligible device choices on the integrated build. |
+| Freeze | Require API review, documentation and scientific checks, a clean source build, installed serial and MPI suites, and matching candidate artifacts. Keep the development identifier until a separate version freeze. |
+
+**Public API review vs 0.6.1.** The installed candidate at `154a3018`
+exposes 1,796 calls across 58 modules, up from 1,782. No module or call
+was removed. The strict comparison identified 13 changed signatures.
+Existing positional arguments retain their order. Review the new compute
+policy, MPI communicator, contact quadrature and friction controls, Maxwell
+density, transient Jacobian, checkpoint component names, GPU probe and
+upgrade report version. Material probes now accept coordinates as an
+alternative to a cell index. A cell without a point index still selects
+point zero.
+
+For the 0.6.1 snapshot, resolve the four lazy backend exports before
+inspection. The candidate declares them directly. The audit reports opaque
+constructors separately. Test old checkpoints independently of call signatures.
+
+## Shell forming · 0.6.2 experimental candidate
+
+Reuse the [section and tool contracts](reference/plastic_shell_development.md#translating-3d-rigid-tools).
+Keep geometry, motion, contact laws and checks visible in the project.
+Private tool geometry and acceptance data stay outside the library.
+
+The [explicit shell path](reference/plastic_shell_development.md#explicit-shell-dynamics)
+targets single-rank, initially flat Q1 blanks with translating tools.
+Qualify the integrator, contact equations and restart independently.
+An engineering tolerance check on a particular part is a separate gate.
+Keep that gate open until a full stroke and all required measurements exist.
+
+| Gate | Pass condition |
+| --- | --- |
+| P0 · Implicit recovery and discovery | Only typed local return failures permit material cutback. Restore the sheet, layers and tool histories; compare against the same accepted path. Reject invalid data, exhausted retries and unsupported explicit shells with actionable diagnostics. Screen first approach without adding constraints. |
+| P1 · Spatial inertia | Reuse the existing Q1 shell and central difference. Check mass, angular momentum, finite multi-axis rigid motion, drilling treatment, converged first bending frequency (within 2% of an independent reference), yielding and unloading. Fixed-axis motion is not this gate. |
+| P1 · Common physical faces | Share projection, friction history and offset moments. At identical states compare force, moment, slip and work for analytical and triangulated tools, including reversal, separation and recontact. Reassess stability on contact; vary step size, mass scaling and mesh separately. |
+| P1 · Public dynamic Step and restart | Initially one rank, flat blanks and translating tools. Require density, stability evidence, translational and rotational inertia, restart with half-step state and accepted-only tool/blank frames. Verify energy and residuals before static handoff. Run the same public model outside the checkout. |
+
+Freeze comparison stations and error norms before each study. For a
+quasi-static control, target at most 1% final displacement and 3% force
+curve relative L² changes under time refinement at equal stroke. Check
+rate and added mass independently. Do not infer process accuracy, S4R
+equivalence or self-contact support from those checks.
+
+The [dynamic press check](reference/plastic_shell_development.md#explicit-shell-dynamics)
+covers time refinement and restart in an installed serial JIT build. Peak
+plastic strain still changes with mesh refinement. Native Windows support
+and full-stroke validation on a production part remain separate gates.
+
+## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
+
+**Write the problem once. Choose where to run it. Open the result on either
+machine.** The first user should be able to install on Windows without WSL,
+solve a small problem locally, run the unchanged project on Linux, macOS or
+WSL2 and bring back the exact result. Keep one AgentFEM, one public workflow
+and one result format. No second case language or user-facing edition.
+
+| Milestone | First deliverable | Decision to advance |
+| --- | --- | --- |
+| 0.5.6 | One native Windows Conda install, including the solver and viewer. Absorbs the computing and installation work planned for 0.5.7–0.5.8. | Both conda-forge and TUNA must work independently for a fresh standard user. Preserve installed template and project parity. No WSL, SDK, separate AgentFEM installer or mixed channels. |
+| 0.5.7 | Keep one operator definition across backends. Reduce installed startup cost. | [Architecture and acceptance](#057-cross-platform-maintenance). Preserve numerical controls and prove failure detection before changing the pack. |
+| 0.5.9 | Hand the same project to a configured target and return the result. | No case edits. Verify run identity, transferred artifacts, failure recovery and offline viewing. |
+| 0.6.0 | Qualify one end-to-end workflow on frozen artifacts. | Independent human and agent first use, platform parity and existing full-route regressions pass. |
+
+These are ordered acceptance milestones, **not required release numbers**.
+Start cross-platform file and path tests in 0.5.6. Do not wait until 0.5.9
+to discover an incompatible format. The [execution plan and evidence](portable_projects.md)
+define the scope, ownership, numerical checks and stop conditions.
+The [Windows guide](windows_agent_installation.md) covers native installation and WSL2.
+
+New general multi-body contact and progressive fracture follow the portability
+gates. Keep regression fixes for existing physics in scope throughout.
+
+### 0.5.7 cross-platform maintenance
+
+This is an engineering milestone. The 0.5.6 project inventory is the regression
+floor. No change to the project language, Step responsibilities or release cadence.
+
+| Order | Deliverable | Evidence required to advance |
+| --- | --- | --- |
+| P0 · operator discovery | Keep physical definitions in the shared factories. Discover new families and flag unguarded compilation in CI. | Missing factory, missing signature, empty cell and unguarded JIT changes fail with an actionable diagnostic. No new per-platform case code. |
+| P0 · installed checks | Read one inventory per inspection. Load only requested kernels during analysis. | Capability inspection imports zero kernels. Full diagnostics check all binaries and exports. A same-size file change after a successful load must be detected. Invalid ABI and unsupported forms keep their distinct errors. |
+| P0 · numerical parity | Compare independent analytic controls using installed packages from one commit. | All 66 checks on Windows x64 without JIT and PETSc controls on Linux and macOS pass the [existing tolerances](development_testing.md#native-operator-coverage). Preserve MPI regressions. Prior artifacts are controls only. |
+| P1 · pack size and startup | Evaluate grouped compilation against one module per key using identical flags and an empty cache. | Target at least 30% fewer binary bytes and 20% lower median first full inspection time on Windows. Preserve every key, expression point, coefficient order, export mapping and diagnostic. Retain the old reader until compatibility is demonstrated. |
+| Release review | Reinstall outside the checkout, then exercise the [portable workflow](reference/portable_workflow_056.md). | 7/7 templates and 26/26 projects with unchanged inputs and tolerances. Include interrupted runs, return to another platform and offline verification. Record separate clean Windows, Unix and MPI evidence. |
+
+Run cheap inventory and negative tests on each affected change. Reuse existing
+hosted build jobs for binary and numerical evidence. Run the complete project
+suite on the frozen candidate. Report artifact size, build and startup times
+separately from solve time. A faster package cannot offset a failed physical check.
+
+**Candidate evidence** · [Windows](https://github.com/haoming-luo/agentfem/actions/runs/50813768634)
+and [Unix/MPI](https://github.com/haoming-luo/agentfem/actions/runs/50813838012)
+tested runtime `b6738484`. The Windows package retained 529 kernels in 67
+libraries. Their combined size fell from 20.57 to 14.36 MB. The median
+first full pack inspection fell from 868 to 196 ms in five alternating
+fresh-process pairs. These timings exclude interpreter startup and solves.
+Both dependency channels passed on Server Core. The candidate passed 66
+operator controls on all three platforms, and 7 templates and 26 full
+projects on Windows and Mac. A clean Windows 11 desktop remains a separate
+acceptance environment.
+
+### Release plan · two public deliveries
+
+Ship **0.5.6** for native Windows installation. Reuse the existing numerical
+work. Target **0.6.0** for project handoff and independent first use. Only
+introduce an intermediate release for a concrete user need.
+
+- Qualify one Windows package built from the release source distribution.
+  Test it with each source independently on a clean account. Keep package
+  readiness separate from optional simulations. Check a new Windows 11 x64
+  profile without WSL or an SDK, including offline reuse and the viewer.
+- Preserve the [numerical controls](reference/portable_workflow_056.md)
+  for 7 templates and 26 standard projects, including the shared mesh and
+  two adaptive controls. Run existing Unix, MPI and packaging checks. Keep
+  the square-cup experimental discrepancy visible.
+- Record upstream publication and mirror availability independently.
+  Repeat the install with no local candidate or cache before advertising
+  each channel. If synchronization is pending, keep working installations.
+
+**0.6.0.** Move declared inputs through an existing trusted execution target,
+return one exact run and verify it offline. Test failure recovery, interrupted
+transfers and old projects before advertising end-to-end portability.
+
+**Maintenance rule for both milestones.** Define each physical law once.
+Extend the existing form factories and derive pack inventory from the build.
+The two algebra paths share constitutive updates, convergence decisions and
+result semantics. Compare them locally before spending Windows runner time
+on binaries or setup. Require a size and startup delta for new form families.
+Reject unsupported requests before execution where the required capability
+is known. Never rewrite a case or change its solver to improve coverage.
+
+### Ownership and acceptance
+
+[Track A](https://github.com/haoming-luo/agentfem/issues?q=is%3Aissue+label%3Atrack-a)
+maintains packaging, project portability and independent installed checks.
+[Track B](https://github.com/haoming-luo/agentfem/issues?q=is%3Aissue+label%3Atrack-b)
+maintains numerical kernels, native builds and independent mathematical controls.
+Use the [milestones](https://github.com/haoming-luo/agentfem/milestones) for
+dependencies and attach one commit, run, artifact digest and comparison per batch.
+
+The heat and cantilever tests remain first-use checks. The expanded
+[0.5.7 inventory](https://github.com/haoming-luo/agentfem/issues/231) targets
+seven templates and 26 complete projects. Checkpoint probes, section checks
+and overlapping validation suites do not increase that count. Review the
+capability matrix beyond this inventory at the
+[0.6.0 decision](https://github.com/haoming-luo/agentfem/issues/242).
+Retain the physics, requested solver, numerical stopping criteria and original case.
+
+## Optional GPU execution · development track
+
+[GPU roadmap](internal/gpu_roadmap.md) · [Current evidence and reproduction](internal/gpu_execution.md).
+The installed explicit Step now composes Tet4 or Hex8 integration,
+elastic, J2 or Maxwell response, and optional contact on one rank.
+Three public controls verify restart, reaction and energy. The separate
+wave control measures the workflow including file output. CPU remains
+the default and MPI retains its existing execution path.
+This track does not assign a release number or change platform support.
+
+## Earlier plans and evidence
+
+The versioned sections below preserve past decisions, scope limits and test
+records. Follow the sequence above for new work; use the original review
+gates below when changing an existing subsystem.
+
+## 0.5.5: model a new problem and judge the result
+
+A researcher should be able to change the mesh, materials or loading in
+`case.py`, run the installed package and explain what the answer means.
+Keep **Study → Model → model.step → SimulationResult**. The case states
+the physics, units, measurements, tolerances and compute budget. AgentFEM
+owns assembly, state, rollback and evidence. An agent can suggest choices
+and interpret diagnostics; it must not silently change the problem, relax
+a tolerance or launch an unrequested solve.
+
+This is a plan, not a list of supported combinations. Track A owns material
+history, thermal loading and result checks. Track B owns mesh, shell and
+contact dynamics. Both use the same run, restart and viewer contracts.
+Review each other's installed examples. Keep 0.5.4 qualification separate.
+
+| Sprint | Priority and effort | What must work |
+| --- | --- | --- |
+| 1 | P0 · 12–20 h | Assign built-in and user history materials by region. Transfer a nonuniform temperature field into mechanics. Restart without losing state. |
+| 2 | P0 · 18–30 h | Take an elastic four-node shell from mesh import to layer results. Check thin and distorted elements against independent references. |
+| 3 | P0 · 10–16 h | Let a person or a fresh agent find a modeling error and check a result through the installed CLI and viewer. |
+| 3b | P0 · spatial shell contact | Solve a full blank between independently translating 3D tools, verify sliding, release and checkpoint recovery. |
+| 4 | P1 · 16–28 h | Explain the stable time step, test explicit dynamics against a baseline, and make local histories easy to compare. |
+
+Original four sprints only: **56–94 engineering hours**, excluding CI queues and open research.
+Release the verified P0 scope; unfinished experiments stay separate. Freeze
+inputs, references and pass limits before each comparison. Retain the run ID,
+package and build identity, machine, commands, errors and timings.
+
+### 0.5.5 P0 ownership and acceptance for spatial contact
+
+The spatial integration branch builds on Track B 868eda05. It owns the
+shell-face adapter, trial projection, contact tangent, work, restart and L1–L4
+tests. Track B retains elements, sections, explicit dynamics and their
+established baselines. Track A retains material dispatch and general result
+review. Reuse the same Study, Step, accepted fields and checkpoints. Do
+not fork the finite-rotation shell or modify the existing profile solution.
+
+[Local verification](https://github.com/haoming-luo/agentfem/blob/a11c47260b985cc01ae3de86f40cee9b2df51d15/evidence/contact/spatial-shell-055.md) and
+[reproduction commands](https://github.com/haoming-luo/agentfem/blob/a11c47260b985cc01ae3de86f40cee9b2df51d15/validation/spatial_shell/README.md) cover the
+P0 development branch. [Modeling guide](reference/plastic_shell_development.md#translating-3d-rigid-tools).
+Release integration remains a separate decision.
+
+1. Verify geometry, two physical faces and tool resultants. Pass the old
+   draw-bend regression and an asymmetric full-width double-contact case.
+2. Verify friction reversal, rollback, release, restart and installed
+   output. Compare against the hemispherical stretching reference.
+   Log external comparisons separately from self-convergence.
+3. L5 in 0.5.5 adds joint equilibrium of a translating force-controlled
+   holder, a prescribed punch and a fixed die. The NUMISHEET ’93 square
+   cup completes 40 mm with checkpoint recovery at 15 mm. Both axial
+   draw-in gauges fall within their experimental intervals with evolving
+   face offsets. The [Barlat–Lian sheet law](reference/plastic_shell_development.md#barlatlian-sheet-plasticity)
+   adds fixed rolling frames, plane-stress return and layer restart.
+   The [paired study](release_055.md#square-cup-drawing) passes all
+   three intervals on the two finer meshes with normal anisotropy.
+   Keep directional draw-in and local thinning open.
+   Keep tool rotation and multiple independent force axes
+   separate from this single-axis capability.
+
+### 1. Materials and thermal loading
+
+- Reject unassigned or overlapping regions before assembly. Check series
+  and parallel bars analytically, then an elastic matrix with a plastic
+  inclusion and a damage material bonded to an elastic region. Keep each
+  material's committed history independent, including user finite-strain laws.
+- Compare a prescribed temperature field with the same field supplied by a
+  one-way thermal solve. Check free expansion and bimetal curvature. Keep
+  physical time separate from load fraction, including cutbacks.
+- Inject a failed trial. Compare continuous and restarted displacement,
+  temperature, reaction, heat and every material state at the same points.
+  Check serial, two and four ranks before claiming parallel support.
+
+### 2. Elements from input to results
+
+- Evaluate MITC4 and MITC4+ for an elastic quadrilateral shell. Require six
+  rigid modes, no extra zero-energy modes, membrane and bending patch tests,
+  thin-limit and distorted-mesh convergence. Check the
+  [Scordelis–Lo roof](https://doc.comsol.com/6.4/doc/com.comsol.help.models.sme.scordelis_lo_roof/scordelis_lo_roof.html)
+  and [pinched cylinder](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEBMKRefMap/simabmk-c-pinchcyl.htm).
+  This is not an S4R alias. A later plastic shell must independently pass
+  the 70 mm NUMISHEET '93 draw, unloading, layer history, force, moment,
+  work and restart checks.
+- Audit Hex8 locking and distortion first. Then prioritize Tet10, Quad4,
+  Quad8/9 and beam section orientation and result labels. For each supported
+  family, generate or import the mesh, preserve region and boundary tags,
+  apply materials and loads, solve, recover and open labeled fields in the
+  viewer. Reading connectivity alone is not solver support.
+
+### 3. A result that can be checked
+
+- Extend `check`, `inspect`, `verify` and `compare` in place. Check units,
+  constraints, regions and element Jacobians before solving. Report force,
+  moment and energy balance, local and global convergence and recovery.
+  Separate file integrity, numerical checks and agreement with physics.
+- Match coordinates and units strictly by default. For different meshes or
+  time grids, require an explicit common station and sampling rule. Never
+  silently interpolate or guess units. Test one deliberately wrong input
+  and one valid project on each supported install path without reading source.
+- Prioritize node and cell probes, histories, path plots, clipping, hiding
+  parts, two-run comparison and CSV export. Open the exact run, field and
+  frame named in a report.
+
+### 4. Dynamics and performance
+
+- Identify the cells limiting the explicit step. Compare local
+  [mass scaling](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEANLRefMap/simaanl-c-massscaling.htm)
+  with an unscaled reference and a rate study. Compare inertia, reaction
+  curves, damage onset, dissipation, penetration and frictional work. The
+  [66 min 49 s baseline](release_054.md) is not evidence that added mass
+  preserves physics.
+- Time complete accepted steps and whole runs at matched precision, output
+  and CPU budgets. Separate cold and warm timings; do not add overlapping
+  work. Prototype explicit-to-implicit transfer only after checking layer
+  state and equilibrium. Keep the validated implicit route available.
+- Defer full explicit forming, general self-contact, wedges and pyramids,
+  GPU rewrites and further P92 fitting. No new CAD stack, agent language or
+  platform installers in this scope.
 
 ## 0.5.4 case and API review
 
@@ -159,7 +487,7 @@ thermomechanical energy ledger remain separate gates.
 - [P92 evidence](p92_validation.md): experimental comparisons.
 - [Testing policy](development_testing.md): proportional checks and CI.
 
-## Next development priorities
+## Earlier contact and thin-structure priorities
 
 ### 0.5.x contact and thin-structure sequence (2026-12-02)
 

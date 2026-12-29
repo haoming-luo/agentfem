@@ -18,7 +18,6 @@ import json
 
 import numpy as np
 from mpi4py import MPI
-from petsc4py import PETSc
 
 from agentfem import operators
 
@@ -874,6 +873,7 @@ class DolfinxExplicitContactResidual:
             self.rollback()
 
     def _assemble_with_base(self, *, accepted, prepared=None):
+        from petsc4py import PETSc
         cached = getattr(self.base, "assemble_accepted_vector", None)
         vector = (
             cached()

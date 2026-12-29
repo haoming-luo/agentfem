@@ -13,7 +13,106 @@ the most expensive command after every keystroke.
 
 ## Validation layers
 
+### Native operator coverage
+
+Start with the existing mathematical operator. A new value of density or
+viscosity can use the same live scalar coefficient. The vector mass, damping
+and inertial patches illustrate three API calls sharing one kernel. Preserve
+coefficient order, integration measure, basis, quadrature and sampling points.
+
+1. For a new combination of existing operators, add a small independent test
+   through the public API. For a new integral, yield it from the corresponding
+   factory in `validation/portability/build_forms.py`. Use a private name for
+   helpers. An expression is paired with its evaluation points.
+2. For a new physics family, declare its supported cells and orders once in
+   `backends/_compiled_forms.py` under `CATALOG` and provide
+   `<physics>_forms(domain, degree)` in the builder. Discovery checks both
+   directions. Every declared cell must yield a kernel. Add a geometry
+   constructor only if the standard reference mesh is insufficient.
+3. In the development environment run
+   `python -m pytest -q tests/test_native_operator_contract.py`. The test
+   compares independent native requests with the generated keys, checks usage
+   of public `agentfem.forms.*_form` functions and verifies PETSc responses.
+   Add a physical reference for new observables. A check can only observe
+   paths exercised by its controls.
+4. The change classifier flags new direct DOLFINx/FFCx calls, changed
+   arguments and removed JIT exemptions. It follows imports and simple
+   aliases such as `assemble = fem.form`. Exercise dynamic dispatch in the
+   installed tests with JIT disabled. Route portable operations through
+   the shared binding. A deliberately guarded JIT path requires an inline
+   `# jit-only: reason` and a test of the alternative or explicit refusal.
+
+Run `python validation/portability/build_forms.py DEST --cache CACHE`
+against the matching installed package. Use a fresh destination and a
+trusted local FFCx cache for the same toolchain. Start a fresh cache after
+compiler or ABI changes. The build reports unique kernels, per-scope
+references, elapsed seconds and total pack bytes. Keep hosted release
+builds isolated from developer caches.
+
+On a compiler host, install the candidate wheel and its matching local pack
+in a disposable environment. Run
+`python -E -s validation/portability/verify_catalog.py --cache JIT_CONTROL_CACHE`
+after changing grouping or kernel bindings. The check assembles every unique
+operator twice with distinct, deterministic coefficients. It blocks JIT on
+the installed path and compares with individual DOLFINx compilations of the
+same serial definitions. Two zero responses require a symbolically empty
+integral after differentiation. Keep the analytic patches and full project
+comparisons as independent physics checks. End users need no compiler.
+
+Measure an installed pack with
+`python -I tools/benchmark_form_pack.py doctor`. Use `inventory` for hash-only
+inspection and `bind` for an exhaustive lookup sweep. Each invocation runs
+one operation twice in a fresh interpreter and records the runtime and
+manifest digest. The timer excludes interpreter and dependency imports.
+The first pass in a new process may still benefit from OS file caches.
+Keep first use of a fresh installation separate. Alternate baseline and
+candidate on the same host for at least five pairs, then compare medians.
+Use the existing installed CLI timings for the end-to-end check.
+
+The compiler groups up to eight distinct integrals or eight expressions
+per module. Use `--batch-size 1` on the builder for a single-export control.
+Both layouts use the existing installation directory. The current runtime
+reads either layout. Ship the wheel and pack together. An older runtime
+cannot read multi-export modules. The builder, installed reader and offline
+comparison share the checks in `backends/_form_pack.py`. A checksum covers
+both export assignments and physical group membership. Single-export
+0.5.6 packs remain readable. Rebuild experimental grouped packs made before
+this checksum change. Package provenance comes from the trusted channel.
+
+Use `doctor --compare PATH_TO_TRUSTED_FORMS_V1` on the benchmark tool to
+alternate five fresh-process pairs using one installed reader. This executes
+the supplied native code. The manual Windows Conda workflow also accepts
+a trusted same-repository native channel artifact pinned by ID and SHA256.
+The optional full inventory runs once on the conda-forge candidate. Neither
+option changes ordinary installation or PR runtime.
+
+For grouped builds, keep the physical key independent of its library. The
+[DOLFINx 0.11 adapter](https://docs.fenicsproject.org/dolfinx/v0.11.0/python/_modules/dolfinx/jit.html)
+passes one form at a time to [FFCx 0.11](https://github.com/FEniCS/ffcx/blob/v0.11.0/ffcx/codegeneration/jit.py),
+which can compile a list. Compare identical form sets with identical options.
+Verify each key against its generated symbol and reload in a separate process
+before numerical comparison. Reject missing, duplicate and swapped exports.
+Evaluate expressions separately because sampling points affect their keys.
+
+The installed Linux and macOS wheels run the same analytical controls as
+the native Windows candidate. Windows forbids JIT during the sweep. The
+release audit compares the three reports before certification. Check an
+individual pair with
+`python validation/portability/verify_stiffness.py --compare linux.txt stiffness.json`.
+The release check requires all 66 baseline measurements on each platform.
+The offline comparison API also reads matching historical 30-item reports.
+The acceptance limit is `1e-12 + 1e-11 * abs(reference)`. Custom user UFL
+outside the supported catalog still needs a JIT-capable runtime.
+
 ### When two builds disagree
+
+Pair mesh nodes and quadrature sites by physical location. The installed
+comparison requires a one-to-one match within the coordinate tolerance,
+compares the original coordinates and checks connectivity exactly after
+renumbering. It rejects missing or ambiguous sites. Sorting two sets of
+rounded coordinates independently can swap whole columns of a curved mesh
+when one coordinate falls on a rounding boundary. If meshes really differ,
+use the [same-mesh control](reference/portable_workflow_056.md#repeat-the-comparison).
 
 Compare the **same accepted state** first. Match inputs, units, mesh, step
 schedule and extraction points. Check continuous versus resumed runs in one
@@ -137,6 +236,29 @@ stages have passed, then binds those stages to the clean source commit and
 candidate wheel digest. Omitting any required stage, changing the wheel, or
 mixing extension evidence from another commit fails closed. The resulting
 record is consumed with `promotion_gate.py --target 0.4-foundation`.
+
+## Integrating changes from several solver families
+
+Preserve the reviewed merge tree as a numerical control. Check each source
+tip with `git merge-base --is-ancestor` and record the tree before changing
+metadata or refactoring. Keep user-facing method signatures, provider priority,
+checkpoint keys and output order stable during that pass.
+
+| Shared concern | Owner | Invariant to test |
+| --- | --- | --- |
+| Model descriptions and field targets | `_model_support` | Inspection prefers a summary. Saved records prefer the full payload. |
+| Explicit Hex8 selection | `_step_hex_providers` | Discovery and dispatch consume identical option contracts. The response material precedes the general finite-strain route. |
+| Displacement amplitude | `mechanics/_prescribed_loading` | A retry scales the original target. Temperature and time updates stay with the procedure. |
+| Constitutive sampling | `constitutive/quadrature` | Compiled and one-off strain agree on local and ghost cells. Each material owns its own history law. |
+| Second-order state | `_transient_problems` | Preserve displacement, velocity and acceleration on restart. Explicit stepping invalidates the cached residual. |
+| Field metadata and viewer sessions | `results/_field_metadata`, `_viewer_state` | Preserve field association and independent mutable controls for every viewer. |
+
+Run `tests/test_shared_solver_contracts.py` serially and on multiple ranks.
+Compare installed API snapshots with `tools/audit_public_surface.py`. For
+forming, compare all saved coordinates, field names, shapes and values,
+then check the unloaded profile and the common interval after restart.
+Record the mesh, material assumptions and measurement definition separately
+from regression parity. Matching a previous build cannot validate a material law.
 
 ## Transient lifecycle maintenance
 
@@ -366,7 +488,137 @@ claim a measured end-to-end speedup before a hosted candidate rehearsal.
 The additional audit environment has a cost: measure runner minutes as well
 as elapsed time, including queue and environment setup time.
 
+### Parallel validation after 0.5.4
+
+The [0.5.4 main run](https://github.com/haoming-luo/agentfem/actions/runs/49804252951)
+spent 86 minutes on Linux before macOS could start. The serial groups took
+45m15s and 27m05s. The [first split](https://github.com/haoming-luo/agentfem/actions/runs/49953736719)
+finished in 47m43s. The two Linux jobs still differed by almost 19 minutes.
+
+For the **Test** release tier, one candidate job schedules whole files on
+five Linux runners. Assign the longest estimated file to the least loaded
+runner and repeat. Reserve 510 seconds on the solver runner for its other
+checks, including MPI and restart. Each process retains pytest collection
+order. All five use the same Linux wheel. macOS can start immediately
+after the candidate checks.
+
+The initial estimates in `tools/ci_serial_seconds.json` are median file
+times of at least three seconds, derived from pytest progress timestamps in
+runs 49728433021, 49784237951, 49804252951 and 49953736719. Unlisted files
+start at 0.5 seconds. After an accepted non-PR audit, the timing cache stores
+the mean of each previous estimate and the latest setup, call and teardown
+total. No executable or pass result is cached. An empty or malformed timing
+file falls back to the reviewed seed. To inspect a run, download the
+`serial-coverage-*` artifacts into one directory and the tested distributions
+into `dist/` at the same revision. Run `python -m tools.ci_serial audit DIR`.
+
+- `tools/ci_serial.py` records default discovery, terminal outcomes and skips.
+  The audit requires disjoint groups covering the complete node list, the same
+  source commit, source archive and Linux wheel. Only then may it record
+  `complete_serial`. The protected `fenicsx` status waits for this audit.
+- Focused core changes keep one numerical environment. Documentation and
+  targeted changes do not request the full candidate build.
+- Only **Publish to PyPI** handles version tags. Build one source archive.
+  Exercise both the portable Linux wheel and a separate GMP-enabled Linux
+  build. One macOS ARM job verifies GMP/Q1, installed workflows and MPI.
+  The platform-specific builds never enter the PyPI upload. Recovery uses
+  the original build's tagged revision and distribution checksums.
+
+The [0.6.2 release](https://github.com/haoming-luo/agentfem/actions/runs/52218806790)
+collected 10,984 serial outcomes. Replaying the original scheduling estimates
+and summing recorded file times for each new group gives about 16 minutes
+for the slowest group, down from 28 minutes with three groups. This estimate
+includes a 510-second solver allowance. It excludes queueing, setup, the
+separate refinement job and platform checks. The extra workers trade two
+more Linux environments for shorter elapsed time.
+
+### Release validation after 0.5.6
+
+The [0.5.6 publication](https://github.com/haoming-luo/agentfem/actions/runs/50720520616)
+took 65m36s. Sequential pytest took 48m08s and the additional Test 5H
+refinement took 9m38s. The [main run](https://github.com/haoming-luo/agentfem/actions/runs/50717043882)
+already verified three concurrent groups. Publication now shares that scheduler.
+
+- The build job records the schedule once. The four general workers and the
+  solver/MPI worker run disjoint file sets. The first worker independently
+  collects the default suite. Test 5H also runs its opt-in three-level sweep
+  on a separate worker. A skip in the default suite cannot replace this run.
+- The publication audit checks all five manifests against discovery before
+  recording complete serial coverage. A failed worker or missing evidence
+  blocks the audit, attestation and upload. Retry failed jobs against the
+  same candidate. Never mix manifests from separate runs.
+- The Windows workflow downloads the release source archive and checks its
+  digest before building one native package. Four independent installations
+  share the package across both sources and ordinary and clean hosts.
+  The release gate checks this candidate. Public index propagation and
+  interactive Windows 11 desktop testing are separate checks.
+- Measure elapsed time and total runner minutes separately. Include queue
+  delays, environment setup and retries. The 35-minute target applies to
+  elapsed time. A rehearsal excludes signing and publishing.
+
+#### First hosted rehearsal
+
+The [read-only run](https://github.com/haoming-luo/agentfem/actions/runs/50730781223)
+exercised the validation jobs from `246f5dbb` with a branch checkout and
+a development candidate. The rehearsal trigger exists only on the test
+branch. It did not sign, publish, or create a tag.
+
+| Comparable scope | 0.5.6 | Rehearsal |
+| --- | ---: | ---: |
+| First build start through final audit | 64m20s | 29m07s |
+| Serial pytest passes | 9,079 | 9,081 |
+| Skips including collection | 594 | 594 |
+| Summed job time excluding Windows | 74m32s | 100m40s |
+| Windows build and four installation jobs | 30m21s (separate PR) | 31m20s (integrated) |
+
+The [coverage audit](https://github.com/haoming-luo/agentfem/actions/runs/50730781223/job/156554557506)
+matched 9,673 distinct test IDs, including 592 runtime skips. Two additional
+collection skips were checked separately. The new checks cover the release
+dependency graph and the Windows source handoff. The opt-in Test 5H run
+passed all three selected tests.
+
+Wall time fell 54.7% in this comparison. Summed job time increased from
+104m53s including the [separate Windows check](https://github.com/haoming-luo/agentfem/actions/runs/50712056613)
+to 132m00s. These are raw runner times, without billing multipliers. Runner
+speed varies. Keep tracking both values on tagged runs before adding workers.
+
 ### Recovery rules
+
+When both distribution workflows run, the Unix Conda checks use one hosted
+ARM64 machine for packaging and both installation channels. The wheel gate
+keeps its own machine. This cuts ARM64 allocations from four to two. The
+Conda job downloads the uploaded channel again. Each verification process
+uses a separate temporary home, package cache, manager root and prefixes.
+The mirror still runs after a conda-forge test failure. Each channel retains
+its own evidence and either failure blocks the numerical comparison.
+
+For an open PR in this repository, wait for the Test or Native Unix Conda workflow to finish.
+Inspect the run against the full PR head, then use `--apply` for an
+authorized retry of the unassigned Mac and the blocked audit and status jobs.
+
+```bash
+python tools/retry_release_runner.py RUN_ID EXPECTED_FULL_COMMIT --pr PR_NUMBER
+```
+
+This mode requires all four serial workers, the native Linux distribution and
+the solver/MPI job to have passed. A skipped platform audit and a failed
+`fenicsx` status guard are expected when the Mac never starts. An executed
+audit, moved head, manual cancellation or test failure prevents a retry.
+For Native Unix Conda, require the Linux package job to pass and parity to
+remain skipped. PR mode has no release or publication step.
+
+For tagged releases, inspect a completed run from the maintainer checkout:
+
+```bash
+python tools/retry_release_runner.py RUN_ID EXPECTED_FULL_COMMIT
+```
+
+The default is read-only. Add `--apply` only to resume an authorized release.
+It retries a single unassigned macOS job and its dependants, including upload
+if all gates pass. The helper requires a hosted-capacity annotation, zero
+executed steps, no other failed jobs, the same tag and commit, and at most
+two retries. A user cancellation, test failure or failed upload is ineligible.
+See [GitHub job reruns](https://docs.github.com/en/rest/actions/workflow-runs#re-run-a-job-from-a-workflow-run).
 
 For a diagnosed transient runner/network failure with unchanged code, environment
 policy and tests, rerun the failed job and its dependants, not the entire run:
@@ -474,6 +726,13 @@ payload nor its reduction. It does not change collection thresholds, explicitly
 collect, or disable GC for the simulation session. Keep the real repeated-case
 MPI regression and the state-restoration tests when revisiting this workaround;
 do not replace it with a longer timeout or a global GC setting.
+
+The same stack was observed on macOS in a single-process mixed shell
+and Quad8 run. A fresh mesh communicator can require a lock even with
+one rank. The mapped mesh input check and point sampling contract
+checks use the same guard. Reproduce the lifetime pattern by running
+`test_plastic_shell_assembly.py` and `test_quadratic_quad_bending.py`
+in one pytest process. A single successful run does not exclude a race.
 
 The regression coverage includes caught nested failures, overlapping calls
 where one fails, unchanged GC thresholds, and collection of deferred cycles

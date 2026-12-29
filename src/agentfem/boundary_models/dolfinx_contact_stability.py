@@ -8,7 +8,6 @@ from __future__ import annotations
 import numpy as np
 from dolfinx import fem
 from mpi4py import MPI
-from petsc4py import PETSc
 
 from .contact_stability import (
     ContactStabilityEstimate,
@@ -51,6 +50,7 @@ def estimate_dolfinx_contact_stability(
     taking the smaller of two independently derived limits is not sufficient.
     """
 
+    from petsc4py import PETSc
     if not isinstance(adapter, DolfinxContactTraceAdapter):
         raise TypeError("DOLFINx contact stability requires its trace adapter.")
     function_space = adapter.function_space

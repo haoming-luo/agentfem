@@ -6,6 +6,26 @@
 from __future__ import annotations
 
 
+def _motion_units(length, time):
+    units = {"U": length, "V": None, "A": None}
+    if length and time:
+        units.update(V=f"{length}/{time}", A=f"{length}/{time}^2")
+    return units
+
+
+def element_degree(space) -> int:
+    """Return the highest polynomial degree, including tensor-product spaces."""
+
+    degree = getattr(space.element, "degree", None)
+    if degree is None:
+        degree = space.ufl_element().degree
+        if callable(degree):
+            degree = degree()
+    if isinstance(degree, tuple):
+        degree = max(degree)
+    return int(degree)
+
+
 def field_location(field) -> str:
     """Return the public result location implied by a finite-element space."""
 

@@ -64,6 +64,7 @@ def execute_step(step, *, context, policy=None, metadata=None, observations=None
     """
     from . import checkpointing, results
     from .diagnostics import comm_of
+    from .results._contact_history import collect_contacts, register_contacts
     from .time import ProgressPrinter
 
     policy = RunPolicy() if policy is None else policy
@@ -146,13 +147,17 @@ def execute_step(step, *, context, policy=None, metadata=None, observations=None
         journal = results.AcceptedHistoryJournal(output / "accepted-history.jsonl")
         accepted = journal.reporter(step, every=policy.journal_every)
         observation_journal = results.AcceptedHistoryJournal(output / "observations.jsonl") if observers else None
+        contact_times, contact_channels = [], {}
 
         def observe():
             if observation_journal is None or observation_journal.last_increment == step.completed_steps:
                 return
+            station = step.completed_steps * step.dt
+            samples = {name: fn(step) for name, fn in observers.items()}
             observation_journal.append_records([{"increment": step.completed_steps,
-                "time": step.completed_steps * step.dt,
-                "observations": {name: fn(step) for name, fn in observers.items()}}])
+                "time": station, "observations": samples}])
+            contact_times.append(station)
+            collect_contacts(contact_channels, samples, station)
 
         class Observer:
             def emit(self, event):
@@ -208,6 +213,8 @@ def execute_step(step, *, context, policy=None, metadata=None, observations=None
                       accepted_steps=step.completed_steps, summary=step.summary())
         if complete:
             result = timed("publication", step.solve_result, metadata=metadata)
+            if contact_channels:
+                register_contacts(result, step, contact_times, contact_channels)
             if policy.completed_checkpoint_keep is not None:
                 planned = set(timed("terminal_checkpoint", completed_retention_paths,
                     step, output, checkpoint, policy.completed_checkpoint_keep))

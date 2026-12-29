@@ -284,10 +284,16 @@ def _canonical_point_order(point_ids, point_count: int) -> tuple[np.ndarray, np.
     if raw.dtype.kind == "u" and np.any(raw > np.iinfo(np.int64).max):
         raise ValueError("Tangential contact point IDs must fit signed 64-bit identity.")
     selected = raw.astype(np.int64, copy=False)
-    if np.any(selected < 0) or np.unique(selected).size != selected.size:
+    # Shell quadrature points normally arrive in canonical order. For other
+    # layouts, use the required sort itself to check uniqueness.
+    if np.all(selected[1:] > selected[:-1]):
+        order = np.arange(point_count, dtype=np.intp)
+    else:
+        order = np.argsort(selected, kind="stable")
+    ordered = selected[order]
+    if (ordered.size and ordered[0] < 0) or np.any(ordered[1:] == ordered[:-1]):
         raise ValueError("Tangential contact point IDs must be unique and non-negative.")
-    order = np.argsort(selected, kind="stable")
-    return selected[order], order
+    return ordered, order
 
 
 def _unit_normals(value, *, point_count: int, dimension: int) -> np.ndarray:
@@ -310,46 +316,29 @@ def _transport_tangent_vectors(
     dimension = int(vectors.shape[1])
     if dimension not in {2, 3}:
         raise ValueError("Tangential history transport supports two or three dimensions.")
-    transported = np.empty_like(vectors)
-    tolerance = 128.0 * np.finfo(float).eps
-    for index, (vector, old_normal, new_normal) in enumerate(
-        zip(vectors, old_normals, new_normals, strict=True)
-    ):
-        cosine = float(np.clip(np.dot(old_normal, new_normal), -1.0, 1.0))
-        if cosine < -1.0 + 1.0e-10:
-            raise ValueError(
-                "Contact normal reversed by approximately 180 degrees; tangential "
-                "history transport is ambiguous and must not be guessed."
-            )
-        if dimension == 2:
-            sine = float(
-                old_normal[0] * new_normal[1]
-                - old_normal[1] * new_normal[0]
-            )
-            rotation = np.array(((cosine, -sine), (sine, cosine)), dtype=float)
-            candidate = rotation @ vector
-        else:
-            axis = np.cross(old_normal, new_normal)
-            sine = float(np.linalg.norm(axis))
-            if sine <= tolerance:
-                candidate = vector.copy()
-            else:
-                skew = np.array(
-                    (
-                        (0.0, -axis[2], axis[1]),
-                        (axis[2], 0.0, -axis[0]),
-                        (-axis[1], axis[0], 0.0),
-                    ),
-                    dtype=float,
-                )
-                rotation = (
-                    np.eye(3)
-                    + skew
-                    + skew @ skew * ((1.0 - cosine) / (sine * sine))
-                )
-                candidate = rotation @ vector
-        candidate -= np.dot(candidate, new_normal) * new_normal
-        transported[index] = candidate
+    if vectors.shape != old_normals.shape or vectors.shape != new_normals.shape:
+        raise ValueError("Normal transport requires matching vector batches.")
+    cosine = np.clip(np.einsum("ij,ij->i",old_normals,new_normals),-1.,1.)
+    if np.any(cosine < -1.0 + 1.e-10):
+        raise ValueError(
+            "Contact normal reversed by approximately 180 degrees; tangential "
+            "history transport is ambiguous and must not be guessed."
+        )
+    if dimension == 2:
+        sine = old_normals[:,0]*new_normals[:,1]-old_normals[:,1]*new_normals[:,0]
+        rotated = np.column_stack((-vectors[:,1],vectors[:,0]))
+        transported = cosine[:,None]*vectors + sine[:,None]*rotated
+    else:
+        # Apply Rodrigues' formula to the vector batch without building N
+        # individual 3 x 3 rotation matrices. Retain near-antipodal accuracy.
+        axis = np.cross(old_normals,new_normals)
+        sine2 = np.einsum("ij,ij->i",axis,axis)
+        moving = sine2 > (128*np.finfo(float).eps)**2
+        ratio = np.divide(1.-cosine,sine2,out=np.zeros_like(cosine),where=moving)
+        skew_v = np.cross(axis,vectors)
+        transported = vectors + skew_v + ratio[:,None]*np.cross(axis,skew_v)
+        transported[~moving] = vectors[~moving]
+    transported -= np.einsum("ij,ij->i",transported,new_normals)[:,None]*new_normals
     return transported
 
 
@@ -611,9 +600,13 @@ class PenaltyCoulombFrictionLaw:
         old, slip, p = map(ufl.as_ufl, (accepted_shear, tangential_increment, pressure))
         if any(v.ufl_shape != () for v in (old,slip,p)):
             raise ValueError("Profile shear, signed slip increment and pressure must be scalar.")
-        k = self.tangential_penalty
+        return self._planar_response(old, slip, p, self.tangential_penalty, self.coefficient)
+
+    @staticmethod
+    def _planar_response(old, slip, p, k, coefficient):
+        import ufl
         trial = old + k*slip
-        limit = self.coefficient*ufl.max_value(p,0.)
+        limit = coefficient*ufl.max_value(p,0.)
         shear = ufl.max_value(-limit,ufl.min_value(trial,limit))
         return PlanarFrictionTrial(shear, .5*shear**2/k, shear*(trial-shear)/k,
                                    ufl.conditional(ufl.le(p,0.),.5*old**2/k,0.))

@@ -37,6 +37,9 @@ def test_guided_handoffs_keep_progress_and_installation_boundaries():
     assert "Installation is complete without that example" in GUIDE
     onboarding = json.loads((ROOT / "docs/agentfem.json").read_text())["installation"]["onboarding"]
     assert onboarding["progress"]["windows_milestones"] == [
+        "1/3 Package manager", "2/3 AgentFEM", "3/3 Readiness"
+    ]
+    assert onboarding["progress"]["wsl_milestones"] == [
         "1/3 WSL", "2/3 Ubuntu and account", "3/3 AgentFEM"
     ]
     assert onboarding["progress"]["max_user_actions_at_once"] == 1

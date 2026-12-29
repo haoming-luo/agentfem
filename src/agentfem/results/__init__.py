@@ -24,7 +24,9 @@ _LAZY_EXPORTS = {
     "reaction_force_moment": "postprocessing",
     "accepted_snapshot": "postprocessing",
     "read_visualization_frame": "inspection",
+    "read_shell_scene": "_shell_scene",
     "inspect_visualization": "inspection",
+    "probe_visualization": "inspection",
     "deform_visualization_frame": "inspection",
     "MaterialPointHistoryRequest": "material_points",
     "material_point": "material_points",
@@ -32,6 +34,7 @@ _LAZY_EXPORTS = {
     "consolidate_xdmf_fields": "xdmf_layout",
     "cell_field_from_values": "cell_data",
     "compare_records": "comparison",
+    "audit_linear_solve": "linear_audit",
     "read_histories": "history_archive",
     "VelocityTrace": "dynamic_comparison",
     "read_velocity_csv": "dynamic_comparison",
@@ -170,7 +173,12 @@ def __getattr__(name: str):
     module_name = _LAZY_EXPORTS.get(name)
     if module_name is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    value = getattr(_import_module(f"{__name__}.{module_name}"), name)
+    module = _import_module(f"{__name__}.{module_name}")
+    # Importing a sibling (e.g. write_dynamic_history) sets a package
+    # attribute for the module. Preserve the same-named public callable.
+    if _LAZY_EXPORTS.get(module_name) == module_name:
+        globals()[module_name] = getattr(module, module_name)
+    value = getattr(module, name)
     globals()[name] = value
     return value
 
@@ -305,8 +313,11 @@ __all__ = [
     "probe_history",
     "presentation",
     "read_unified_xdmf_series",
+    "read_shell_scene",
     "read_visualization_frame",
+    "audit_linear_solve",
     "inspect_visualization",
+    "probe_visualization",
     "deform_visualization_frame",
     "read_integration_point_fields",
     "render_deformation_comparison",

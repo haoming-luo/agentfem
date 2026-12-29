@@ -18,6 +18,7 @@ from dolfinx import fem, plot
 from dolfinx.io import XDMFFile
 import h5py
 
+from ._field_metadata import element_degree as _element_degree
 from .field_catalog import resolve_field_variables
 from .finite_strain import accepted_finite_strain_cell_fields, finite_strain_cell_fields
 
@@ -578,11 +579,15 @@ class UnifiedXDMFTimeSeries:
                 "Unified XDMF primary fields support scalar or vector fields."
             )
         vector_primary = len(primary_shape) == 1
+        from ..fields import _warp_vector
+        self._warp_primary = _warp_vector(primary)
+        if vector_primary and not self._warp_primary and self.deformation_scale:
+            raise ValueError("Cannot deform geometry with a non-displacement vector field.")
         primary_name = self.primary_name or (
-            "U" if vector_primary else str(getattr(primary, "name", "Primary"))
+            "U" if self._warp_primary else str(getattr(primary, "name", "Primary"))
         )
         primary_semantic_name = self.primary_semantic_name or (
-            "Displacement" if vector_primary else primary_name
+            "Displacement" if self._warp_primary else primary_name
         )
         topology_type = _xdmf_topology_type(
             domain.topology.cell_type.name,
@@ -648,7 +653,7 @@ class UnifiedXDMFTimeSeries:
         self._h5.attrs["primary_storage_components"] = (
             self._geometry_dimension if self._vector_primary else 1
         )
-        self._h5.attrs["warp_compatible"] = bool(self._vector_primary)
+        self._h5.attrs["warp_compatible"] = bool(self._warp_primary)
         self._h5.attrs["geometry_mode"] = (
             "deformed" if self._effective_scale != 0.0 else "reference"
         )
@@ -751,7 +756,7 @@ class UnifiedXDMFTimeSeries:
         component_metadata = {self._primary_name: (
             int(self._primary_shape[0]) if self._vector_primary else 1,
             self._geometry_dimension if self._vector_primary else 1)}
-        if self._vector_primary:
+        if self._warp_primary:
             if self._primary_name == "UMAG":
                 raise ValueError("UMAG is reserved for the generated displacement magnitude.")
             magnitude = np.linalg.norm(primary_values, axis=1)
@@ -994,6 +999,15 @@ def write_result_fields(
         writable[0],
     )
     solution = getattr(primary.field, "value", primary.field)
+    # S2 is a subspace of Q2. Sampling the centre for visualization is
+    # exact on the reference cell and does not add a solver unknown.
+    if (solution.function_space.mesh.topology.cell_name() == "quadrilateral"
+            and solution.function_space.ufl_element().family_name == "custom"):
+        from ..elements._quad8 import quad8_displacement_element
+        from ..io import interpolate_for_xdmf
+
+        if solution.function_space.ufl_element() == quad8_displacement_element():
+            solution = interpolate_for_xdmf(solution, degree=2)
     auxiliary = tuple(
         getattr(item.field, "value", item.field)
         for item in writable
@@ -1002,6 +1016,10 @@ def write_result_fields(
     domain = solution.function_space.mesh
     physical_shape = tuple(getattr(solution, "ufl_shape", ()))
     vector_solution = len(physical_shape) == 1
+    from ..fields import _warp_vector
+    can_warp = _warp_vector(solution)
+    if vector_solution and not can_warp and deformation_scale:
+        raise ValueError("Cannot deform geometry with a non-displacement vector field.")
     physical_components = int(physical_shape[0]) if vector_solution else None
     geometry_dimension = int(domain.geometry.x.shape[1])
     stored_components = geometry_dimension if vector_solution else None
@@ -1012,7 +1030,7 @@ def write_result_fields(
     if modal_shape:
         storage_name = str(getattr(solution, "name", "") or primary.name)
         warp_semantic = "Mode shape"
-    elif vector_solution:
+    elif can_warp:
         storage_name = "U"
         warp_semantic = "Displacement"
     else:
@@ -1075,14 +1093,14 @@ def write_result_fields(
         backend=backend,
         layout=layout,
         geometry=("deformed" if float(deformation_scale) != 0.0 else "reference"),
-        warp_field=(storage_name if vector_solution else None),
+        warp_field=(storage_name if can_warp else None),
         warp_field_semantic=warp_semantic,
         physical_components=physical_components,
         stored_components=stored_components,
         geometry_dimension=geometry_dimension,
         physical_model_dimension=int(domain.geometry.dim),
         warp_compatible=bool(
-            vector_solution and stored_components == geometry_dimension
+            can_warp and stored_components == geometry_dimension
         ),
         field_names=tuple(item.name for item in writable),
         omitted_fields=tuple(
@@ -1326,6 +1344,19 @@ def _unified_field_values(
             f"({values.size} values for {point_count} points)."
         )
     shaped = values.reshape(point_count, value_size)
+    # Collapsing a mixed field may renumber its nodes. Interpolation fixes
+    # the basis, not the ordering: pair the same local node on each cell.
+    # Coordinate matching would merge distinct nodes at a shared interface.
+    primary = np.asarray(solution_space.dofmap.list)
+    auxiliary = np.asarray(target_space.dofmap.list)
+    if not np.array_equal(primary, auxiliary):
+        if primary.shape != auxiliary.shape:
+            raise ValueError("Point fields must share the output element's local nodes.")
+        order = np.full(point_count, -1, dtype=auxiliary.dtype)
+        order[primary] = auxiliary
+        if np.any(order < 0) or not np.array_equal(order[primary], auxiliary):
+            raise ValueError("Inconsistent point numbering in the output mesh.")
+        shaped = shaped[order]
     return "Node", shaped[:, 0] if value_size == 1 else shaped
 
 
@@ -1349,17 +1380,6 @@ def _visualization_vector_values(values, field, *, components: int = 3) -> np.nd
     padded = np.zeros((array.shape[0], selected_components), dtype=array.dtype)
     padded[:, :physical_components] = array
     return padded
-
-
-def _element_degree(space) -> int:
-    degree = getattr(space.element, "degree", None)
-    if degree is None:
-        degree = space.ufl_element().degree
-        if callable(degree):
-            degree = degree()
-    if isinstance(degree, tuple):
-        degree = max(degree)
-    return int(degree)
 
 
 def read_unified_xdmf_series(xdmf_path) -> tuple[object, ...]:
@@ -1490,7 +1510,7 @@ def write_deformed_vtk_series(
             timestep=f"{float(snapshot.load_factor):.17g}",
             group="",
             part="0",
-            file=str(frame_path.relative_to(pvd.parent)),
+            file=frame_path.relative_to(pvd.parent).as_posix(),
         )
     tree = ET.ElementTree(vtk_file)
     ET.indent(tree, space="  ")

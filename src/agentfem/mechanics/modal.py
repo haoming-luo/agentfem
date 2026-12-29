@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from time import perf_counter
 
 from dolfinx import fem
-import dolfinx.fem.petsc as fem_petsc
 from mpi4py import MPI
 import numpy as np
 
@@ -134,7 +133,7 @@ def _require_homogeneous_modal_bcs(solution, bcs) -> None:
     try:
         for bc in bcs:
             probe = fem.Function(solution.function_space)
-            fem_petsc.set_bc(probe.x.petsc_vec, [bc])
+            bc.set(probe.x.array)
             owned = int(
                 probe.function_space.dofmap.index_map.size_local
                 * probe.function_space.dofmap.index_map_bs

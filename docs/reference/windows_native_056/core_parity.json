@@ -1,0 +1,1681 @@
+{
+  "schema": "agentfem.standard-project-parity.v1",
+  "source": {
+    "branch": "feat/056-native-forms",
+    "commit": "f13513b9d4e0873e201866c8332b5779c4f6218b",
+    "run": 50598038482,
+    "artifact": {
+      "id": 17354133969,
+      "name": "windows-q1-inputs",
+      "bytes": 17496226,
+      "sha256": "6ba49dea8186bf2311839f96b27f7e3b982e33e956a49ef21adcbcadcb941904"
+    },
+    "results": {
+      "id": 17355506223,
+      "name": "windows-q1-results",
+      "bytes": 11062917,
+      "sha256": "a9a55943996ab1211207b332a9f0e39ac89f297e24ea851c6ef9a500baa19b31"
+    },
+    "sha256": {
+      "manifest.json": "e78a0733b53db9ec15188e831a538109cc58661ff852d2e042369b3f462c994a",
+      "agentfem-0.5.5-py3-none-any.whl": "ab8b498848eb2f0671525fe6a460a5a1b9fe4bb4101b2d066697183084abf6c9",
+      "win-64.txt": "3cb7c6248752424f800798f6741f46defa1b7308cfc29ea5f4fb48f94725c87e"
+    },
+    "native": {
+      "extension_wheel": "agentfem-0.5.5-cp313-cp313-win_amd64.whl",
+      "sha256": "4db01021f2b8b0718c77d1bafecd05b5c242ad7648f14e4c63b5bb6ad8b54ae1",
+      "module_files": 475,
+      "scopes": 24,
+      "sources": 562,
+      "extensions": [
+        "agentfem/_hex_native.cp313-win_amd64.pyd",
+        "agentfem/_hill_surface.cp313-win_amd64.pyd"
+      ]
+    },
+    "mesh_capture": {
+      "commit": "e1ed9223147e502d26573fdf0d4d7c8fa927e19c",
+      "run": 50600236041,
+      "artifact": {
+        "id": 17355855418,
+        "name": "windows-mesh-replay",
+        "bytes": 564944,
+        "sha256": "e336937108f852a1e8f2fe4f15a17e6aeec1a117e794b61740097aecfe5ce7df"
+      }
+    }
+  },
+  "runtimes": {
+    "windows": {
+      "agentfem": "0.5.5",
+      "fenics-basix": "0.11.0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "fenics-ufl": "2026.1.0",
+      "h5py": "3.16.0",
+      "mpi4py": "4.1.2",
+      "numpy": "2.5.5",
+      "packaging": "26.4",
+      "petsc4py": null,
+      "scipy": "1.18.1"
+    },
+    "mac": {
+      "agentfem": "0.5.5",
+      "fenics-basix": "0.11.0",
+      "fenics-dolfinx": "0.11.0",
+      "fenics-ffcx": "0.11.0",
+      "fenics-ufl": "2026.1.0",
+      "h5py": "3.16.0",
+      "mpi4py": "4.1.2",
+      "numpy": "2.4.6",
+      "packaging": "26.2",
+      "petsc4py": "3.25.2",
+      "scipy": "1.17.1"
+    },
+    "python": {
+      "windows": "3.13.18",
+      "mac": "3.11.15"
+    }
+  },
+  "catalog": {
+    "groups": 24,
+    "references": 618,
+    "unique_keys": 475,
+    "reference_bytes": 32348928,
+    "candidate_bytes": 19587072
+  },
+  "scope": {
+    "full": 7,
+    "section_only": 3,
+    "shell_probe": 6,
+    "direct_solver_probe": 1,
+    "mpc_probe": 1,
+    "array_groups": 360,
+    "comparison": "per-array max absolute difference <= 1e-10 + 1e-8 * max absolute reference (1e-12 absolute for Point, Cell and project sites). Integer probe data exact. Not a joint installer result.",
+    "mesh_policy": "Six direct comparisons. Honeycomb requires replay of both captured Windows Gmsh inputs. Independent host-generated grids differ; do not count them as a field match."
+  },
+  "projects": [
+    {
+      "project": "elliptic_plate",
+      "scope": "full",
+      "case_sha256": "38119ea201c36cbc2e0acf1ff448e86d803cbe28f4393fb39a02b24d7bec072c",
+      "max_abs": {
+        "Point": 5.329070518200751e-15,
+        "Point/U": 2.9652929417478546e-17,
+        "Point/UMAG": 3.0466081046842675e-17,
+        "Cell": 8.881784197001252e-16,
+        "Cell/S": 7.338821887969971e-7,
+        "Cell/E": 3.3102047578698057e-18,
+        "Cell/MISES": 9.78820025920868e-7,
+        "surface_S22_D": 0.000002123415470123291,
+        "displacement_D": 1.406752318799942e-17,
+        "strain_energy": 2.3391066861222498e-11,
+        "reaction_force_resultant": 3.650784492492676e-7
+      }
+    },
+    {
+      "project": "geometric_elastic_column",
+      "scope": "full",
+      "case_sha256": "00b4978046488f0b6c3ee194fc1ed478d2cb3b8d23ea5ca87f17cd40d51bf772",
+      "max_abs": {
+        "Point": 4.263256414560601e-14,
+        "Point/U": 9.793055255613581e-12,
+        "Point/UMAG": 9.794831612452981e-12,
+        "Cell": 7.105427357601002e-15,
+        "column_tip": 9.304914616592441e-10,
+        "reaction": 6.193658919073641e-10
+      }
+    },
+    {
+      "project": "geometric_elastic_cantilever",
+      "scope": "full",
+      "case_sha256": "fd32bd08543f0962f3278c3cf0f0458a0a4708ed61507d8776133b21bba67af3",
+      "max_abs": {
+        "Point": 2.1316282072803006e-14,
+        "Point/U": 5.6985527407960035e-12,
+        "Point/UMAG": 6.814104835939361e-12,
+        "Cell": 3.552713678800501e-15,
+        "tip_and_reaction": 3.936406756110955e-12
+      }
+    },
+    {
+      "project": "shell_edge_bending",
+      "scope": "full",
+      "case_sha256": "34c77fa3d85765ba579f3ba094ef5835cf98749dc09465fcbd1449698f7adc54",
+      "max_abs": {
+        "Point": 2.1316282072803006e-14,
+        "Point/U": 8.834033504712124e-11,
+        "Point/UMAG": 8.834033504712124e-11,
+        "Point/UR": 1.2105455526878472e-12,
+        "Cell": 2.1316282072803006e-14,
+        "Cell/SF": 0,
+        "Cell/SM": 4.001410758291968e-9,
+        "Cell/SQ": 8.497751409099245e-11,
+        "Cell/S_SP1": 6.002103702940076e-9,
+        "Cell/S_SP2": 0,
+        "Cell/S_SP3": 6.002103702940076e-9,
+        "energy": 2.6875168757101164e-10
+      }
+    },
+    {
+      "project": "thermal_cylinder",
+      "scope": "full",
+      "case_sha256": "3e14811a39fc86e7936eb80719d3e24b24116368fbd4e50ba58d62fff59aa46b",
+      "max_abs": {
+        "Point": 1.3322676295501878e-15,
+        "Point/U": 3.451882876759349e-15,
+        "Point/UMAG": 3.4460281850279273e-15,
+        "Point/Temperature": 4.718003765447065e-11,
+        "Cell": 2.220446049250313e-16,
+        "Cell/S": 0.0007740557193756104,
+        "Cell/E_TOTAL": 3.4631585793531983e-15,
+        "Cell/E_EIGEN": 1.1351596745923231e-16,
+        "Cell/E_MECH": 3.4771447873782613e-15,
+        "Cell/MISES": 0.0004603862762451172,
+        "Cell/SENER": 5.120527930557728e-7,
+        "hoop_stress_relative_l2": 2.4462853617790437e-15,
+        "radial_stress_relative_l2": 6.286464404592351e-14,
+        "temperature_relative_l2": 4.943755442253007e-16,
+        "energy": 5.8753357734531164e-9
+      }
+    },
+    {
+      "project": "history_material",
+      "scope": "full",
+      "case_sha256": "0a6604d223c3d8f6d35129849e5a04a3705d313c38d2ec762a6cb4ee142905aa",
+      "max_abs": {
+        "Point": 3.3306690738754696e-16,
+        "Cell": 3.3306690738754696e-16,
+        "Q/point/Displacement": 1.97758476261356e-16,
+        "Q/point/UMAG": 1.6653345369377348e-16,
+        "Q/cell/S_CELL": 1.2434497875801753e-13,
+        "Q/cell/P_CELL": 1.2079226507921703e-13,
+        "Q/cell/Q_CELL": 3.3306690738754696e-16,
+        "Q/cell/AGE_CELL": 4.440892098500626e-16,
+        "Q/cell/TEMP_CELL": 1.1368683772161603e-13,
+        "Q/checkpoint/U": 1.6588293239028218e-17,
+        "Q/checkpoint/F": 2.220446049250313e-16,
+        "Q/checkpoint/state_0": 9.020562075079397e-17,
+        "Q/checkpoint/state_1": 0,
+        "Q/checkpoint/response_P": 6.850076061937216e-14,
+        "Q/checkpoint/response_S": 6.861178292183467e-14,
+        "Q/checkpoint/response_DPDF": 1.7053025658242404e-13,
+        "Q/checkpoint/response_SENER": 1.6740081543176188e-16,
+        "Q/checkpoint/response_TEMP": 0,
+        "Q/sample/AGE": 0,
+        "Q/sample/TEMP": 0,
+        "Q/sample/F": 2.220446049250313e-16,
+        "Q/sample/E_GL": 3.3306690738754696e-16,
+        "Q/sample/P": 9.947598300641403e-14,
+        "Q/sample/S": 9.947598300641403e-14,
+        "Q/sample/Q": 2.220446049250313e-16,
+        "KAPPA/point/Displacement": 1.9949319973733282e-16,
+        "KAPPA/point/UMAG": 1.3877787807814457e-16,
+        "KAPPA/cell/S_CELL": 7.283063041541027e-14,
+        "KAPPA/cell/P_CELL": 6.217248937900877e-14,
+        "KAPPA/cell/KAPPA_CELL": 5.828670879282072e-16,
+        "KAPPA/cell/AGE_CELL": 4.440892098500626e-16,
+        "KAPPA/cell/F_CELL": 6.661338147750939e-16,
+        "KAPPA/cell/TEMP_CELL": 1.1368683772161603e-13,
+        "KAPPA/checkpoint/U": 1.852447159010864e-17,
+        "KAPPA/checkpoint/F": 2.220446049250313e-16,
+        "KAPPA/checkpoint/state_0": 6.38378239159465e-16,
+        "KAPPA/checkpoint/state_1": 0,
+        "KAPPA/checkpoint/response_P": 4.24976391371952e-14,
+        "KAPPA/checkpoint/response_S": 4.249763913739052e-14,
+        "KAPPA/checkpoint/response_DPDF": 1.9895196601282805e-13,
+        "KAPPA/checkpoint/response_SENER": 0,
+        "KAPPA/checkpoint/response_TEMP": 0,
+        "KAPPA/checkpoint/response_MATERIAL_DPDF": 2.8421709430404007e-13,
+        "KAPPA/checkpoint/response_F": 2.220446049250313e-16,
+        "KAPPA/sample/AGE": 0,
+        "KAPPA/sample/TEMP": 0,
+        "KAPPA/sample/F": 2.220446049250313e-16,
+        "KAPPA/sample/E_GL": 3.3306690738754696e-16,
+        "KAPPA/sample/P": 3.197442310920451e-14,
+        "KAPPA/sample/S": 3.552713678800501e-14,
+        "KAPPA/sample/KAPPA": 4.163336342344337e-16
+      }
+    },
+    {
+      "project": "reentrant_honeycomb",
+      "scope": "full",
+      "case_sha256": "d476411f3f64555ed4a7a2b994afdbbebafb2db406769db5edf66a4fd383f4de",
+      "mesh_replay": {
+        "meshes": [
+          {
+            "file": "mesh-0.msh",
+            "sha256": "87314b974dcdb36836b73682105a0cba473b906aac8a42c14de59a1f863d0d26",
+            "dimension": 2,
+            "cells": 568
+          },
+          {
+            "file": "mesh-1.msh",
+            "sha256": "219a4e6faa7f229f6e5d637be08ee0ca8f95b4eead74521e52f0f82ea7d68033",
+            "dimension": 2,
+            "cells": 3484
+          }
+        ],
+        "independent_generation_cells": [
+          3466,
+          3484
+        ],
+        "unmodified_consumer_vs_capture": {
+          "Point": 0,
+          "Point/U": 0,
+          "Point/UMAG": 0,
+          "Cell": 0,
+          "Cell/S": 0,
+          "Cell/E": 0,
+          "Cell/MISES": 0,
+          "effective_stiffness": 0,
+          "young_moduli": 0,
+          "poisson_ratios": 0,
+          "solid_fraction": 0,
+          "apparent_poisson_ratio": 0,
+          "right_reaction": 0,
+          "strain_energy": 0
+        },
+        "replay_vs_capture": {
+          "Point": 8.881784197001252e-16,
+          "Point/U": 4.8327498686912e-13,
+          "Point/UMAG": 4.116533502962483e-13,
+          "Cell": 1.7763568394002505e-15,
+          "Cell/S": 1.643457592237496e-11,
+          "Cell/E": 1.6666247375229926e-14,
+          "Cell/MISES": 1.7603363211549095e-11,
+          "effective_stiffness": 4.416023102749023e-12,
+          "young_moduli": 1.937205951207943e-11,
+          "poisson_ratios": 4.3587355946783646e-13,
+          "solid_fraction": 1.1102230246251565e-16,
+          "apparent_poisson_ratio": 1.1548539902150878e-12,
+          "right_reaction": 3.006692117502041e-13,
+          "strain_energy": 1.826663820203578e-15
+        }
+      },
+      "max_abs": {
+        "Point": 8.881784197001252e-16,
+        "Point/U": 4.8327498686912e-13,
+        "Point/UMAG": 4.116533502962483e-13,
+        "Cell": 1.7763568394002505e-15,
+        "Cell/S": 1.643457592237496e-11,
+        "Cell/E": 1.6666247375229926e-14,
+        "Cell/MISES": 1.7603363211549095e-11,
+        "effective_stiffness": 4.416023102749023e-12,
+        "young_moduli": 1.937205951207943e-11,
+        "poisson_ratios": 4.3587355946783646e-13,
+        "solid_fraction": 1.1102230246251565e-16,
+        "apparent_poisson_ratio": 1.1548539902150878e-12,
+        "right_reaction": 3.006692117502041e-13,
+        "strain_energy": 1.826663820203578e-15
+      }
+    },
+    {
+      "project": "spatial_shell_press",
+      "scope": "section_only",
+      "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+      "native_point_updates": 5600,
+      "max_abs": {
+        "sites": 2.1316282072803006e-14,
+        "0_layer_0_plastic_deformation_gradient": 1.1195027015297036e-17,
+        "0_layer_0_equivalent_plastic_strain": 1.214306433183765e-17,
+        "0_layer_1_plastic_deformation_gradient": 1.1214945621513352e-17,
+        "0_layer_1_equivalent_plastic_strain": 3.469446951953614e-18,
+        "0_layer_2_plastic_deformation_gradient": 1.1244112131609924e-17,
+        "0_layer_2_equivalent_plastic_strain": 0,
+        "0_layer_3_plastic_deformation_gradient": 1.1273276318739815e-17,
+        "0_layer_3_equivalent_plastic_strain": 3.469446951953614e-18,
+        "0_layer_4_plastic_deformation_gradient": 3.3306690738754696e-16,
+        "0_layer_4_equivalent_plastic_strain": 1.734723475976807e-16,
+        "0_F": 3.3306690738754696e-16,
+        "0_resultants": 2.2737367544323206e-13,
+        "0_tangent": 5.820766091346741e-11,
+        "1_layer_0_plastic_deformation_gradient": 4.440892098500626e-16,
+        "1_layer_0_equivalent_plastic_strain": 4.510281037539698e-16,
+        "1_layer_1_plastic_deformation_gradient": 6.661338147750939e-16,
+        "1_layer_1_equivalent_plastic_strain": 3.122502256758253e-16,
+        "1_layer_2_plastic_deformation_gradient": 4.440892098500626e-16,
+        "1_layer_2_equivalent_plastic_strain": 3.400058012914542e-16,
+        "1_layer_3_plastic_deformation_gradient": 4.440892098500626e-16,
+        "1_layer_3_equivalent_plastic_strain": 4.0245584642661925e-16,
+        "1_layer_4_plastic_deformation_gradient": 4.440892098500626e-16,
+        "1_layer_4_equivalent_plastic_strain": 4.718447854656915e-16,
+        "1_F": 6.661338147750939e-16,
+        "1_resultants": 7.888445452408632e-11,
+        "1_tangent": 9.209543350152671e-9
+      }
+    },
+    {
+      "project": "numisheet93_draw_bend",
+      "scope": "section_only",
+      "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+      "native_point_updates": 10500,
+      "max_abs": {
+        "sites": 2.842170943040401e-14,
+        "0_layer_0_plastic_deformation_gradient": 6.661338147750939e-16,
+        "0_layer_0_equivalent_plastic_strain": 8.27463098040937e-16,
+        "0_layer_1_plastic_deformation_gradient": 8.881784197001252e-16,
+        "0_layer_1_equivalent_plastic_strain": 8.222589276130066e-16,
+        "0_layer_2_plastic_deformation_gradient": 6.661338147750939e-16,
+        "0_layer_2_equivalent_plastic_strain": 8.239936510889834e-16,
+        "0_layer_3_plastic_deformation_gradient": 8.881784197001252e-16,
+        "0_layer_3_equivalent_plastic_strain": 8.257283745649602e-16,
+        "0_layer_4_plastic_deformation_gradient": 8.881784197001252e-16,
+        "0_layer_4_equivalent_plastic_strain": 9.679756995950584e-16,
+        "0_F": 9.992007221626409e-16,
+        "0_resultants": 3.836930773104541e-12,
+        "0_tangent": 1.1386873666197062e-9,
+        "1_layer_0_plastic_deformation_gradient": 1.1102230246251565e-15,
+        "1_layer_0_equivalent_plastic_strain": 1.817990202823694e-15,
+        "1_layer_1_plastic_deformation_gradient": 8.881784197001252e-16,
+        "1_layer_1_equivalent_plastic_strain": 1.970645868709653e-15,
+        "1_layer_2_plastic_deformation_gradient": 4.440892098500626e-16,
+        "1_layer_2_equivalent_plastic_strain": 1.5577816814271728e-15,
+        "1_layer_3_plastic_deformation_gradient": 9.992007221626409e-16,
+        "1_layer_3_equivalent_plastic_strain": 1.817990202823694e-15,
+        "1_layer_4_plastic_deformation_gradient": 8.881784197001252e-16,
+        "1_layer_4_equivalent_plastic_strain": 2.348815586472597e-15,
+        "1_F": 1.1102230246251565e-15,
+        "1_resultants": 4.389733021525899e-11,
+        "1_tangent": 5.155015969648957e-9
+      }
+    },
+    {
+      "project": "numisheet93_square_cup",
+      "scope": "section_only",
+      "case_sha256": "9f00a9261dd5f47b7e61044a90f37ef43d99f35c3d3bd89bd0ae8224788dd534",
+      "native_point_updates": 31360,
+      "max_abs": {
+        "sites": 2.842170943040401e-14,
+        "0_layer_0_plastic_deformation_gradient": 4.440892098500626e-16,
+        "0_layer_0_equivalent_plastic_strain": 2.740863092043355e-16,
+        "0_layer_1_plastic_deformation_gradient": 4.440892098500626e-16,
+        "0_layer_1_equivalent_plastic_strain": 2.8102520310824275e-16,
+        "0_layer_2_plastic_deformation_gradient": 2.220446049250313e-16,
+        "0_layer_2_equivalent_plastic_strain": 2.7929047963226594e-16,
+        "0_layer_3_plastic_deformation_gradient": 4.440892098500626e-16,
+        "0_layer_3_equivalent_plastic_strain": 2.7929047963226594e-16,
+        "0_layer_4_plastic_deformation_gradient": 4.440892098500626e-16,
+        "0_layer_4_equivalent_plastic_strain": 2.7582103268031233e-16,
+        "0_F": 4.440892098500626e-16,
+        "0_resultants": 2.4442670110147446e-12,
+        "0_tangent": 4.256435204297304e-10,
+        "1_layer_0_plastic_deformation_gradient": 1.1102230246251565e-15,
+        "1_layer_0_equivalent_plastic_strain": 1.5508427875232655e-15,
+        "1_layer_1_plastic_deformation_gradient": 9.992007221626409e-16,
+        "1_layer_1_equivalent_plastic_strain": 1.2247147740396258e-15,
+        "1_layer_2_plastic_deformation_gradient": 3.3306690738754696e-16,
+        "1_layer_2_equivalent_plastic_strain": 4.996003610813204e-16,
+        "1_layer_3_plastic_deformation_gradient": 9.992007221626409e-16,
+        "1_layer_3_equivalent_plastic_strain": 9.575673587391975e-16,
+        "1_layer_4_plastic_deformation_gradient": 7.771561172376096e-16,
+        "1_layer_4_equivalent_plastic_strain": 9.575673587391975e-16,
+        "1_F": 1.2212453270876722e-15,
+        "1_resultants": 4.3428372009657323e-11,
+        "1_tangent": 8.34552338346839e-9
+      }
+    },
+    {
+      "project": "triangle_bend",
+      "scope": "shell_probe",
+      "max_abs": {
+        "peak_U": 2.098321516541546e-14,
+        "peak_UR": 3.7692071686024065e-14,
+        "peak_layer_0_plastic_deformation_gradient": 1.337928324059624e-14,
+        "peak_layer_0_equivalent_plastic_strain": 4.655130447783762e-15,
+        "peak_layer_0_plastic_dissipation": 6.983302824892235e-14,
+        "peak_layer_1_plastic_deformation_gradient": 0,
+        "peak_layer_1_equivalent_plastic_strain": 0,
+        "peak_layer_1_plastic_dissipation": 0,
+        "peak_layer_2_plastic_deformation_gradient": 0,
+        "peak_layer_2_equivalent_plastic_strain": 0,
+        "peak_layer_2_plastic_dissipation": 0,
+        "peak_layer_3_plastic_deformation_gradient": 0,
+        "peak_layer_3_equivalent_plastic_strain": 0,
+        "peak_layer_3_plastic_dissipation": 0,
+        "peak_layer_4_plastic_deformation_gradient": 1.4738985742928963e-14,
+        "peak_layer_4_equivalent_plastic_strain": 3.997236569519558e-15,
+        "peak_layer_4_plastic_dissipation": 5.995898222366236e-14,
+        "peak_F": 3.708144902248023e-14,
+        "peak_resultants": 4.007905118896815e-13,
+        "peak_tangent": 3.197442310920451e-12,
+        "free_U": 1.5329751357207044e-13,
+        "free_UR": 2.847999613919683e-13,
+        "free_layer_0_plastic_deformation_gradient": 1.337928324059624e-14,
+        "free_layer_0_equivalent_plastic_strain": 4.655130447783762e-15,
+        "free_layer_0_plastic_dissipation": 6.983302824892235e-14,
+        "free_layer_1_plastic_deformation_gradient": 0,
+        "free_layer_1_equivalent_plastic_strain": 0,
+        "free_layer_1_plastic_dissipation": 0,
+        "free_layer_2_plastic_deformation_gradient": 0,
+        "free_layer_2_equivalent_plastic_strain": 0,
+        "free_layer_2_plastic_dissipation": 0,
+        "free_layer_3_plastic_deformation_gradient": 0,
+        "free_layer_3_equivalent_plastic_strain": 0,
+        "free_layer_3_plastic_dissipation": 0,
+        "free_layer_4_plastic_deformation_gradient": 1.4738985742928963e-14,
+        "free_layer_4_equivalent_plastic_strain": 3.997236569519558e-15,
+        "free_layer_4_plastic_dissipation": 5.995898222366236e-14,
+        "free_F": 2.7733024210441215e-13,
+        "free_resultants": 4.102681736006808e-12,
+        "free_tangent": 2.7051250128806714e-11
+      }
+    },
+    {
+      "project": "triangle_press",
+      "scope": "shell_probe",
+      "max_abs": {
+        "force": 2.4868995751603507e-14,
+        "moment": 2.4868995751603507e-14,
+        "work": 1.6653345369377348e-16,
+        "weight": 0,
+        "x": 2.220446049250313e-16,
+        "local": 2.220446049250313e-16,
+        "closest": 0,
+        "normal": 0,
+        "gap": 1.3877787807814457e-17,
+        "pressure": 1.4210854715202004e-14,
+        "traction": 1.4210854715202004e-14,
+        "friction": 3.3306690738754696e-15,
+        "elastic_slip": 3.122502256758253e-17,
+        "slip_increment": 8.326672684688674e-17,
+        "dissipation": 1.6653345369377348e-16,
+        "released": 0
+      }
+    },
+    {
+      "project": "triangle_coordinated",
+      "scope": "shell_probe",
+      "max_abs": {
+        "forces": 3.552713678800501e-15,
+        "travel": 0,
+        "U": 1.214306433183765e-17,
+        "UR": 0,
+        "layer_0_plastic_deformation_gradient": 0,
+        "layer_0_equivalent_plastic_strain": 0,
+        "layer_1_plastic_deformation_gradient": 0,
+        "layer_1_equivalent_plastic_strain": 0,
+        "layer_2_plastic_deformation_gradient": 0,
+        "layer_2_equivalent_plastic_strain": 0,
+        "layer_3_plastic_deformation_gradient": 0,
+        "layer_3_equivalent_plastic_strain": 0,
+        "layer_4_plastic_deformation_gradient": 0,
+        "layer_4_equivalent_plastic_strain": 0,
+        "F": 3.054963689426889e-17,
+        "resultants": 1.2815458838276733e-32,
+        "tangent": 5.684341886080802e-14
+      }
+    },
+    {
+      "project": "quadrilateral_bend",
+      "scope": "shell_probe",
+      "max_abs": {
+        "peak_U": 2.0261570199409107e-15,
+        "peak_UR": 3.774758283725532e-15,
+        "peak_layer_0_plastic_deformation_gradient": 1.1102230246251565e-15,
+        "peak_layer_0_equivalent_plastic_strain": 9.311128257305512e-16,
+        "peak_layer_0_plastic_dissipation": 1.396799342856525e-14,
+        "peak_layer_1_plastic_deformation_gradient": 0,
+        "peak_layer_1_equivalent_plastic_strain": 0,
+        "peak_layer_1_plastic_dissipation": 0,
+        "peak_layer_2_plastic_deformation_gradient": 0,
+        "peak_layer_2_equivalent_plastic_strain": 0,
+        "peak_layer_2_plastic_dissipation": 0,
+        "peak_layer_3_plastic_deformation_gradient": 0,
+        "peak_layer_3_equivalent_plastic_strain": 0,
+        "peak_layer_3_plastic_dissipation": 0,
+        "peak_layer_4_plastic_deformation_gradient": 1.5543122344752192e-15,
+        "peak_layer_4_equivalent_plastic_strain": 1.1809130062712114e-15,
+        "peak_layer_4_plastic_dissipation": 1.7714996136675154e-14,
+        "peak_F": 3.6637359812630166e-15,
+        "peak_resultants": 5.748179709996748e-14,
+        "peak_tangent": 5.258016244624741e-13,
+        "free_U": 5.818782955469004e-14,
+        "free_UR": 9.624245844719326e-14,
+        "free_layer_0_plastic_deformation_gradient": 1.1102230246251565e-15,
+        "free_layer_0_equivalent_plastic_strain": 9.311128257305512e-16,
+        "free_layer_0_plastic_dissipation": 1.396799342856525e-14,
+        "free_layer_1_plastic_deformation_gradient": 0,
+        "free_layer_1_equivalent_plastic_strain": 0,
+        "free_layer_1_plastic_dissipation": 0,
+        "free_layer_2_plastic_deformation_gradient": 0,
+        "free_layer_2_equivalent_plastic_strain": 0,
+        "free_layer_2_plastic_dissipation": 0,
+        "free_layer_3_plastic_deformation_gradient": 0,
+        "free_layer_3_equivalent_plastic_strain": 0,
+        "free_layer_3_plastic_dissipation": 0,
+        "free_layer_4_plastic_deformation_gradient": 1.5543122344752192e-15,
+        "free_layer_4_equivalent_plastic_strain": 1.1809130062712114e-15,
+        "free_layer_4_plastic_dissipation": 1.7714996136675154e-14,
+        "free_F": 9.611755835692293e-14,
+        "free_resultants": 2.8565413923153926e-12,
+        "free_tangent": 9.170886272613643e-12
+      }
+    },
+    {
+      "project": "quadrilateral_press",
+      "scope": "shell_probe",
+      "max_abs": {
+        "force": 8.881784197001252e-16,
+        "moment": 1.7763568394002505e-15,
+        "work": 1.1102230246251565e-16,
+        "weight": 1.942890293094024e-16,
+        "x": 2.220446049250313e-16,
+        "local": 2.220446049250313e-16,
+        "closest": 7.771561172376096e-16,
+        "normal": 0,
+        "gap": 1.3877787807814457e-17,
+        "pressure": 1.4210854715202004e-14,
+        "traction": 1.4210854715202004e-14,
+        "friction": 4.884981308350689e-15,
+        "elastic_slip": 4.85722573273506e-17,
+        "slip_increment": 1.249000902703301e-16,
+        "dissipation": 3.3306690738754696e-16,
+        "released": 0
+      }
+    },
+    {
+      "project": "quadrilateral_coordinated",
+      "scope": "shell_probe",
+      "max_abs": {
+        "forces": 2.4868995751603507e-14,
+        "travel": 6.938893903907228e-18,
+        "U": 1.734723475976807e-17,
+        "UR": 0,
+        "layer_0_plastic_deformation_gradient": 0,
+        "layer_0_equivalent_plastic_strain": 0,
+        "layer_1_plastic_deformation_gradient": 0,
+        "layer_1_equivalent_plastic_strain": 0,
+        "layer_2_plastic_deformation_gradient": 0,
+        "layer_2_equivalent_plastic_strain": 0,
+        "layer_3_plastic_deformation_gradient": 0,
+        "layer_3_equivalent_plastic_strain": 0,
+        "layer_4_plastic_deformation_gradient": 0,
+        "layer_4_equivalent_plastic_strain": 0,
+        "F": 1.4090331031107264e-17,
+        "resultants": 6.230262704379452e-33,
+        "tangent": 5.684341886080802e-14
+      }
+    },
+    {
+      "project": "axisymmetric_creep",
+      "scope": "direct_solver_probe",
+      "max_abs": {
+        "sites": 8.526512829121202e-14,
+        "stress": 2.0838675141021668e-7,
+        "strain": 1.1757340799030667e-10,
+        "equivalent": 5.123013124830322e-12,
+        "U": 5.411493475548923e-10,
+        "time_hour": 0,
+        "elastic_strain_energy_N_mm": 0.000003582885256037116,
+        "creep_dissipation_N_mm": 0.00033283233642578125
+      }
+    },
+    {
+      "project": "periodic",
+      "scope": "mpc_probe",
+      "max_abs": {
+        "forces": 1.4247862149355995e-15,
+        "triangle_1_plane_stress": 1.1368683772161603e-13,
+        "triangle_1_plane_strain": 2.1185229388259594e-30,
+        "triangle_2_plane_stress": 1.1368683772161603e-13,
+        "triangle_2_plane_strain": 5.684341886080802e-14,
+        "quadrilateral_1_plane_stress": 1.7053025658242404e-12,
+        "quadrilateral_1_plane_strain": 5.684341886080801e-13,
+        "quadrilateral_2_plane_stress": 2.2737367544323206e-13,
+        "quadrilateral_2_plane_strain": 1.5916157281026244e-12,
+        "tetrahedron": 3.75556339155511e-30,
+        "hexahedron": 5.684341886080801e-13
+      }
+    }
+  ],
+  "material_suite": {
+    "verified": true,
+    "candidate": "windows",
+    "projects_per_host": 30,
+    "frames_per_host": 50,
+    "reject_retry_per_host": 12,
+    "solver_imports": false
+  },
+  "history_errors": [
+    {
+      "project": "热传导 wall 30",
+      "sha256": "ac395b4a877decc1d1859239c81fff65e3e854d5a37303a0057ca2c3d83bb545",
+      "max_absolute_errors": {
+        "Temperature": 3.234390533179976e-11
+      }
+    },
+    {
+      "project": "热传导 wall 17",
+      "sha256": "8828312d653187201e2cd3304772c9fe25440e6f97ef917fbf70760ab61931c8",
+      "max_absolute_errors": {
+        "Temperature": 4.945377440890297e-12
+      }
+    },
+    {
+      "project": "beam",
+      "sha256": "62f66c7cbd5b143b4262c4af37ab56b73acc395fb53f73c6f7ad1b2e9ea3dde0",
+      "max_absolute_errors": {
+        "U": 4.581838380923742e-16,
+        "UMAG": 4.625206467823162e-16,
+        "S": 0.000027496367692947388,
+        "E": 1.1085967213664283e-16,
+        "MISES": 0.000023111701011657715,
+        "force": 3.650784492492676e-7,
+        "moment": 3.1851232051849365e-7,
+        "energy": 4.580158474709606e-11
+      }
+    },
+    {
+      "project": "double",
+      "sha256": "52bf0b1be34bd4097e5c8c16a2b03f29e993802d8df0f8ddabc4a430289d721f",
+      "max_absolute_errors": {
+        "U": 9.163676761847483e-16,
+        "UMAG": 9.250412935646324e-16,
+        "S": 0.000054992735385894775,
+        "E": 2.2171934427328566e-16,
+        "MISES": 0.00004622340202331543,
+        "force": 7.301568984985352e-7,
+        "moment": 6.370246410369873e-7,
+        "energy": 1.8320633898838423e-10
+      }
+    },
+    {
+      "project": "strip",
+      "sha256": "c9a3ceeadfabe751c26e59fe631caf9dd01bd60206d3e0cd0a796bd06cc17829",
+      "max_absolute_errors": {
+        "U": 4.87890977618477e-19,
+        "UMAG": 4.87890977618477e-19,
+        "S": 1.1129304766654968e-7,
+        "E": 1.3417001884508117e-18,
+        "MISES": 1.0360963642597198e-7,
+        "force": 8.440110832452774e-9,
+        "moment": 2.6193447411060333e-9,
+        "energy": 4.902744876744691e-13
+      }
+    },
+    {
+      "project": "combined",
+      "sha256": "ac8030a49afb13ef45e48d0f7adfbf363d4dcaa5c591734fa474521b357a5e7f",
+      "max_absolute_errors": {
+        "U": 4.669658756895068e-16,
+        "UMAG": 4.71140054053576e-16,
+        "S": 0.000027991831302642822,
+        "E": 1.1291965626436529e-16,
+        "MISES": 0.000023540109395980835,
+        "force": 3.1926902011036873e-7,
+        "moment": 3.074819687753916e-7,
+        "energy": 4.759925786856911e-11
+      }
+    },
+    {
+      "project": "tension-hexahedron-1",
+      "sha256": "99d956bc4d30f646e56ce2ff549e63043cdd62c7721c306048fc65dd754867ad",
+      "max_absolute_errors": {
+        "U": 3.049318610115481e-19,
+        "UMAG": 3.049318610115481e-19,
+        "S": 3.4226104617118835e-8,
+        "E": 4.2351647362715017e-19,
+        "MISES": 3.4226104617118835e-8,
+        "force": 1.8553691916167736e-10,
+        "moment": 2.2282620193436742e-11,
+        "energy": 7.327471962526033e-15
+      }
+    },
+    {
+      "project": "tension-hexahedron-2",
+      "sha256": "e835b8376c98a53e7024f536ff97611175c4adb3088c7a6a3fd770623fa98db6",
+      "max_absolute_errors": {
+        "U": 1.531435568635775e-18,
+        "UMAG": 1.531435568635775e-18,
+        "S": 1.555308699607849e-7,
+        "E": 1.9312351197398048e-18,
+        "MISES": 1.5296973288059235e-7,
+        "force": 3.80168785341084e-9,
+        "moment": 4.290541255613789e-10,
+        "energy": 2.348121697082206e-14
+      }
+    },
+    {
+      "project": "tension-tetrahedron-1",
+      "sha256": "188b6df6bd47b41ffad9f8a6cc413525345db48fbb11230e4161cae13040eda2",
+      "max_absolute_errors": {
+        "U": 9.317362419797304e-20,
+        "UMAG": 9.317362419797304e-20,
+        "S": 1.280568540096283e-8,
+        "E": 1.5585406229479126e-19,
+        "MISES": 1.280568540096283e-8,
+        "force": 6.184563972055912e-11,
+        "moment": 1.4551915228366852e-11,
+        "energy": 1.2212453270876722e-15
+      }
+    },
+    {
+      "project": "tension-tetrahedron-2",
+      "sha256": "b68a69b6406cd0fa8e04671c49889ad04fc5f1ab97cc6306631f9be3fb541989",
+      "max_absolute_errors": {
+        "U": 1.497554250745603e-18,
+        "UMAG": 1.5009423825346202e-18,
+        "S": 1.6065314412117004e-7,
+        "E": 1.9481757786848908e-18,
+        "MISES": 1.5390105545520782e-7,
+        "force": 3.5179255064576864e-9,
+        "moment": 3.6834535421803594e-10,
+        "energy": 2.2537527399890678e-14
+      }
+    },
+    {
+      "project": "tension-quadrilateral-1",
+      "sha256": "bd6e3aaf44f568293d13163cc467d8845818c403ed944493f9a84c623369bc1d",
+      "max_absolute_errors": {
+        "U": 3.3881317890172014e-20,
+        "UMAG": 3.7269449679189215e-20,
+        "S": 5.122274160385132e-9,
+        "E": 7.115076756936123e-20,
+        "MISES": 4.423782229423523e-9,
+        "force": 3.5652192309498787e-10,
+        "moment": 1.4915713109076023e-10,
+        "energy": 1.1102230246251565e-14
+      }
+    },
+    {
+      "project": "tension-quadrilateral-2",
+      "sha256": "647a4711d28c163a0b77d6847980307be58c9efc641be8d0dcf1efbbf1e14cbc",
+      "max_absolute_errors": {
+        "U": 5.183841637196318e-19,
+        "UMAG": 5.183841637196318e-19,
+        "S": 6.146728992462158e-8,
+        "E": 7.724940478959219e-19,
+        "MISES": 5.98374754190445e-8,
+        "force": 1.2223608791828156e-8,
+        "moment": 1.382431946694851e-10,
+        "energy": 8.659739592076221e-14
+      }
+    },
+    {
+      "project": "tension-triangle-1",
+      "sha256": "419264434112b2880f603fbd80071f69d437417c0f1efbd21239bf9b968835d6",
+      "max_absolute_errors": {
+        "U": 2.0328790734103208e-20,
+        "UMAG": 2.0328790734103208e-20,
+        "S": 3.026798367500305e-9,
+        "E": 3.7269449679189215e-20,
+        "MISES": 3.026798367500305e-9,
+        "force": 1.57160684466362e-9,
+        "moment": 4.511093720793724e-10,
+        "energy": 4.440892098500626e-15
+      }
+    },
+    {
+      "project": "tension-triangle-2",
+      "sha256": "a4763205e15d097ecfb36666b0a3271c21bede01af53568a56f5b80f35a0c093",
+      "max_absolute_errors": {
+        "U": 3.7608262858090935e-19,
+        "UMAG": 3.7608262858090935e-19,
+        "S": 4.1443854570388794e-8,
+        "E": 5.183841637196318e-19,
+        "MISES": 4.1443854570388794e-8,
+        "force": 9.66247171163559e-9,
+        "moment": 2.928572939708829e-9,
+        "energy": 5.950795411990839e-14
+      }
+    },
+    {
+      "project": "transient-hexahedron-1",
+      "sha256": "58e4e3b4f82e5e29d9e118f8dd925bda53275b20f06f0c6dc6db0298ffbdfa25",
+      "max_absolute_errors": {
+        "Temperature": 1.5347723092418164e-12,
+        "center_temperature": 6.821210263296962e-13,
+        "thermal_content": 3.183231456205249e-12,
+        "applied_heat_rate": 0,
+        "outward_heat_rate": 1.4558076966153521e-12,
+        "heat_balance_residual": 2.284838984678572e-12
+      }
+    },
+    {
+      "project": "transient-tetrahedron-1",
+      "sha256": "dd4a1f0e8915efd3ad349138557e6e9291ecfcacbca59c0d03628e0fbc109f0b",
+      "max_absolute_errors": {
+        "Temperature": 1.3073986337985843e-12,
+        "center_temperature": 1.0231815394945443e-12,
+        "thermal_content": 4.092726157978177e-12,
+        "applied_heat_rate": 4.263256414560601e-14,
+        "outward_heat_rate": 6.771888605427989e-12,
+        "heat_balance_residual": 1.7537082896978973e-12
+      }
+    },
+    {
+      "project": "transient-quadrilateral-1",
+      "sha256": "f01c5b3647c9500de102c1b367a3bfe42ef79a50da642d45625a75d0223aec36",
+      "max_absolute_errors": {
+        "Temperature": 3.979039320256561e-13,
+        "center_temperature": 1.1368683772161603e-13,
+        "thermal_content": 4.092726157978177e-12,
+        "applied_heat_rate": 0,
+        "outward_heat_rate": 9.412026713562227e-12,
+        "heat_balance_residual": 1.2883027977750316e-12
+      }
+    },
+    {
+      "project": "transient-triangle-1",
+      "sha256": "47cd88ac2d0c46914a1c777a392a06c854a7a5d4995f79d50af8b7c64526492a",
+      "max_absolute_errors": {
+        "Temperature": 4.547473508864641e-13,
+        "center_temperature": 1.7053025658242404e-13,
+        "thermal_content": 9.094947017729282e-13,
+        "applied_heat_rate": 1.4210854715202004e-14,
+        "outward_heat_rate": 1.3349099603487956e-12,
+        "heat_balance_residual": 1.8212098495951068e-12
+      }
+    },
+    {
+      "project": "j2-tetrahedron-extension",
+      "sha256": "2d4b2f48b95ea535a3dd03f3bcac2387e6534800d009a9cdecf8364216d65426",
+      "max_absolute_errors": {
+        "U": 1.734723475976807e-18,
+        "RF": 2.565502654761076e-8,
+        "S": 0.0000011324882507324219,
+        "PE": 2.2306225119194773e-18,
+        "PEEQ": 1.3010426069826053e-18,
+        "energy": 1.77351466845721e-11
+      }
+    },
+    {
+      "project": "j2-tetrahedron-traction",
+      "sha256": "b708f79e724acdb5db3e5d2d92bb8f382765dbccbb75a756d4bd1c117ed436f5",
+      "max_absolute_errors": {
+        "U": 3.365363543395006e-16,
+        "RF": 4.508183337748051e-8,
+        "S": 0.000007569789886474609,
+        "PE": 3.5952144039619327e-16,
+        "PEEQ": 3.5952144039619327e-16,
+        "energy": 1.5115801943466067e-9
+      }
+    },
+    {
+      "project": "j2-hexahedron-extension",
+      "sha256": "bb401659ccc4d9eb14597b21488f292f073cb3bd1ed6bbe13d74c33f2599bc5e",
+      "max_absolute_errors": {
+        "U": 3.469446951953614e-18,
+        "RF": 4.202593117952347e-8,
+        "S": 0.000002294778823852539,
+        "PE": 5.24661781231498e-18,
+        "PEEQ": 2.168404344971009e-18,
+        "energy": 4.774847184307873e-12
+      }
+    },
+    {
+      "project": "j2-hexahedron-traction",
+      "sha256": "87c55bf795c277400910a19bb75b8cfbd85fa5e3a8b0ce2d0e668bd07530391d",
+      "max_absolute_errors": {
+        "U": 3.0791341698588326e-17,
+        "RF": 2.922024577856064e-8,
+        "S": 0.000004432718882123427,
+        "PE": 4.2500725161431774e-17,
+        "PEEQ": 4.2500725161431774e-17,
+        "energy": 1.255102688446641e-10
+      }
+    },
+    {
+      "project": "reaction",
+      "sha256": "e71ddffbaa8c9fb91209af4d3f95a13747c158303a4e55df3a2e4ba883f82fc3",
+      "max_absolute_errors": {
+        "Temperature": 2.220446049250313e-16
+      }
+    },
+    {
+      "project": "creep-isothermal",
+      "sha256": "c5890321beb616fd6b4c7c9cb15c558ae3d10c2cd854c6ce3315d453fe39500d",
+      "max_absolute_errors": {
+        "U": 1.0842021724855044e-18,
+        "RF": 1.5212766886414252e-9,
+        "S": 1.6763806343078613e-7,
+        "CE": 1.3010426069826053e-18,
+        "CEEQ": 8.673617379884035e-19,
+        "energy": 3.183231456205249e-12
+      }
+    },
+    {
+      "project": "creep-heated",
+      "sha256": "f05449a02a544a40ffa02a3a42e327b28341949fc1ee98b08e3867dce2f6d05f",
+      "max_absolute_errors": {
+        "U": 1.231653667943533e-16,
+        "RF": 9.074308603946679e-9,
+        "S": 0.000001087784767150879,
+        "CE": 1.2793585635328952e-16,
+        "CEEQ": 1.2706849461530112e-16,
+        "energy": 2.419255906715989e-10,
+        "T": 2.7284841053187847e-12
+      }
+    },
+    {
+      "project": "creep-adiabatic",
+      "sha256": "a2537b19281035f783a060fcf44390a1c4f15b859e39ebe75efbe6032dd8ce50",
+      "max_absolute_errors": {
+        "U": 3.903127820947816e-18,
+        "RF": 6.170012056827545e-9,
+        "S": 3.2782554626464844e-7,
+        "CE": 4.7704895589362195e-18,
+        "CEEQ": 4.7704895589362195e-18,
+        "energy": 7.275957614183426e-12,
+        "T": 0,
+        "heat": 9.657696864451282e-11
+      }
+    },
+    {
+      "project": "creep-conducting",
+      "sha256": "fa79e9e8a7948a93f8cce40fad346a1f4dfea0378ad3d0c04889d9b96358c3e4",
+      "max_absolute_errors": {
+        "U": 6.776263578034403e-21,
+        "RF": 3.907985046680551e-13,
+        "S": 2.627472884055477e-7,
+        "CE": 2.7532047729211637e-18,
+        "CEEQ": 1.3010426069826053e-18,
+        "energy": 8.673617379884035e-19,
+        "T": 1.7053025658242404e-13,
+        "heat": 2.2714035513571318e-17
+      }
+    },
+    {
+      "project": "creep-expansion",
+      "sha256": "6367bb510149fdeed17fc1122e44a60620c3e9cf70f126b63122e0c64a9caaec",
+      "max_absolute_errors": {
+        "U": 1.734723475976807e-18,
+        "RF": 4.48198989033699e-9,
+        "S": 0.000001300126314163208,
+        "CE": 2.5781544835180473e-18,
+        "CEEQ": 2.168404344971009e-18,
+        "energy": 3.637978807091713e-12,
+        "T": 0,
+        "heat": 3.9789824768377e-9,
+        "reversible": 1.0267044440843169e-10
+      }
+    },
+    {
+      "project": "maxwell-cold",
+      "sha256": "8c2c266045323de5549789e674d7ba4aa14f034df44ee0408a8035fc29aa5f92",
+      "max_absolute_errors": {
+        "U": 5.421010862427522e-19,
+        "RF": 3.387867764104158e-11,
+        "S": 1.3096723705530167e-9,
+        "strain": 1.0842021724855044e-18,
+        "shear_overstress": 3.2014213502407074e-10,
+        "bulk_overstress": 3.4924596548080444e-10,
+        "dissipated_energy": 6.821210263296962e-13,
+        "energy": 8.881784197001252e-15
+      }
+    },
+    {
+      "project": "maxwell-hot",
+      "sha256": "df858287ed1fe46cf09e1632649049b57bb1189a2853748c46d4266f08a15b82",
+      "max_absolute_errors": {
+        "U": 2.168404344971009e-19,
+        "RF": 1.9326762412674725e-11,
+        "S": 5.820766091346741e-10,
+        "strain": 4.336808689942018e-19,
+        "shear_overstress": 1.6007106751203537e-10,
+        "bulk_overstress": 1.4551915228366852e-10,
+        "dissipated_energy": 3.694822225952521e-13,
+        "energy": 7.105427357601002e-15
+      }
+    }
+  ],
+  "operators": {
+    "max_abs": {
+      "triangle-1-plane_stress--0.02": 3.552713678800501e-15,
+      "triangle-1-plane_strain--0.02": 3.552713678800501e-15,
+      "triangle-1-plane_stress-0.01": 1.7763568394002505e-15,
+      "triangle-1-plane_strain-0.01": 1.7763568394002505e-15,
+      "triangle-2-plane_stress--0.02": 3.552713678800501e-14,
+      "triangle-2-plane_strain--0.02": 7.105427357601002e-15,
+      "triangle-2-plane_stress-0.01": 1.7763568394002505e-14,
+      "triangle-2-plane_strain-0.01": 3.552713678800501e-15,
+      "quadrilateral-1-plane_stress--0.02": 7.105427357601002e-15,
+      "quadrilateral-1-plane_strain--0.02": 7.105427357601002e-15,
+      "quadrilateral-1-plane_stress-0.01": 3.552713678800501e-15,
+      "quadrilateral-1-plane_strain-0.01": 3.552713678800501e-15,
+      "quadrilateral-2-plane_stress--0.02": 3.907985046680551e-14,
+      "quadrilateral-2-plane_strain--0.02": 2.1316282072803006e-14,
+      "PK1--0.02": 3.552713678800501e-15,
+      "dPK1--0.02": 3.183231456205249e-12,
+      "quadrilateral-2-plane_stress-0.01": 1.9539925233402755e-14,
+      "quadrilateral-2-plane_strain-0.01": 1.0658141036401503e-14,
+      "PK1-0.01": 8.881784197001252e-15,
+      "dPK1-0.01": 2.2737367544323206e-12,
+      "tetrahedron-1-None--0.02": 7.105427357601002e-15,
+      "tetrahedron-1-None-0.01": 3.552713678800501e-15,
+      "tetrahedron-2-None--0.02": 2.1316282072803006e-14,
+      "tetrahedron-2-None-0.01": 1.0658141036401503e-14,
+      "hexahedron-1-None--0.02": 1.0658141036401503e-14,
+      "hexahedron-1-None-0.01": 5.329070518200751e-15,
+      "hexahedron-2-None--0.02": 2.842170943040401e-14,
+      "hexahedron-2-None-0.01": 1.4210854715202004e-14,
+      "tet15-stiffness": 6.821210263296962e-13,
+      "tet15-force": 1.0658141036401503e-14
+    },
+    "mac_petsc": {
+      "triangle-1-plane_stress--0.02": -25.599999999999998,
+      "triangle-1-plane_strain--0.02": -28.8,
+      "triangle-1-plane_stress-0.01": 12.799999999999999,
+      "triangle-1-plane_strain-0.01": 14.4,
+      "triangle-2-plane_stress--0.02": -25.60000000000006,
+      "triangle-2-plane_strain--0.02": -28.80000000000006,
+      "triangle-2-plane_stress-0.01": 12.80000000000003,
+      "triangle-2-plane_strain-0.01": 14.40000000000003,
+      "quadrilateral-1-plane_stress--0.02": -25.59999999999999,
+      "quadrilateral-1-plane_strain--0.02": -28.79999999999999,
+      "quadrilateral-1-plane_stress-0.01": 12.799999999999995,
+      "quadrilateral-1-plane_strain-0.01": 14.399999999999995,
+      "quadrilateral-2-plane_stress--0.02": -25.599999999999913,
+      "quadrilateral-2-plane_strain--0.02": -28.79999999999996,
+      "PK1--0.02": -29.29112195143813,
+      "dPK1--0.02": 1489.6806533865251,
+      "quadrilateral-2-plane_stress-0.01": 12.799999999999956,
+      "quadrilateral-2-plane_strain-0.01": 14.39999999999998,
+      "PK1-0.01": 14.281345355961072,
+      "dPK1-0.01": 1416.4021578183433,
+      "tetrahedron-1-None--0.02": -28.799999999999997,
+      "tetrahedron-1-None-0.01": 14.399999999999999,
+      "tetrahedron-2-None--0.02": -28.800000000000008,
+      "tetrahedron-2-None-0.01": 14.400000000000004,
+      "hexahedron-1-None--0.02": -28.8,
+      "hexahedron-1-None-0.01": 14.4,
+      "hexahedron-2-None--0.02": -28.80000000000004,
+      "hexahedron-2-None-0.01": 14.40000000000002,
+      "tet15-stiffness": 1439.9999999999823,
+      "tet15-force": -28.799999999999667
+    },
+    "windows": {
+      "triangle-1-plane_stress--0.02": -25.6,
+      "triangle-1-plane_strain--0.02": -28.800000000000004,
+      "triangle-1-plane_stress-0.01": 12.8,
+      "triangle-1-plane_strain-0.01": 14.400000000000002,
+      "triangle-2-plane_stress--0.02": -25.600000000000023,
+      "triangle-2-plane_strain--0.02": -28.800000000000068,
+      "triangle-2-plane_stress-0.01": 12.800000000000011,
+      "triangle-2-plane_strain-0.01": 14.400000000000034,
+      "quadrilateral-1-plane_stress--0.02": -25.599999999999984,
+      "quadrilateral-1-plane_strain--0.02": -28.799999999999997,
+      "quadrilateral-1-plane_stress-0.01": 12.799999999999992,
+      "quadrilateral-1-plane_strain-0.01": 14.399999999999999,
+      "quadrilateral-2-plane_stress--0.02": -25.59999999999995,
+      "quadrilateral-2-plane_strain--0.02": -28.799999999999983,
+      "PK1--0.02": -29.291121951438132,
+      "dPK1--0.02": 1489.680653386522,
+      "quadrilateral-2-plane_stress-0.01": 12.799999999999976,
+      "quadrilateral-2-plane_strain-0.01": 14.399999999999991,
+      "PK1-0.01": 14.281345355961081,
+      "dPK1-0.01": 1416.402157818341,
+      "tetrahedron-1-None--0.02": -28.79999999999999,
+      "tetrahedron-1-None-0.01": 14.399999999999995,
+      "tetrahedron-2-None--0.02": -28.80000000000003,
+      "tetrahedron-2-None-0.01": 14.400000000000015,
+      "hexahedron-1-None--0.02": -28.80000000000001,
+      "hexahedron-1-None-0.01": 14.400000000000006,
+      "hexahedron-2-None--0.02": -28.80000000000001,
+      "hexahedron-2-None-0.01": 14.400000000000006,
+      "tet15-stiffness": 1439.999999999983,
+      "tet15-force": -28.799999999999656
+    }
+  },
+  "observations": {
+    "petsc": {
+      "shell": {
+        "triangle": {
+          "recovered_rad": 0.37505729387841336,
+          "relative_error": 0.00015278367576887497,
+          "slide_work": 0.4499999999999996,
+          "tool_reactions": [
+            -19.99999999999999,
+            -7.999999999999966,
+            28
+          ],
+          "travel": 0.024000000000000025
+        },
+        "quadrilateral": {
+          "recovered_rad": 0.3752242901416032,
+          "relative_error": 0.000598107044275098,
+          "slide_work": 0.44999999999999984,
+          "tool_reactions": [
+            -19.999999999999982,
+            -7.999999999999976,
+            28.000000000000018
+          ],
+          "travel": 0.024000000000000007
+        }
+      },
+      "honeycomb": {
+        "effective_poisson": [
+          [
+            0,
+            -1.4325070255624643
+          ],
+          [
+            -0.5904676258594933,
+            0
+          ]
+        ],
+        "apparent_poisson": -1.3025994250163035,
+        "right_reaction": 0.04445701630882172,
+        "force_balance_relative": 1.5575433383454286e-12,
+        "periodic_relative_max": 0,
+        "hill_mandel_relative_max": 9.970334115516176e-13,
+        "equilibrium_relative_max": 3.5470915876771595e-14
+      },
+      "independently_meshed_honeycomb": {
+        "effective_poisson": [
+          [
+            0,
+            -1.4325220574283364
+          ],
+          [
+            -0.5904804624392593,
+            0
+          ]
+        ],
+        "apparent_poisson": -1.302608043206549,
+        "right_reaction": 0.04444854390919833,
+        "force_balance_relative": 1.4425970756606288e-12,
+        "periodic_relative_max": 0,
+        "hill_mandel_relative_max": 2.6280983505927004e-13,
+        "equilibrium_relative_max": 3.7993301448274863e-14
+      }
+    },
+    "windows": {
+      "shell": {
+        "triangle": {
+          "recovered_rad": 0.3750572938781263,
+          "relative_error": 0.00015278367500348722,
+          "slide_work": 0.44999999999999946,
+          "tool_reactions": [
+            -19.999999999999993,
+            -7.99999999999997,
+            28
+          ],
+          "travel": 0.024000000000000025
+        },
+        "quadrilateral": {
+          "recovered_rad": 0.37522429014150394,
+          "relative_error": 0.0005981070440104208,
+          "slide_work": 0.44999999999999973,
+          "tool_reactions": [
+            -20.000000000000007,
+            -7.999999999999975,
+            28.000000000000007
+          ],
+          "travel": 0.024000000000000014
+        }
+      },
+      "honeycomb": {
+        "effective_poisson": [
+          [
+            0,
+            -1.4325070255620285
+          ],
+          [
+            -0.590467625859413,
+            0
+          ]
+        ],
+        "apparent_poisson": -1.3025994250174584,
+        "right_reaction": 0.04445701630852105,
+        "force_balance_relative": 3.0372733646802124e-13,
+        "periodic_relative_max": 0,
+        "hill_mandel_relative_max": 3.027322732903249e-12,
+        "equilibrium_relative_max": 2.5994436078550813e-14
+      }
+    }
+  },
+  "mac_only": {
+    "solver_refusals": [
+      {
+        "project": "spatial_shell_press",
+        "case_sha256": "f0833e2f5f29637b463ca8c7344962e65a065731bd4f4dba59376b4085bea233",
+        "requested": "mumps",
+        "code": "AFM-FORM-UNSUPPORTED",
+        "stage": "case_execution"
+      },
+      {
+        "project": "numisheet93_draw_bend",
+        "case_sha256": "78c7fc3031afcf544904afee126177474e537589128f807d2c87ce59303bb35d",
+        "requested": "mumps",
+        "code": "AFM-FORM-UNSUPPORTED",
+        "stage": "case_execution"
+      },
+      {
+        "project": "nafems_creep_cylinder",
+        "case_sha256": "d2901712658dda8337e0ceaec384a0d17b60eca7dd1c106f22944065f097865c",
+        "requested": "mumps",
+        "code": "AFM-FORM-UNSUPPORTED",
+        "stage": "case_execution"
+      }
+    ],
+    "creep_cylinder": {
+      "petsc_full_and_restarted": [
+        {
+          "radial_stress_relative_l2": 0.00015659733598343505,
+          "hoop_stress_relative_l2": 0.00006827339124805446,
+          "axial_stress_relative_l2": 0.00017931016141476652,
+          "maximum_equivalent_creep_strain": 59.54686399712173,
+          "final_residual_norm": 0.0005489634621994656,
+          "final_relative_residual": 1.1718112017706788e-9,
+          "accepted_increment_count": 207,
+          "attempt_count": 210,
+          "maximum_creep_strain_error_estimate": 0.00041553771704951336,
+          "formulation_axisymmetric": 1,
+          "displacement_degree": 6,
+          "quadrature_degree": 12,
+          "minimum_increment_hours": 0.0005
+        },
+        {
+          "radial_stress_relative_l2": 0.00015659733598343505,
+          "hoop_stress_relative_l2": 0.00006827339124805446,
+          "axial_stress_relative_l2": 0.00017931016141476652,
+          "maximum_equivalent_creep_strain": 59.54686399712173,
+          "final_residual_norm": 0.0005489634621994656,
+          "final_relative_residual": 1.1718112017706788e-9,
+          "accepted_increment_count": 207,
+          "attempt_count": 210,
+          "maximum_creep_strain_error_estimate": 0.00041553771704951336,
+          "formulation_axisymmetric": 1,
+          "displacement_degree": 6,
+          "quadrature_degree": 12,
+          "minimum_increment_hours": 0.0005
+        }
+      ],
+      "guarded_full_and_restarted": [
+        {
+          "radial_stress_relative_l2": 0.00015659734145031406,
+          "hoop_stress_relative_l2": 0.0000682733936252609,
+          "axial_stress_relative_l2": 0.00017931016760803752,
+          "maximum_equivalent_creep_strain": 59.54686399712162,
+          "final_residual_norm": 0.0005477637279214203,
+          "final_relative_residual": 1.169250261896866e-9,
+          "accepted_increment_count": 207,
+          "attempt_count": 210,
+          "maximum_creep_strain_error_estimate": 0.00041553771704949314,
+          "formulation_axisymmetric": 1,
+          "displacement_degree": 6,
+          "quadrature_degree": 12,
+          "minimum_increment_hours": 0.0005
+        },
+        {
+          "radial_stress_relative_l2": 0.00015659734145031406,
+          "hoop_stress_relative_l2": 0.0000682733936252609,
+          "axial_stress_relative_l2": 0.00017931016760803752,
+          "maximum_equivalent_creep_strain": 59.54686399712162,
+          "final_residual_norm": 0.0005477637279214203,
+          "final_relative_residual": 1.169250261896866e-9,
+          "accepted_increment_count": 207,
+          "attempt_count": 210,
+          "maximum_creep_strain_error_estimate": 0.00041553771704949314,
+          "formulation_axisymmetric": 1,
+          "displacement_degree": 6,
+          "quadrature_degree": 12,
+          "minimum_increment_hours": 0.0005
+        }
+      ]
+    },
+    "forming_entry": {
+      "commit": "0902868d3e8973bd255d7fff7e1e60fad566d036",
+      "scope": "First plastic station only. 28x28 Hill48 square cup; not a finished draw.",
+      "max_abs": {
+        "seat_forces": 0,
+        "seat_time": 0,
+        "seat_travel": 0,
+        "seat_U": 1.9922214919421144e-18,
+        "seat_UR": 1.8592373192231892e-19,
+        "seat_layer_0_plastic_deformation_gradient": 0,
+        "seat_layer_0_equivalent_plastic_strain": 0,
+        "seat_layer_1_plastic_deformation_gradient": 0,
+        "seat_layer_1_equivalent_plastic_strain": 0,
+        "seat_layer_2_plastic_deformation_gradient": 0,
+        "seat_layer_2_equivalent_plastic_strain": 0,
+        "seat_layer_3_plastic_deformation_gradient": 0,
+        "seat_layer_3_equivalent_plastic_strain": 0,
+        "seat_layer_4_plastic_deformation_gradient": 0,
+        "seat_layer_4_equivalent_plastic_strain": 0,
+        "seat_F": 1.810532924756067e-19,
+        "seat_resultants": 8.326672684688674e-16,
+        "seat_tangent": 3.197442310920451e-14,
+        "initial_forces": 2.562046574894339e-9,
+        "initial_time": 0,
+        "initial_travel": 5.000882520589389e-17,
+        "initial_U": 6.869504964868156e-16,
+        "initial_UR": 4.1433989010977903e-16,
+        "initial_layer_0_plastic_deformation_gradient": 0,
+        "initial_layer_0_equivalent_plastic_strain": 0,
+        "initial_layer_1_plastic_deformation_gradient": 0,
+        "initial_layer_1_equivalent_plastic_strain": 0,
+        "initial_layer_2_plastic_deformation_gradient": 0,
+        "initial_layer_2_equivalent_plastic_strain": 0,
+        "initial_layer_3_plastic_deformation_gradient": 0,
+        "initial_layer_3_equivalent_plastic_strain": 0,
+        "initial_layer_4_plastic_deformation_gradient": 0,
+        "initial_layer_4_equivalent_plastic_strain": 0,
+        "initial_F": 4.440892098500626e-16,
+        "initial_resultants": 5.096871188992047e-11,
+        "initial_tangent": 1.7462298274040222e-10,
+        "plastic_forces": 2.4811015464365482e-9,
+        "plastic_time": 0,
+        "plastic_travel": 1.1221492485224971e-17,
+        "plastic_U": 1.4988010832439613e-15,
+        "plastic_UR": 3.273273393450579e-16,
+        "plastic_layer_0_plastic_deformation_gradient": 3.3306690738754696e-16,
+        "plastic_layer_0_equivalent_plastic_strain": 5.306966346409203e-16,
+        "plastic_layer_1_plastic_deformation_gradient": 0,
+        "plastic_layer_1_equivalent_plastic_strain": 0,
+        "plastic_layer_2_plastic_deformation_gradient": 0,
+        "plastic_layer_2_equivalent_plastic_strain": 0,
+        "plastic_layer_3_plastic_deformation_gradient": 0,
+        "plastic_layer_3_equivalent_plastic_strain": 0,
+        "plastic_layer_4_plastic_deformation_gradient": 0,
+        "plastic_layer_4_equivalent_plastic_strain": 0,
+        "plastic_F": 4.440892098500626e-16,
+        "plastic_resultants": 5.565947702734775e-11,
+        "plastic_tangent": 8.818460628390312e-9
+      }
+    },
+    "press": {
+      "scope": "Model-level diagnostic. Single numerical thread. Two adaptive histories do not agree at strict tolerance. Replay uses union of accepted stations and retains the predictor; comparison and restart pass only asserted on the stated controls.",
+      "tools": [
+        "punch",
+        "left",
+        "right"
+      ],
+      "automatic": {
+        "petsc": {
+          "peak": {
+            "stations": 41,
+            "tools_z": [
+              -2330.70422241773,
+              1465.6911445362246,
+              1465.6904634915757
+            ],
+            "tools_work": [
+              4099.132571729841,
+              0,
+              0
+            ],
+            "max_abs_U": 4.023544266871117,
+            "peak_peeq": [
+              0.10097894299483022,
+              0.07876880610952819,
+              0.04621235306017195,
+              0.01816388680014135,
+              0.022110603372530478
+            ]
+          },
+          "free": {
+            "stations": 42,
+            "tools_z": [
+              0,
+              0,
+              0
+            ],
+            "tools_work": [
+              3622.7579005182643,
+              -130.9442042805628,
+              -130.94424706453879
+            ],
+            "max_abs_U": 3.364972374063282,
+            "peak_peeq": [
+              0.10097894299483022,
+              0.07876880610952819,
+              0.04621235306017195,
+              0.01816388680014135,
+              0.022110603372530478
+            ]
+          }
+        },
+        "emulate": {
+          "peak": {
+            "stations": 40,
+            "tools_z": [
+              -2330.7031269216877,
+              1465.6982707559375,
+              1465.697589724679
+            ],
+            "tools_work": [
+              4099.2225688529015,
+              0,
+              0
+            ],
+            "max_abs_U": 4.023544136509807,
+            "peak_peeq": [
+              0.10097914393897592,
+              0.07876898847515197,
+              0.04621250813547719,
+              0.018163797038413268,
+              0.02211053513889095
+            ]
+          },
+          "free": {
+            "stations": 55,
+            "tools_z": [
+              0,
+              0,
+              0
+            ],
+            "tools_work": [
+              3623.1459465729804,
+              -130.72676082905514,
+              -130.7267258375209
+            ],
+            "max_abs_U": 3.364995180084466,
+            "peak_peeq": [
+              0.10097914393897592,
+              0.07876898847515197,
+              0.04621250813547719,
+              0.018163797038413268,
+              0.02211053513889095
+            ]
+          }
+        },
+        "max_abs": {
+          "peak_U": 0.000020194067981815778,
+          "peak_UR": 0.000001131266544756454,
+          "peak_layer_0_plastic_deformation_gradient": 1.8994859829479793e-7,
+          "peak_layer_0_equivalent_plastic_strain": 2.0094587499519534e-7,
+          "peak_layer_1_plastic_deformation_gradient": 1.712257075014989e-7,
+          "peak_layer_1_equivalent_plastic_strain": 1.8236675812521863e-7,
+          "peak_layer_2_plastic_deformation_gradient": 1.557201905200145e-7,
+          "peak_layer_2_equivalent_plastic_strain": 1.571824527410448e-7,
+          "peak_layer_3_plastic_deformation_gradient": 2.2946711242255446e-7,
+          "peak_layer_3_equivalent_plastic_strain": 2.39320536582488e-7,
+          "peak_layer_4_plastic_deformation_gradient": 2.788326394220775e-7,
+          "peak_layer_4_equivalent_plastic_strain": 2.9631159274498553e-7,
+          "peak_F": 9.871914279160898e-7,
+          "peak_resultants": 0.015409467920392217,
+          "peak_tangent": 5.535060036418145,
+          "free_U": 0.000030145244689805395,
+          "free_UR": 0.00000217781510165882,
+          "free_layer_0_plastic_deformation_gradient": 0.0000017196919793738275,
+          "free_layer_0_equivalent_plastic_strain": 4.777878640661176e-7,
+          "free_layer_1_plastic_deformation_gradient": 7.991274988405905e-7,
+          "free_layer_1_equivalent_plastic_strain": 8.595985549062954e-7,
+          "free_layer_2_plastic_deformation_gradient": 1.557201905200145e-7,
+          "free_layer_2_equivalent_plastic_strain": 1.571824527410448e-7,
+          "free_layer_3_plastic_deformation_gradient": 2.2946711242255446e-7,
+          "free_layer_3_equivalent_plastic_strain": 2.39320536582488e-7,
+          "free_layer_4_plastic_deformation_gradient": 2.929567428644475e-7,
+          "free_layer_4_equivalent_plastic_strain": 2.9631159274498553e-7,
+          "free_F": 0.0000012943097023043748,
+          "free_resultants": 0.0387521733793319,
+          "free_tangent": 0.2881875565271912
+        }
+      },
+      "common_endpoints": {
+        "petsc": {
+          "peak": {
+            "stations": 42,
+            "tools_z": [
+              -2330.704223269024,
+              1465.691141163758,
+              1465.69046012009
+            ],
+            "tools_work": [
+              4099.130504302795,
+              0,
+              0
+            ],
+            "max_abs_U": 4.023544267114795,
+            "peak_peeq": [
+              0.1009789428486407,
+              0.07876880597037557,
+              0.04621235293120509,
+              0.018163886910405956,
+              0.022110603455164655
+            ]
+          },
+          "free": {
+            "stations": 96,
+            "tools_z": [
+              0,
+              0,
+              0
+            ],
+            "tools_work": [
+              3623.8108042688127,
+              -130.60109699955615,
+              -130.60106422877152
+            ],
+            "max_abs_U": 3.36499264836815,
+            "peak_peeq": [
+              0.1009789428486407,
+              0.07876880597037557,
+              0.04621235293120509,
+              0.018163886910405956,
+              0.022110603455164655
+            ]
+          }
+        },
+        "emulate": {
+          "peak": {
+            "stations": 42,
+            "tools_z": [
+              -2330.7042232689805,
+              1465.6911411634069,
+              1465.6904601204233
+            ],
+            "tools_work": [
+              4099.130504302693,
+              0,
+              0
+            ],
+            "max_abs_U": 4.023544267114798,
+            "peak_peeq": [
+              0.10097894284864214,
+              0.07876880597037485,
+              0.04621235293120461,
+              0.01816388691040684,
+              0.02211060345516427
+            ]
+          },
+          "free": {
+            "stations": 96,
+            "tools_z": [
+              0,
+              0,
+              0
+            ],
+            "tools_work": [
+              3623.810804268757,
+              -130.60109699955675,
+              -130.60106422878977
+            ],
+            "max_abs_U": 3.364992648368259,
+            "peak_peeq": [
+              0.10097894284864214,
+              0.07876880597037485,
+              0.04621235293120461,
+              0.01816388691040684,
+              0.02211060345516427
+            ]
+          }
+        },
+        "max_abs": {
+          "peak punch force": 4.233697836752981e-10,
+          "peak punch moment": 3.3796823117882013e-9,
+          "peak punch work": 1.0186340659856796e-10,
+          "peak left force": 1.83331394509878e-9,
+          "peak left moment": 6.418849807232618e-8,
+          "peak left work": 0,
+          "peak right force": 2.026354195550084e-9,
+          "peak right moment": 7.099515642039478e-8,
+          "peak right work": 0,
+          "free punch force": 1.4656507119070739e-9,
+          "free punch moment": 1.183070708066225e-8,
+          "free punch work": 1.064108801074326e-10,
+          "free left force": 1.7366801330354065e-9,
+          "free left moment": 7.799826562404633e-8,
+          "free left work": 1.553956963107339e-11,
+          "free right force": 1.560920281917788e-9,
+          "free right moment": 5.4591509979218245e-8,
+          "free right work": 2.3931079340400174e-11,
+          "peak_path": 7.099515642039478e-8,
+          "peak_U": 6.838973831690964e-14,
+          "peak_UR": 1.314226505400029e-14,
+          "peak_layer_0_plastic_deformation_gradient": 4.884981308350689e-15,
+          "peak_layer_0_equivalent_plastic_strain": 5.495603971894525e-15,
+          "peak_layer_1_plastic_deformation_gradient": 4.773959005888173e-15,
+          "peak_layer_1_equivalent_plastic_strain": 6.300515664747763e-15,
+          "peak_layer_2_plastic_deformation_gradient": 3.774758283725532e-15,
+          "peak_layer_2_equivalent_plastic_strain": 4.238796813549328e-15,
+          "peak_layer_3_plastic_deformation_gradient": 5.662137425588298e-15,
+          "peak_layer_3_equivalent_plastic_strain": 6.4080685202583254e-15,
+          "peak_layer_4_plastic_deformation_gradient": 6.439293542825908e-15,
+          "peak_layer_4_equivalent_plastic_strain": 7.062059270701582e-15,
+          "peak_F": 6.439293542825908e-15,
+          "peak_resultants": 1.2093437362636905e-10,
+          "peak_tangent": 2.13884050026536e-7,
+          "free_path": 7.799826562404633e-8,
+          "free_U": 3.894662370385049e-13,
+          "free_UR": 2.969846590872294e-14,
+          "free_layer_0_plastic_deformation_gradient": 1.5765166949677223e-14,
+          "free_layer_0_equivalent_plastic_strain": 2.293304435241339e-14,
+          "free_layer_1_plastic_deformation_gradient": 4.773959005888173e-15,
+          "free_layer_1_equivalent_plastic_strain": 6.300515664747763e-15,
+          "free_layer_2_plastic_deformation_gradient": 3.774758283725532e-15,
+          "free_layer_2_equivalent_plastic_strain": 4.238796813549328e-15,
+          "free_layer_3_plastic_deformation_gradient": 5.662137425588298e-15,
+          "free_layer_3_equivalent_plastic_strain": 6.4080685202583254e-15,
+          "free_layer_4_plastic_deformation_gradient": 6.439293542825908e-15,
+          "free_layer_4_equivalent_plastic_strain": 7.062059270701582e-15,
+          "free_F": 1.6400075741884734e-14,
+          "free_resultants": 6.768416938029986e-10,
+          "free_tangent": 3.778950485866517e-9
+        }
+      }
+    },
+    "source_audit": {
+      "module_counts": {
+        "scanned": 562,
+        "petsc_module": 19,
+        "petsc_any": 57,
+        "codegen": 43,
+        "petsc_vector": 31,
+        "petsc_local": 37
+      },
+      "module_scope_imports": [
+        "_adaptive_linear_correction.py",
+        "_hybrid_nonlinear.py",
+        "_modal_fem.py",
+        "backends/_additive.py",
+        "backends/_buckling.py",
+        "backends/_fenicsx_nonlinear.py",
+        "backends/_harmonic.py",
+        "backends/_modal.py",
+        "backends/_mpc_algebraic.py",
+        "benchmarks/thermoelastic_coupling.py",
+        "fracture.py",
+        "integrations/pdeagent_bench/adapter.py",
+        "mechanics/continuation.py",
+        "mechanics/creep.py",
+        "mechanics/finite_strain_plasticity.py",
+        "mechanics/harmonic.py",
+        "mechanics/modal.py",
+        "mechanics/small_strain_material.py",
+        "time/_thermoelastic_energy.py"
+      ]
+    }
+  }
+}

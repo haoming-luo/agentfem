@@ -150,6 +150,7 @@ def diagnose_nodal_increment(
         "maximum_demand_ratio": maximum_demand,
         "roundoff_classification_band": float(band),
         "roundoff_boundary_nodes": int(np.count_nonzero(abs(per_node_demand - 1) <= band)),
+        "nodes_above_roundoff_band": int(np.count_nonzero(per_node_demand > 1 + band)),
         "nodes_exceeding_supplied_bound": int(np.count_nonzero(np.any(demand > 1, axis=1))),
         "node_count": len(mass),
         "unbounded_nodes": int(np.count_nonzero(~np.isfinite(node_limits))),

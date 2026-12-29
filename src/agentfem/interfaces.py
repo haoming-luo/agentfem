@@ -18,6 +18,8 @@ from math import isfinite
 
 import numpy as np
 
+from . import _cohesive_arrays
+
 
 @dataclass(frozen=True)
 class CohesiveResponse:
@@ -301,18 +303,8 @@ class BilinearCohesiveLaw:
     def damage_from_maximum(self, maximum_opening) -> np.ndarray:
         """Return the secant damage associated with a maximum opening."""
 
-        maximum = np.maximum(
-            _finite_array(maximum_opening, name="maximum_opening"), 0.0
-        )
-        d0 = self.peak_opening
-        df = self.failure_opening
-        denominator = np.maximum(maximum * (df - d0), np.finfo(float).tiny)
-        softening = df * (maximum - d0) / denominator
-        return np.where(
-            maximum <= d0,
-            0.0,
-            np.where(maximum >= df, 1.0, np.clip(softening, 0.0, 1.0)),
-        )
+        maximum = _finite_array(maximum_opening, name="maximum_opening")
+        return _cohesive_arrays.secant_damage(np, maximum, self.peak_opening, self.failure_opening)
 
     def update(self, opening, committed_maximum=0.0) -> CohesiveResponse:
         """Evaluate a trial state without mutating committed history."""
@@ -323,16 +315,19 @@ class BilinearCohesiveLaw:
         if np.any(committed < 0.0):
             raise ValueError("committed_maximum cannot be negative.")
 
-        maximum = np.maximum(committed, np.maximum(value, 0.0))
-        damage = self.damage_from_maximum(maximum)
-        tensile_stiffness = (1.0 - damage) * self.initial_stiffness
         is_compression = value < 0.0
+        if type(self).damage_from_maximum is BilinearCohesiveLaw.damage_from_maximum:
+            maximum, damage, tensile_stiffness, traction = _cohesive_arrays.opening_trial(
+                np, value, committed, self.peak_opening, self.failure_opening,
+                self.initial_stiffness, self.closure_stiffness,
+            )
+        else:
+            # A custom secant law retains its existing dispatch on the host.
+            maximum = np.maximum(committed, np.maximum(value, 0.0))
+            damage = self.damage_from_maximum(maximum)
+            tensile_stiffness = (1.0 - damage) * self.initial_stiffness
+            traction = np.where(is_compression, self.closure_stiffness * value, tensile_stiffness * value)
         is_new_loading = value > committed
-        traction = np.where(
-            is_compression,
-            self.closure_stiffness * value,
-            tensile_stiffness * value,
-        )
         envelope_tangent = np.where(
             value <= self.peak_opening,
             self.initial_stiffness,
@@ -657,26 +652,23 @@ def _add_regularized_contact_friction(law, trial, traction, tangent) -> None:
         * saturation
         * active
     )[:, None] * unit
-    dimension = traction.shape[1]
-    for point in range(traction.shape[0]):
-        if not active[point] or trial.shear_norm[point] <= tiny:
-            continue
-        direction = unit[point]
-        projector = np.eye(dimension - 1) - np.outer(direction, direction)
+    # A closed damaged interface may have thousands of sliding points.
+    # Bound temporaries independently of mesh size and retain point order.
+    sliding = np.flatnonzero(active & (trial.shear_norm > tiny))
+    eye = np.eye(unit.shape[1])
+    for start in range(0, len(sliding), 8192):
+        rows = sliding[start:start + 8192]
+        direction = unit[rows, :, None]
+        dyad = direction * unit[rows, None, :]
+        sat = saturation[rows, None, None]
         derivative = (
-            saturation[point] / trial.shear_norm[point] * projector
-            + (1.0 - saturation[point] ** 2)
-            / law.friction_regularization
-            * np.outer(direction, direction)
+            sat / trial.shear_norm[rows, None, None] * (eye - dyad)
+            + (1.0 - sat**2) / law.friction_regularization * dyad
         )
-        tangent[point, 1:, 1:] += (
-            law.friction_coefficient
-            * pressure[point]
-            * (
-                trial.damage[point] * derivative
-                + saturation[point]
-                * np.outer(direction, trial.damage_gradient[point, 1:])
-            )
+        tangent[rows, 1:, 1:] += (
+            law.friction_coefficient * pressure[rows, None, None]
+            * (trial.damage[rows, None, None] * derivative
+               + sat * (direction * trial.damage_gradient[rows, None, 1:]))
         )
 
 

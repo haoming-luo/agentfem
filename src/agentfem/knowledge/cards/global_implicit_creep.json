@@ -77,7 +77,7 @@
         "name": "selected co-located material-point histories",
         "type": "accepted tensor/state/temperature HistoryResult channels",
         "unit_role": "declared model stress/time units, tensor strain, kelvin",
-        "description": "Opt-in material_points selects original cell IDs and reference quadrature indices in the serial Cartesian 3D Step. Stress, total strain, internal variables and accepted temperature share one identity and restart ledger; no initial equilibrium sample is fabricated."
+        "description": "For serial Cartesian 3D, use results.material_point(name, cell=..., point=...) or at=(...), tolerance=... in mesh units. Specify region for partitioned materials. Check the actual reference position and distance. Stress, total strain, internal variables and temperature use one accepted integration point; no interpolation or invented initial sample."
       },
       {
         "name": "S and MISES",

@@ -29,6 +29,17 @@ class ConstitutiveCapability:
 
 
 _CAPABILITIES = {
+    "barlat_lian": ConstitutiveCapability(
+        name="barlat_lian",
+        model="Barlat–Lian 1989 associated plane-stress sheet plasticity",
+        maturity="experimental_fem_integrated",
+        available_scope="constitutive.BarlatLianPlasticity, single points and operators.plastic_shell",
+        limitations=(
+            "flat reference with rolling along X by default, optional fixed 2D MaterialFrame",
+            "exponent 6 or 8, monotone tabulated isotropic hardening, no transverse plastic shear",
+            "no general 3D material or spatially varying frame",
+        ),
+    ),
     "saint_venant_kirchhoff": ConstitutiveCapability(
         name="saint_venant_kirchhoff",
         model="total-Lagrangian geometrically nonlinear isotropic elasticity",

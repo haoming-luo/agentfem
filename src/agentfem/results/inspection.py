@@ -38,11 +38,9 @@ def _read(path, frame):
             with tempfile.TemporaryDirectory(prefix="agentfem-view-index-") as folder:
                 normalized = consolidate_xdmf_fields(path, Path(folder) / "fields.xdmf")
                 return _read(normalized, frame)
-        if any(a.get('AttributeType', '').lower() == 'matrix'
-               and len(a.find('DataItem').get('Dimensions', '').split()) == 2
-               for a in root.iter('Attribute') if a.find('DataItem') is not None):
+        from ._xdmf_arrays import legacy_matrix, normalize_legacy_matrices
+        if any(legacy_matrix(a) for a in root.iter('Attribute')):
             import tempfile
-            from ._xdmf_arrays import normalize_legacy_matrices
             with tempfile.TemporaryDirectory(prefix='agentfem-view-matrix-') as folder:
                 normalized = normalize_legacy_matrices(path, Path(folder) / 'fields.xdmf')
                 return _read_dataset(normalized, frame)
@@ -152,3 +150,61 @@ def deform_visualization_frame(grid, displacement, *, scale=1., reference_geomet
     result = grid.copy(deep=True)
     result.points = points
     return result
+
+
+def _saved_field(path, field):
+    """Resolve only an explicitly recorded alias, never guess by spelling."""
+    if path.name != "result.json" or not field:
+        return field, ()
+    from .._project_records import load_record
+    record, _ = load_record(path, require_result=True)
+    output = (record.get("metadata") or {}).get("field_output") or {}
+    aliases = output.get("field_aliases") or {}
+    if not isinstance(aliases, dict) or any(not isinstance(v, str) or not v for v in aliases.values()):
+        raise ValueError("Invalid recorded field aliases.")
+    saved = aliases.get(field, field)
+    records = [entry for entry in record.get("field_records", ())
+               if aliases.get(entry["name"], entry["name"]) == saved]
+    if len({entry["name"] for entry in records}) > 1:
+        raise ValueError(f"Ambiguous recorded field alias {saved!r}. Select a field file.")
+    return saved, records
+
+
+def probe_visualization(path, *, field, node=None, cell=None, frame=-1):
+    """Read one saved array tuple. Indices belong to the display mesh of this frame."""
+    from .._viewer_files import ResultDirectory
+
+    if (node is None) == (cell is None):
+        raise ValueError("Choose exactly one node or cell index.")
+    index = node if node is not None else cell
+    if isinstance(index, bool) or not isinstance(index, Integral) or index < 0:
+        raise ValueError("Display index must be a nonnegative integer.")
+    selected = Path(path).expanduser().resolve(strict=True)
+    source = ResultDirectory(selected.parent).result(selected)
+    field, records = _saved_field(selected, field)
+    association = "point" if node is not None else "cell"
+    if isinstance(frame, (bool, np.bool_)) or not isinstance(frame, Integral):
+        raise ValueError("frame must be an integer saved-frame index.")
+    from ._xdmf_arrays import unified_tuple
+    sample = unified_tuple(source, int(frame), "Node" if node is not None else "Cell", field, index)
+    if sample is None:
+        try:
+            grid, times, saved = _read(source, frame)
+        except IndexError as exc:
+            raise ValueError(str(exc)) from exc
+        data = grid.point_data if node is not None else grid.cell_data
+        if field not in data or index >= len(data[field]):
+            raise ValueError(f"No {association} field {field!r} at index {index} in frame {saved}.")
+        raw = np.asarray(data[field][index])
+        time = times[saved] if times else None
+    else:
+        saved, time, raw = sample
+    if raw.dtype.kind not in "fiu" or not np.isfinite(raw).all():
+        raise ValueError("Selected value must be numeric and finite.")
+    location = "nodes" if node is not None else "cells"
+    matches = [item for item in records if item.get("location") == location]
+    unit = matches[0].get("unit") if len(matches) == 1 else None
+    return {"schema": "agentfem.visualization-probe.v1", "source": str(source),
+            "frame": saved, "time": time,
+            "association": association, "index": int(index), "field": field,
+            "value": raw.tolist(), "unit": unit, "scope": "saved_display_mesh_index"}

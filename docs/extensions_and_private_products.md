@@ -191,9 +191,17 @@ python extension_gate.py \
 
 The acceptance project must declare the extension, solve through the ordinary
 Model and Procedure interfaces, publish a verified `SimulationResult`, and
-retain extension identity in the run record. The gate runs from outside the
-source checkout and compares the installed AgentFEM tree before and after the
-solve, so an extension that patches core files cannot pass. The small
+retain extension identity in the run record. Install dependencies first:
+the gate uses two local wheels without fetching dependencies. It checks both
+installer receipts, module ownership in the temporary prefix, and the named
+entry point **before** running the project. A provider already on the host
+cannot stand in for a different wheel. The run and result must agree, and
+the installed core tree is compared before and after the solve. These are
+compatibility checks for trusted packages, not code isolation.
+
+For release evidence, pass `--core-commit` with the full source commit from
+the build record. Without it, a local run leaves `core_commit` null: the
+checkout running this test need not be the source of the wheel. The small
 `examples/extensions/reference_material` distribution is an executable author
 example, not a scientific material library or a shortcut around independent
 benchmarking.
