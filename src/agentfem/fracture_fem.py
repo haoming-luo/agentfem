@@ -337,9 +337,59 @@ def dolfinx_j_integral_paths(
     outside its support. In axisymmetry use (r,theta,z) for stress and (r,z)
     for displacement. For eigenstrains supply the elastic energy and signed
     configurational source per volume explicitly. No mode decomposition.
+    Radii retain input order and repetitions. Under MPI supply the same
+    radii and terms on all ranks, including those outside the disks.
     """
-    from .results import integral
+    from dolfinx import default_scalar_type, has_petsc
+    from . import assembly
+    from ._mpi_collectives import object_allgather
+    from .provenance import collective_call
 
+    def prepare():
+        plan = _j_path_forms(domain, stress, displacement, tip, integration_radii,
+                            face_tractions, symmetry_factor, axisymmetric,
+                            strain_energy_density, source_density, quadrature_degree)
+        radii, scale, nfaces, forms = plan
+        # Preflight even ranks with no support, before any collective form binding.
+        signatures = tuple(f.signature() for f in forms(radii[0]**2)) if comm.size > 1 else ()
+        return plan, (radii, scale, nfaces, signatures)
+
+    comm = domain.comm
+    plan, layout = collective_call(prepare, comm=comm, label="J integral paths")
+    if comm.size > 1 and any(item != layout for item in object_allgather(comm, layout)):
+        raise ValueError("J integral paths and terms must agree on every rank.")
+    radii, scale, nfaces, forms = plan
+
+    # Installed forms are keyed by the original literal radius. Keep that
+    # contract (and the scalar path); reuse only within a multi-radius JIT call.
+    live = fem.Constant(domain, default_scalar_type(1.)) if has_petsc and len(radii) > 1 else None
+    bound = None
+    output = []
+    for radius in radii:
+        if live is not None:
+            live.value = radius**2
+        if live is None or bound is None:
+            terms = forms(radius**2 if live is None else live)
+            active = assembly.make_form(next(terms))
+            bound = None
+        area = fem.assemble_scalar(active)
+        if (comm.allreduce(area, op=MPI.SUM) if comm.size > 1 else area) <= 0.:
+            raise ValueError("J integral disk has no active quadrature points.")
+        if bound is None:
+            bound = tuple(map(assembly.make_form, terms))
+        values = np.array([fem.assemble_scalar(form) for form in bound], dtype=float)
+        if comm.size > 1:
+            comm.Allreduce(MPI.IN_PLACE, values, op=MPI.SUM)
+        bulk, *work = values.tolist()
+        extra = work.pop() if len(work) > nfaces else 0.
+        output.append(JIntegralPath(radius, scale*bulk, scale*sum(work), scale*extra, tip=tip))
+    return tuple(output)
+
+
+def _j_path_forms(domain, stress, displacement, tip, integration_radii, face_tractions,
+                  symmetry_factor, axisymmetric, strain_energy_density, source_density,
+                  quadrature_degree):
+    """Prepare rank-local integrands without binding or entering MPI."""
     if domain.topology.dim != 2 or domain.geometry.dim != 2:
         raise ValueError("J paths require a planar or meridian mesh.")
     if not isinstance(tip, CrackTip2D) or not np.isclose(np.linalg.norm(tip.extension_direction), 1.):
@@ -352,6 +402,14 @@ def dolfinx_j_integral_paths(
         raise ValueError("Expected finite positive path radii.")
     if symmetry_factor not in (1, 2) or quadrature_degree < 1:
         raise ValueError("Use full or half geometry and a positive quadrature degree.")
+
+    def check_mesh(expr):
+        if any(mesh != domain.ufl_domain() for mesh in ufl.domain.extract_domains(ufl.as_ufl(expr))):
+            raise ValueError("All J integral fields must be on the integration mesh.")
+
+    for expr in (stress, displacement, strain_energy_density, source_density):
+        if expr is not None:
+            check_mesh(expr)
     x = ufl.SpatialCoordinate(domain)
     delta = x - ufl.as_vector(tip.point)
     direction = ufl.as_vector(tip.extension_direction)
@@ -382,19 +440,21 @@ def dolfinx_j_integral_paths(
         traction = ufl.as_vector(traction)
         if traction.ufl_shape != (2,):
             raise ValueError("Expected two traction components in global coordinates.")
+        check_mesh(traction)
         faces.append((region.measure(metadata=meta), ufl.dot(traction, derivative)))
-    output = []
-    for radius in radii:
-        z = ufl.dot(delta, delta)/radius**2
+
+    def forms(radius_squared):
+        z = ufl.dot(delta, delta)/radius_squared
         active = ufl.And(ufl.gt(z, 0.), ufl.lt(z, 1.))
-        if integral(ufl.conditional(active, 1., 0.), measure=dx) <= 0.:
-            raise ValueError("J integral disk has no active quadrature points.")
+        yield ufl.conditional(active, 1., 0.) * dx
         q = ufl.conditional(ufl.lt(z, 1.), (1-z)**3, 0.)
-        bulk = integral(weight*ufl.dot(flux, ufl.grad(q)), measure=dx)
-        face = sum(integral(weight*q*work, measure=ds) for ds,work in faces)
-        extra = integral(q*correction, measure=dx) if axisymmetric or source_density is not None else 0.
-        output.append(JIntegralPath(radius, scale*bulk, scale*face, scale*extra, tip=tip))
-    return tuple(output)
+        yield weight*ufl.dot(flux, ufl.grad(q)) * dx
+        for ds, work in faces:
+            yield weight*q*work * ds
+        if axisymmetric or source_density is not None:
+            yield q*correction * dx
+
+    return radii, scale, len(faces), forms
 
 
 def dolfinx_interaction_integral_samples(
