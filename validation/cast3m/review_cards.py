@@ -47,6 +47,19 @@ def read_cards(path):
     return cards
 
 
+def apply_revision(cards, changes):
+    """Keep each untouched row and require an exact handoff for every revised case."""
+    revised = cards.copy()
+    for name, row in changes.items():
+        previous = cards.get(name)
+        if (not previous or row["group"] != previous["group"]
+                or any(previous["after" + key] != row["before" + key]
+                       for key in ("_sha", "_anchor", "_hold", ""))):
+            raise ValueError(f"{name}: revision does not match its preceding review.")
+        revised[name] = row
+    return revised
+
+
 def match_sources(cards, group, directory, stage="after"):
     """Require one current card for every direct project; do not import the cases."""
     expected = {k for k, row in cards.items() if row["group"] == group}
@@ -67,8 +80,12 @@ def main():
     parser.add_argument("group")
     parser.add_argument("directory", type=Path)
     parser.add_argument("--stage", choices=("before", "after"), default="after")
+    parser.add_argument("--revision", type=Path, action="append", default=[],
+                        help="Apply a reviewed subset in order; reject stale scores or digests.")
     args = parser.parse_args()
     cards = read_cards(args.ledger)
+    for update in args.revision:
+        cards = apply_revision(cards, read_cards(update))
     match_sources(cards, args.group, args.directory, args.stage)
     selected = [r for r in cards.values() if r["group"] == args.group]
     held = [r["case"] for r in selected if r[args.stage + "_hold"] != "none"]

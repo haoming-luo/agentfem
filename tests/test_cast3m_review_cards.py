@@ -6,7 +6,7 @@ from hashlib import sha256
 
 import pytest
 
-from validation.cast3m.review_cards import HEADER, match_sources, read_cards, score
+from validation.cast3m.review_cards import HEADER, apply_revision, match_sources, read_cards, score
 
 
 def card(tmp_path, *, copies=1, **overrides):
@@ -23,6 +23,21 @@ def card(tmp_path, *, copies=1, **overrides):
     path.write_text("\t".join(HEADER) + "\n" + ("\t".join(entry.values()) + "\n") * copies,
                     encoding="utf-8")
     return read_cards(path)
+
+
+def test_apply_only_the_reviewed_subset_without_mutating_previous_rows(tmp_path):
+    previous = card(tmp_path)
+    previous["untouched"] = dict(previous["bar"], case="untouched")
+    before = previous["bar"]
+    changed = dict(before, before=before["after"], before_anchor=before["after_anchor"],
+                   before_sha=before["after_sha"], before_hold=before["after_hold"],
+                   after_sha="c"*64)
+    current = apply_revision(previous, {"bar": changed})
+    assert current == {"bar": changed, "untouched": previous["untouched"]}
+    assert previous["bar"] == before and previous["bar"] != changed
+    for key in ("group", "before", "before_sha", "before_hold", "before_anchor"):
+        with pytest.raises(ValueError, match="preceding review"):
+            apply_revision(previous, {"bar": dict(changed, **{key: "stale"})})
 
 
 def test_card_tracks_an_exact_revision_without_importing(tmp_path):
