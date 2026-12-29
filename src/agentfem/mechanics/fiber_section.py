@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Uniaxial plane sections with prescribed axial force and curvature."""
 
+from copy import deepcopy
 from dataclasses import dataclass
+from math import isfinite
 
 import numpy as np
 from scipy.optimize import brentq
@@ -11,6 +13,13 @@ from ..constitutive import (J2LinearIsotropicHardening, J2TabulatedIsotropicHard
                             UniaxialPlasticState, update_uniaxial)
 
 _J2 = (J2LinearIsotropicHardening, J2TabulatedIsotropicHardening)
+
+
+def _scalar(value, name):
+    x = np.asarray(value)
+    if x.ndim or x.dtype.kind not in "iuf" or not isfinite(float(x)):
+        raise ValueError(f"Expected a finite real scalar for {name}.")
+    return float(x)
 
 
 def rectangle_fibers(y_edges, z_edges, *, order=2):
@@ -44,7 +53,8 @@ class FiberSection:
 
     Each group is (ordinate, area, law). Use a J2 card or a batched
     law implementing initial(count) and trial(strain, committed).
-    The solver never commits a trial. Multiple roots of softening sections
+    Batched history must support deepcopy: each trial gets a private copy
+    and returns an independent snapshot. Multiple roots of softening sections
     are possible: provide a strain bracket isolating the desired branch.
     """
 
@@ -72,11 +82,13 @@ class FiberSection:
 
     def initial(self):
         return tuple(tuple(UniaxialPlasticState() for _ in range(n))
-                     if isinstance(law, _J2) else law.initial(n)
+                     if isinstance(law, _J2) else deepcopy(law.initial(n))
                      for n, law in self._laws)
 
     def trial(self, extension, curvature, state):
         """Return candidate resultants at epsilon(z)=extension+curvature*z."""
+        extension = _scalar(extension, "extension")
+        curvature = _scalar(curvature, "curvature")
         strain = extension + curvature*self.z
         if not np.isfinite(strain).all():
             raise ValueError("Finite strain and curvature required.")
@@ -89,7 +101,9 @@ class FiberSection:
                 values, updated = zip(*(update_uniaxial(e, law, s)
                                         for e, s in zip(x, old, strict=True)))
             else:
-                values, updated = law.trial(x, old)
+                # A law may update in place or return its own reusable buffer.
+                values, updated = law.trial(x, deepcopy(old))
+                updated = deepcopy(updated)
             if np.shape(values) != (n,) or not np.isfinite(values).all():
                 raise ValueError("Expected one finite stress per fiber.")
             stress[i:i+n] = values
@@ -99,9 +113,11 @@ class FiberSection:
 
     def equilibrate(self, curvature, axial, state, *, strain_bounds, force_atol):
         """Find axial extension with an explicitly bracketed force equilibrium."""
-        lo, hi = strain_bounds
-        if not np.isfinite([axial, lo, hi, force_atol]).all() or lo >= hi or force_atol <= 0:
-            raise ValueError("Use finite loading, increasing strain bounds and positive force tolerance.")
+        axial = _scalar(axial, "axial force")
+        lo, hi = (_scalar(bound, "strain bound") for bound in strain_bounds)
+        force_atol = _scalar(force_atol, "force tolerance")
+        if lo >= hi or force_atol <= 0:
+            raise ValueError("Use increasing strain bounds and positive force tolerance.")
 
         def balance(e):
             return self.area @ self.trial(e, curvature, state).stress - axial
