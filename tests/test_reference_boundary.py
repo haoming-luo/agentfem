@@ -105,3 +105,69 @@ def test_input_identity_mapping_preserves_coincident_nodes(topology, vector):
     higher = fem.functionspace(domain, ('Lagrange', 2))
     with pytest.raises(NotImplementedError, match='P1/Q1'):
         spaces.locate_input_nodes(higher, original)
+
+    # Give coincident nodes distinct values, independent of their coordinates.
+    width = 3 if vector else 1
+    field = fem.Function(space)
+    field.x.array[:] = np.arange(field.x.array.size)
+    nodes = spaces.InputNodeMap(space, original[::-1])
+    np.testing.assert_array_equal(nodes.blocks, selected)
+    expected = field.x.array.reshape(-1, width)[selected]
+    np.testing.assert_array_equal(nodes.values(field), expected)
+    assert np.unique(nodes.values(field)[:, 0]).size == len(original)
+
+
+def test_input_node_map_reuses_live_motion_without_aliasing_or_losing_repetitions():
+    from agentfem import fields, spaces, state
+
+    xy, cells = mesh_api.mapped_grid_arrays(
+        axes=([0., 2., 3.], [0., 1.]), cell_type="triangle", diagonal="crossed",
+    )
+    domain = mesh_api.from_arrays(coordinates=xy, cells=cells, cell_type="triangle",
+                                  comm=MPI.COMM_SELF)
+    u = fields.displacement(domain)
+    motion = state.second_order_state(u)
+    ids = np.array([6, 1, 5, 1])
+    expected = xy[ids]
+    nodes = spaces.InputNodeMap(u.space, ids)
+    ids[:] = 0
+    blocks = nodes.blocks
+    assert blocks[1] == blocks[3]
+    with pytest.raises(ValueError):
+        blocks.setflags(write=True)
+    blocks.shape = (2, 2)
+    assert nodes.blocks.shape == (4,)
+    for factor, field in enumerate((motion.u, motion.v, motion.a), start=1):
+        fields.unwrap(field).interpolate(lambda p: factor * p[:2])
+        np.testing.assert_allclose(nodes.values(field), factor * expected, atol=4.e-15, rtol=0.)
+    snapshot = nodes.values(u)
+    assert not np.shares_memory(snapshot, u.value.x.array)
+    fields.assign(motion.u, 5.)
+    np.testing.assert_allclose(snapshot, expected, atol=4.e-15, rtol=0.)
+    np.testing.assert_array_equal(nodes.values(u), np.full((4, 2), 5.))
+
+
+def test_input_node_map_refuses_unrelated_numbering_and_partial_fields():
+    from agentfem import fields, spaces
+
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 2, 2)
+    u = fields.displacement(domain)
+    nodes = spaces.InputNodeMap(u.space, [0, 1])
+    for field in (fields.temperature(domain), fields.displacement(domain),
+                  fem.Function(u.space.clone()), u.value.sub(0), u.value.x.array):
+        with pytest.raises(ValueError, match="bound nodal space"):
+            nodes.values(field)
+    for space in (u.space.sub(0), spaces.velocity_pressure_space(domain)):
+        with pytest.raises(ValueError, match="full scalar or blocked"):
+            spaces.InputNodeMap(space, [0])
+    with pytest.raises(NotImplementedError, match="P1/Q1"):
+        spaces.InputNodeMap(fem.functionspace(domain, ("DG", 1)), [0])
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="distributed mesh required")
+def test_input_node_map_refuses_distributed_mesh():
+    from agentfem import spaces
+
+    domain = mesh.create_unit_square(MPI.COMM_WORLD, 3, 3)
+    with pytest.raises(NotImplementedError, match="serial"):
+        spaces.InputNodeMap(spaces.scalar_space(domain), [0])

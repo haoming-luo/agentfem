@@ -11,6 +11,39 @@ import ufl
 from dolfinx import fem
 
 
+class InputNodeMap:
+    """Bind original P1/Q1 node identities once and read matching live fields.
+
+    Use input indices as in locate_input_nodes, not external node labels.
+    Order and repetitions are preserved; coincident nodes are not merged.
+    One map serves displacement, velocity and acceleration on the same space.
+    Serial only. Rebind after changing the mesh or space.
+    """
+
+    def __init__(self, space, input_node_indices):
+        if (not isinstance(space, fem.FunctionSpace) or space.component()
+                or space.ufl_element().is_mixed or space.dofmap.bs != space.dofmap.index_map_bs):
+            raise ValueError("Bind a full scalar or blocked nodal space, not a subspace or mixed space.")
+        self._space = space
+        self._blocks = locate_input_nodes(space, input_node_indices)
+
+    @property
+    def blocks(self):
+        """Read-only local DOF block indices for element and boundary operators."""
+        # A view also isolates changes to the caller's array shape and dtype.
+        return self._blocks.view()
+
+    def values(self, field):
+        """Copy live values in input order, shape (nodes, components), one column for scalars."""
+        from .fields import unwrap
+
+        function = unwrap(field)
+        if not isinstance(function, fem.Function) or function.function_space is not self._space:
+            raise ValueError("Expected a live field in the bound nodal space.")
+        width = self._space.dofmap.index_map_bs
+        return function.x.array.reshape(-1, width)[self._blocks]
+
+
 def locate_input_nodes(space, input_node_indices):
     """Map original mesh input indices to scalar/block P1/Q1 DOFs, in order.
 
