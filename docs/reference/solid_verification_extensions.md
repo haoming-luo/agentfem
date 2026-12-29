@@ -98,6 +98,22 @@ result = model.step(target=q, K=K, F=F).solve_result(moment_reference=(x0, y0))
 ```
 
 Use the effective shear area in GA_s; only shear uses midpoint quadrature.
+For slender frames, `theory="euler_bernoulli", rigidities=(EA, EI)`
+replaces shear deformation by cubic Hermite bending. Use
+`mesh.circular_arc(start, end, center=o, divisions=n)` for ordered
+minor-arc vertices, then `mesh.polyline(points)` for straight chords.
+Rounded dimensions require an explicit length bound on the center shift.
+A joint load takes `at=joint` instead of `on=end`; the point must identify
+a unique vertex. Read `results.nodal_actions(K, q, at=nodes, load=F)`
+in global DOF order. Omit F for internal forces; at a joint these sum all
+incident elements. Only constrained components of Kq-F are support reactions.
+
+On spatial lines, `operators.axial_member_operator(u.trial, u.test,
+axial_rigidity=EA)` uses three translations. Supplying `offset=(x,y,z)`
+in global coordinates selects six DOFs, with displacement at the member
+equal to reference translation plus rotation cross offset. It contributes
+no bending stiffness. Restrain or couple the remaining mechanisms.
+
 For a closed circular pipe, use `pipe = operators.PlanarPipe(young=E,
 poisson=nu, outer_radius=ro, thickness=h, pressure=p, bends=((elbow, R),))`.
 Supply disjoint cell regions and centerline radii for elbows. Omit bends
@@ -149,7 +165,30 @@ An untyped three-component custom line field does not establish these roles.
 - For brick displacement at corners and edge midpoints, pass `element=elements.hex20_displacement_element()` to `fields.displacement`. This changes neither the geometry nor the mass rule. For a modal search, keep physical stiffness and mass. Inspect each projected residual and match the requested mode by its shape, not just its frequency.
 
 These are source-checkout paths, not a statement about release binary coverage.
-Regression entry points: `test_dkt_shell_step.py`, `test_plane_stress_hardening_batch.py`, `test_generalized_section.py`, `test_conforming_planar.py`, `test_discrete_tip.py`, `test_thickness_rules.py`, `test_independent_j2_paths.py`.
+## Force-controlled elastic sections
+
+On a linear plane-strain model with one uniform isotropic material,
+homogeneous rigid-mode restraints and no other loads, use:
+
+```python
+section = mechanics.generalized_section.elastic_response(
+    model, target=u, axial_force=N, moments=(Mx, My), about=(x0, y0)
+)
+```
+
+The three axial strain modes are 1, y-y0 and x0-x. Each drives a transverse
+elasticity solve through Poisson coupling. The condensed matrix maps axial
+strain and two curvatures to the three section loads. Check `section.resultants`
+against the inputs. `section.stress_zz` references the live reconstructed
+displacement. Use the strain-controlled path for inelastic histories.
+
+For native small-strain J2 or free section Newton, an optional
+`solvers.newton(line_search="directional_work")` requires a decrease in
+absolute residual work along the correction, with residual norm fallback
+at zero initial work. Only the full residual determines convergence.
+This does not change default backtracking or add support to SNES.
+
+Regression entry points: `test_member_workflows.py`, `test_dkt_shell_step.py`, `test_plane_stress_hardening_batch.py`, `test_generalized_section.py`, `test_conforming_planar.py`, `test_discrete_tip.py`, `test_thickness_rules.py`, `test_independent_j2_paths.py`.
 
 ## Numerical references
 
