@@ -36,7 +36,7 @@ class DynamicHistoryRequest:
             )
 
     def summary(self):
-        return {
+        record = {
             "kind": "dynamic_history",
             "name": self.name,
             "variable": self.variable,
@@ -51,6 +51,11 @@ class DynamicHistoryRequest:
                 "method": "finite_element_interpolation_not_nearest_node",
             },
         }
+        # Two sides of a seam can have the same coordinates. Persist the
+        # input row, not the partition-local DOF, alongside the source label.
+        if self.nodes is not None and self.nodes.labels:
+            record["source_rows"] = [int(self.nodes.source.index(n)) for n in self.nodes.labels]
+        return record
 
     def validate_transient(self, step):
         """Check the station and motion layout before the first increment."""
@@ -64,13 +69,18 @@ class DynamicHistoryRequest:
         comm = space.mesh.comm
         if comm.size > 1:
             from ..provenance import collective_canonical_record
-            record = self.summary()
-            if self.nodes is not None and self.nodes.labels:
-                record["source_rows"] = [int(self.nodes.source.index(n)) for n in self.nodes.labels]
-            collective_canonical_record(record, comm=comm, label="Dynamic history")
+            collective_canonical_record(self.summary(), comm=comm, label="Dynamic history")
             # An equivalent probe may have been rebuilt on only some ranks
             # between runs. Bind together once before reusing a local stencil.
             self._bindings.clear()
+        if self.nodes is not None and self.nodes.labels and hasattr(step, "_restart_history"):
+            saved = step._restart_history or {}
+            channel = saved.get("channels", {}).get(self.name, {})
+            if "source_rows" not in channel:
+                raise RuntimeError(
+                    f"Transient checkpoint history {self.name!r} lacks source_rows. "
+                    "Cannot verify the original sensor node; rerun from the initial state."
+                )
         value = fields.unwrap(getattr(state, self.variable.lower(), None))
         dim = space.mesh.geometry.dim
         valid = (getattr(value, "function_space", None) is space
