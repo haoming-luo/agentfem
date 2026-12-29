@@ -9,7 +9,7 @@ from scipy.sparse import coo_matrix
 
 from .. import elements, fields
 from ..constitutive import J2LinearIsotropicHardening
-from ..constitutive.quadrature import _cell_expression
+from ..assembly import _cell_expression
 from ._linear_shell import dkt_curvature
 from ._shell_path import ShellLoadPath
 

@@ -255,7 +255,10 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_exact_rational.py", "tests/test_q1_exact_order.py",
         "tests/test_q1_ray_exact.py", "tests/test_q1_swept_separation.py",
     ),
-    "src/agentfem/assembly.py": ("tests/test_lumped_mass_contract.py",),
+    "src/agentfem/assembly.py": (
+        "tests/test_lumped_mass_contract.py", "tests/test_cell_sample_contract.py",
+        "tests/test_portable_structural_backend.py",
+    ),
     "src/agentfem/_step_builders_contact.py": (
         "tests/test_rigid_obstacle_contact.py",
     ),
@@ -578,6 +581,13 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_xdmf_cell_ordering.py",
     ),
     "src/agentfem/results": ("tests/test_results.py",),
+    "src/agentfem/results/_cell_samples.py": (
+        "tests/test_cell_sample_contract.py", "tests/test_incident_samples.py",
+        "tests/test_engineering_observations.py",
+    ),
+    "src/agentfem/results/_point_sampling.py": (
+        "tests/test_cell_sample_contract.py", "tests/test_engineering_observations.py",
+    ),
     "src/agentfem/results/core.py": (
         "tests/test_engineering_observations.py", "tests/test_result_masked_inputs.py",
     ),
@@ -673,7 +683,12 @@ _CORE_SOURCE_MPI_TEST_MAP = {
     "src/agentfem/_interface_boundary.py": ("tests/test_parallel_nonmatching.py",),
     "src/agentfem/_interface_pairing.py": ("tests/test_parallel_nonmatching.py",),
     "src/agentfem/_elastic_cohesive.py": ("tests/test_parallel_nonmatching.py",),
-    "src/agentfem/assembly.py": ("tests/test_lumped_mass_contract.py",),
+    "src/agentfem/assembly.py": (
+        "tests/test_lumped_mass_contract.py", "tests/test_cell_sample_contract.py",
+    ),
+    "src/agentfem/results/_cell_samples.py": ("tests/test_cell_sample_contract.py",),
+    "src/agentfem/results/_point_sampling.py": ("tests/test_cell_sample_contract.py",),
+    "tests/test_cell_sample_contract.py": ("tests/test_cell_sample_contract.py",),
     "src/agentfem/_step_builders_contact.py": (
         "tests/test_rigid_obstacle_contact.py",
     ),

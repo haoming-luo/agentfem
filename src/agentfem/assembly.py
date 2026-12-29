@@ -34,6 +34,15 @@ def _assemble_newton_rhs(residual_form, tangent_form, bcs, solution, *, add_loca
         raise
 
 
+def _cell_expression(expr, points):
+    """Bind reference-cell samples through the same runtime policy as forms."""
+    from dolfinx import has_petsc
+    if not has_petsc:
+        from .backends._compiled_forms import InstalledExpression
+        return InstalledExpression(expr, points)
+    return fem.Expression(expr, points)
+
+
 def make_form(ufl_form):
     """Compile a UFL form for assembly."""
 

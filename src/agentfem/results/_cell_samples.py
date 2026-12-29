@@ -1,64 +1,117 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Explicit cell-local samples, with no continuous projection across interfaces."""
+from collections.abc import Mapping
+
 import numpy as np
+import ufl
+
+from .._observations import _require_unmasked
 
 
-def _selection(expression, cells):
-    import ufl
+def _domain(expression):
+    from dolfinx.mesh import Mesh
 
     domains = ufl.domain.extract_domains(expression)
-    if len(domains) != 1 or ufl.algorithms.extract_arguments(expression):
+    if len(domains) != 1:
         raise ValueError("Supply a single-mesh expression without test or trial arguments.")
-    from dolfinx.mesh import Mesh
-    domain = Mesh(domains[0].ufl_cargo(), domains[0])
+    return Mesh(domains[0].ufl_cargo(), domains[0])
+
+
+def _owned_cells(domain, cells):
     count = domain.topology.index_map(domain.topology.dim).size_local
     if cells is None:
-        return domain, np.arange(count, dtype=np.int32)
+        return np.arange(count, dtype=np.int32)
+    _require_unmasked(cells, label="selected cell indices")
     ids = np.asarray(cells)
     if (ids.ndim != 1 or ids.dtype.kind not in "iu" or np.any(ids < 0)
             or np.any(ids >= count) or len(np.unique(ids)) != ids.size):
         raise ValueError("Expected distinct owned local cell indices.")
-    return domain, ids.astype(np.int32, copy=False)
+    return ids.astype(np.int32, copy=False)
+
+
+def _evaluate(expression, domain, points, ids):
+    from ..assembly import _cell_expression
+
+    values = _cell_expression(expression, points).eval(domain, ids)
+    return np.asarray(values).reshape(len(ids), len(points), *expression.ufl_shape)
+
+
+def _sample(expression, cells, sites, *, physical=False, flat=False):
+    """Select once. Keep each expression separate so installed kernels are reusable."""
+    grouped = isinstance(expression, Mapping)
+    items = tuple(expression.items()) if grouped else ((None, expression),)
+    if not items:
+        raise ValueError("Supply at least one cell expression.")
+    domain = _domain(items[0][1])
+    comm = domain.comm
+
+    def prepare():
+        for key, expr in items:
+            if grouped and (not isinstance(key, str) or not key):
+                raise ValueError("Use nonempty string field names.")
+            if (ufl.domain.extract_domains(expr) != (domain.ufl_domain(),)
+                    or ufl.algorithms.extract_arguments(expr)):
+                raise ValueError("Supply expressions on the same mesh without test or trial arguments.")
+        ids = _owned_cells(domain, cells)
+        raw = sites(domain)
+        _require_unmasked(raw, label="reference points")
+        points = np.asarray(raw, dtype=domain.geometry.x.dtype)
+        if (points.ndim != 2 or points.shape[1] != domain.topology.dim
+                or not len(points) or not np.isfinite(points).all()):
+            raise ValueError("Expected finite reference points of shape (n, topological dimension).")
+        return ids, points
+
+    if comm.size > 1:
+        from .. import _mpi_collectives
+        from ..backends._compiled_forms import expression_key
+        from ..provenance import collective_call
+
+        def plan():
+            ids, points = prepare()
+            keys = tuple((name, expression_key(expr, points)) for name, expr in items)
+            return ids, points, (physical, flat, keys)
+
+        ids, points, layout = collective_call(plan, comm=comm, label="Cell sampling")
+        if any(other != layout for other in _mpi_collectives.object_allgather(comm, layout)):
+            raise ValueError("Cell expressions, names, order and reference sites must agree on every rank.")
+    else:
+        ids, points = prepare()
+
+    def evaluate(expr):
+        values = _evaluate(expr, domain, points, ids)
+        return values.reshape(-1, *expr.ufl_shape) if flat else values
+
+    coords = evaluate(ufl.SpatialCoordinate(domain)) if physical else None
+    fields = {name: evaluate(expr) for name, expr in items} if grouped else evaluate(expression)
+    return (coords, fields) if physical else fields
 
 
 def sample_quadrature(expression, *, degree, cells=None, flat=False):
-    """Physical positions and unsmoothed values at default Basix integration points.
+    """Physical positions and raw cell values at default Basix integration points.
 
-    Arrays share leading (owned cells, points) axes. This is an explicit
-    sampling rule, not a claim about the assembly rule or an integration.
-    With flat=True combine just those two axes, in the same order for
-    positions and values. Vector and tensor components stay intact.
+    For a mapping of names to expressions on one mesh, return one position
+    array and a mapping of values in the same order. Arrays share leading
+    (owned cells, points) axes. With flat=True combine just those axes,
+    preserving vector and tensor components. This is a sampling rule,
+    not a claim about assembly, weighting or continuous projection.
     """
-    import ufl
     from ..elements import reference_quadrature
 
-    domain, ids = _selection(expression, cells)
-    points, _ = reference_quadrature(domain.basix_cell().name, {"quadrature_degree": degree})
-    coords = sample_cell_points(ufl.SpatialCoordinate(domain), reference_points=points, cells=ids)
-    values = sample_cell_points(expression, reference_points=points, cells=ids)
-    if flat:
-        return coords.reshape(-1, coords.shape[-1]), values.reshape(-1, *expression.ufl_shape)
-    return coords, values
+    def sites(domain):
+        return reference_quadrature(domain.basix_cell().name, {"quadrature_degree": degree})[0]
+
+    return _sample(expression, cells, sites, physical=True, flat=flat)
 
 
 def sample_cell_points(expression, *, reference_points, cells=None):
-    """Evaluate a live UFL quantity at reference coordinates on owned cells.
+    """Evaluate one expression or a named mapping at reference cell coordinates.
 
-    Return (cells, points, *value_shape) in the supplied order. This local
-    array does not gather across ranks. Caller supplies valid reference points;
-    no quadrature rule, weighting or reduction is implied.
+    Each array has shape (cells, points, *value_shape). Under MPI call on
+    every rank with the same expressions and sites; cells are local and
+    results are not gathered. No weighting or reduction is implied.
     """
-    from ..constitutive.quadrature import _cell_expression
-
-    domain, ids = _selection(expression, cells)
-    points = np.asarray(reference_points, dtype=domain.geometry.x.dtype)
-    if (points.ndim != 2 or points.shape[1] != domain.topology.dim
-            or not len(points) or not np.isfinite(points).all()):
-        raise ValueError("Expected finite reference points of shape (n, topological dimension).")
-    op = _cell_expression(expression, points)
-    values = np.asarray(op.eval(domain, ids))
-    return values.reshape(len(ids), len(points), *expression.ufl_shape)
+    return _sample(expression, cells, lambda domain: reference_points)
 
 
 def sample_cell_vertices(expression, *, at, cells=None, reduction="unique",
@@ -76,13 +129,17 @@ def sample_cell_vertices(expression, *, at, cells=None, reduction="unique",
     import basix
     from dolfinx.mesh import entities_to_geometry
 
-    domain, ids = _selection(expression, cells)
+    domain = _domain(expression)
+    if ufl.algorithms.extract_arguments(expression):
+        raise ValueError("Supply a single-mesh expression without test or trial arguments.")
+    ids = _owned_cells(domain, cells)
     if domain.comm.size != 1:
         raise NotImplementedError("Vertex trace reduction requires a serial mesh.")
     if reduction not in ("unique", "mean", "all"):
         raise ValueError("Choose unique, mean or all for the vertex traces.")
     if expected_cells is not None and (type(expected_cells) is not int or expected_cells < 1):
         raise ValueError("expected_cells must be a positive integer.")
+    _require_unmasked(at, label="vertex coordinates")
     x = np.asarray(at, dtype=float)
     dim = domain.geometry.dim
     if (x.shape != (dim,) or not np.isfinite(x).all()
@@ -106,7 +163,7 @@ def sample_cell_vertices(expression, *, at, cells=None, reduction="unique",
     if reduction == "unique" and len(incident) != 1:
         raise ValueError("Multiple incident cells: select a side or specify a reduction.")
     if extrapolate_degree is None:
-        traces = sample_cell_points(expression, reference_points=corners, cells=ids[incident])
+        traces = _evaluate(expression, domain, corners, ids[incident])
         values = traces[np.arange(len(incident)), local]
     else:
         from ._element_nodes import _gauss_rule
@@ -115,7 +172,7 @@ def sample_cell_vertices(expression, *, at, cells=None, reduction="unique",
         sites, _ = basix.make_quadrature(domain.basix_cell(), 2*extrapolate_degree)
         basis, rule = _gauss_rule(domain, extrapolate_degree, sites)
         weights = basis.tabulate(0, corners)[0, :, :, 0] @ rule
-        samples = sample_cell_points(expression, reference_points=sites, cells=ids[incident])
+        samples = _evaluate(expression, domain, sites, ids[incident])
         if not np.isfinite(samples).all():
             raise ValueError("Cannot extrapolate nonfinite quadrature values.")
         values = np.einsum("ij,ij...->i...", weights[local], samples)

@@ -46,13 +46,13 @@ class PrescribedField:
 
     def bind(self, quadrature):
         """Collectively freeze samples, retaining cell/point layout and identity."""
-        from dolfinx import fem
+        from .assembly import _cell_expression
         import ufl
         from .fields import unwrap
         domain = quadrature.function.function_space.mesh
         cells = domain.topology.index_map(domain.topology.dim)
         indices = np.arange(cells.size_local + cells.num_ghosts, dtype=np.int32)
-        X = np.asarray(fem.Expression(ufl.SpatialCoordinate(domain), quadrature.points).eval(domain, indices))
+        X = np.asarray(_cell_expression(ufl.SpatialCoordinate(domain), quadrature.points).eval(domain, indices))
         X = X.reshape(-1, domain.geometry.dim)
         source = unwrap(self.source)
         contract = (self.name, self.unit, self.times, self.value_shape, self.time_unit,
@@ -72,7 +72,7 @@ class PrescribedField:
         if hasattr(source, "ufl_shape"):
             if hasattr(source, "x"):
                 source.x.scatter_forward()
-            fe_values = np.asarray(fem.Expression(source, quadrature.points).eval(domain, indices))
+            fe_values = np.asarray(_cell_expression(source, quadrature.points).eval(domain, indices))
             fe_values = fe_values.reshape((len(X), *self.value_shape))
         error, values = None, None
         try:

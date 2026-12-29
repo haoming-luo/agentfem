@@ -107,6 +107,22 @@ field evaluated exactly on a cell interface uses the deterministic containing
 cell choice documented by `sample_points`; sample inside the desired side for
 a one-sided stress trace.
 
+For raw integration-point values, give each expression a name. For example,
+sample a stress tensor and its trace on the same cells:
+
+```python
+x, fields = results.sample_quadrature(
+    {"stress": sigma, "trace": ufl.tr(sigma)}, degree=2, flat=True,
+)
+```
+
+Row `i` of each field belongs to `x[i]`. The tensor keeps its component
+axes. Omit `flat=True` to keep cell and point axes separate. This samples
+the chosen rule; it does not average, project or infer the assembly rule.
+Under MPI every rank supplies the same names, expressions and rule. Only
+owned cells are returned. Use `cells=...` for a local ordered selection or
+`sample_cell_points(..., reference_points=...)` for explicit reference sites.
+
 On a 3D mesh, use a physical section without extracting DOLFINx cell arrays:
 
 ```python

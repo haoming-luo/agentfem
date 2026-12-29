@@ -91,7 +91,7 @@ def discrete_tip_integrals(*, displacement, tip, material, layers, quadrature=No
     values to their endpoint means. It is not applied at full rank.
     """
     from . import assembly, constitutive, elements, studies
-    from .constitutive.quadrature import _cell_expression
+    from .assembly import _cell_expression
     from .results import integral
 
     V = displacement.function_space

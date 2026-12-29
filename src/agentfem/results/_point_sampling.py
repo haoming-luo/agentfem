@@ -12,6 +12,7 @@ from dolfinx import geometry as geometry_api
 from mpi4py import MPI
 
 from .. import _mpi_collectives, fields as field_api
+from .._observations import _require_unmasked
 from ..provenance import collective_call
 
 
@@ -35,6 +36,7 @@ class PointSample:
 
 
 def _single_point(point, domain) -> np.ndarray:
+    _require_unmasked(point, label="point coordinates")
     selected = np.asarray(point, dtype=domain.geometry.x.dtype)
     if selected.ndim != 1:
         raise ValueError("A probe point must be one coordinate vector.")
@@ -42,6 +44,7 @@ def _single_point(point, domain) -> np.ndarray:
 
 
 def _point_array(points, domain) -> np.ndarray:
+    _require_unmasked(points, label="point coordinates")
     selected = np.asarray(points, dtype=domain.geometry.x.dtype)
     if selected.ndim == 1 and domain.geometry.dim == 1:
         selected = selected.reshape(-1, 1)
@@ -177,8 +180,9 @@ def probe(field, *, at, padding: float = 1.0e-10):
     """Return one scalar, vector, or tensor field value at a physical point."""
 
     function = field_api.unwrap(field)
-    point = _single_point(at, function.function_space.mesh)
-    value = sample_points(function, point, padding=padding)[0]
+    # Keep validation inside the collective sampler. A malformed probe
+    # on one rank must not leave the other ranks entering point location.
+    value = sample_points(function, [at], padding=padding)[0]
     return value.item() if np.asarray(value).ndim == 0 else np.asarray(value).copy()
 
 

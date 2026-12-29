@@ -28,15 +28,8 @@ from .plasticity import (
 )
 from ._j2_batch import execution_device, supports_batch as _supports_j2_batch
 from .creep import ImplicitCreepState, IsotropicCreepMaterial, IsotropicPowerLawCreepMaterial
+from ..assembly import _cell_expression
 from ..materials.properties import TemperatureDependentThermoElasticProperties
-
-
-def _cell_expression(expr, points):
-    from dolfinx import has_petsc
-    if has_petsc:
-        return fem.Expression(expr, points)
-    from ..backends._compiled_forms import InstalledExpression
-    return InstalledExpression(expr, points)
 
 
 @dataclass(frozen=True)

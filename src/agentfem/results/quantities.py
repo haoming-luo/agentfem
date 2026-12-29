@@ -257,7 +257,7 @@ def quadrature_extrema(
         value = float(expression)
         return value, value
     points, _ = basix.make_quadrature(domain.basix_cell(), int(degree))
-    from ..constitutive.quadrature import _cell_expression
+    from ..assembly import _cell_expression
     evaluator = _cell_expression(expression, points)
     cells = np.arange(
         domain.topology.index_map(domain.topology.dim).size_local,

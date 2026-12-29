@@ -245,7 +245,7 @@ class PlasticShellAssembly(ShellLoadPath):
         Does not change either shell. Translations and rotations must be
         transferred separately before the child can start a new increment.
         """
-        from dolfinx import fem
+        from ..assembly import _cell_expression
         from ..constitutive._submesh_points import retained_point_indices
         from ..constitutive.quadrature import _material_record
 
@@ -268,7 +268,7 @@ class PlasticShellAssembly(ShellLoadPath):
             domain = section.domain
             layout = domain.topology.index_map(domain.topology.dim)
             rows = np.arange(layout.size_local+layout.num_ghosts,dtype=np.int32)
-            expr = fem.Expression(ufl.SpatialCoordinate(domain),section.reference_field.points)
+            expr = _cell_expression(ufl.SpatialCoordinate(domain),section.reference_field.points)
             return rows,expr.eval(domain,rows)
 
         _, src = coordinates(source)

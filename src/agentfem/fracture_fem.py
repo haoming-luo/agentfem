@@ -15,6 +15,7 @@ from mpi4py import MPI
 import numpy as np
 import ufl
 
+from .assembly import _cell_expression
 from .fracture_geometry import (
     CrackSet2D,
     CrackTip2D,
@@ -445,22 +446,22 @@ def dolfinx_interaction_integral_samples(
     cells = np.arange(int(cell_map.size_local), dtype=np.int32)
     count = len(cells)
     coordinates = np.asarray(
-        fem.Expression(ufl.SpatialCoordinate(domain), points).eval(domain, cells),
+        _cell_expression(ufl.SpatialCoordinate(domain), points).eval(domain, cells),
         dtype=float,
     ).reshape((-1, 2))
     determinants = np.abs(
         np.asarray(
-            fem.Expression(ufl.JacobianDeterminant(domain), points).eval(
+            _cell_expression(ufl.JacobianDeterminant(domain), points).eval(
                 domain, cells
             ),
             dtype=float,
         ).reshape(-1)
     )
     stress = np.asarray(
-        fem.Expression(actual_stress, points).eval(domain, cells), dtype=float
+        _cell_expression(actual_stress, points).eval(domain, cells), dtype=float
     ).reshape((-1, 2, 2))
     gradient = np.asarray(
-        fem.Expression(actual_displacement_gradient, points).eval(domain, cells),
+        _cell_expression(actual_displacement_gradient, points).eval(domain, cells),
         dtype=float,
     ).reshape((-1, 2, 2))
     weights = determinants * np.tile(np.asarray(reference_weights, dtype=float), count)

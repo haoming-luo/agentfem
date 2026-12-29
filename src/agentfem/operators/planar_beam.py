@@ -7,7 +7,7 @@ import numpy as np
 import ufl
 from dolfinx import fem
 
-from ..constitutive.quadrature import _cell_expression
+from ..assembly import _cell_expression
 from .beam import _beam_basis
 
 
