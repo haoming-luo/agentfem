@@ -98,7 +98,11 @@ stop condition or reference directly in `case.py`. A recorder class, DOF
 permutation or CSV exporter should not stand between the load and the check.
 
 - State the coordinate, side, component and sign. For a loaded edge,
-  check position or moment as well as total force. For a crack, the end
+  check position or moment as well as total force. If local load transfer
+  matters, also check the distribution: equal resultants and moments can
+  still hide the wrong nodal forces. Move a support with the geometry and
+  measure displacements relative to it, not a hard-coded origin.
+- For a crack, the end
   of a connected zone and the farthest isolated crossing are different
   observations. Name them separately.
 - Use an [accepted history](results.md#stop-on-a-measurement-not-on-the-output-schedule)

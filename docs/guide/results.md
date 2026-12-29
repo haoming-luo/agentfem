@@ -106,14 +106,21 @@ samples. `history_every` sets the curve spacing; `save_every` sets the field
 spacing. The terminal state is saved even off schedule. Use `on_frame(info)`
 only for additional frame output. Both callbacks require serial, unbatched
 explicit dynamics without checkpointing or a pause. Start a fresh group for
-each solve; custom observer state is not checkpointed. In contrast, the
+each solve; custom observer state is not checkpointed. If an observation
+fails, start a fresh step and use a new output path. The increment was
+already accepted and a callback may have written part of a frame.
+In contrast, the
 `MAX` channel of `results.dynamic_history` reports the largest magnitude
 at **recorded** stations only.
 
 When restarting, pass the same observations, including location, field,
 component, units and constrained region. New checkpoints retain the declared
-selection. Older records can check column names only. A matching name cannot
-verify a custom evaluator's formula. MPI callbacks must enter any collective
+selection. A labelled motion probe also records its original input row
+(`source_rows`): coincident nodes on opposite sides of a seam are distinct.
+For these probes, restart from the initial state if an older checkpoint
+lacks that information. Other older histories may check names only.
+A matching name cannot verify a custom evaluator's formula.
+MPI callbacks must enter any collective
 operations in the same order on all ranks.
 
 For a signed component of the assembled explicit boundary residual, use

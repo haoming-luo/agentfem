@@ -102,7 +102,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `from_arrays(*, cells, coordinates, coordinate_element = None, cell_type = None, geometry_degree = 1, comm = None, partitioner = None, ghost_mode = None)` | Create a DOLFINx mesh through explicit topology/geometry keywords. |
 | function | `nodal_selection(**kwargs)` | Select unique physical nodes by source labels or exact coordinates. |
 | function | `split_tetrahedral_seam(*args, **kwargs)` | Split a complete matching Tet4/Tet10 interface without a finite gap. |
-| function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, diagonal = '00-11', include = None, comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
+| function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, diagonal = '00-11', include = None, triangle_order = 'oriented', comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
+| function | `mapped_grid_arrays(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, diagonal = '00-11', include = None, triangle_order = 'oriented')` | Return (coordinates, cells) in serial input order, before mesh distribution. |
 | function | `polyline(coordinates, *, comm = MPI.COMM_WORLD)` | Connect consecutive XY or XYZ stations with straight interval cells. |
 | function | `rectangular_surface(lower, upper, cells, *, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Triangulate an XY rectangle at constant Z, normal +Z. |
 | function | `triangle_grid_connectivity(shape, *, diagonal = '00-11')` | Connect a structured vertex array [i,j] in its NumPy (C) order. |
@@ -116,7 +117,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
 | function | `generate_graded_gmsh(*, point_tags, size_min, size_max, distance_max, distance_min = 0.0, dimension = 2)` | Generate a mesh graded by distance to synchronized CAD point tags. |
 | function | `geometric_axis(start, stop, divisions, *, spacing)` | Grade an axis by nominal spacing at each end, with a fixed cell count. |
-| function | `graded_axis(stations, divisions, *, bias, power = 2.0)` | Construct an increasing coordinate axis with explicit breaks and spacing. |
+| function | `graded_axis(stations, divisions = None, *, bias = None, power = None, intervals = None, arctan = None, uniform = 'direct')` | Grade each span of a structured coordinate axis. Choose one rule. |
 | class | `CellCompatibility` | One meshio-style source cell mapped to an AgentFEM solver topology. |
 | class | `TopologyCapability` | One narrowly scoped, evidence-bearing runtime topology capability. |
 | class | `TopologyCompatibility` | Runtime solver-topology support independent of source element names. |
@@ -652,7 +653,9 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `read_velocity_csv(path, *, time_column = 'time', velocity_columns = ('V1', 'V2', 'V3'), time_unit, velocity_unit, metadata = None)` | Public AgentFEM object. |
 | function | `compare_dynamic_traces(candidate, reference, *, arrival_threshold, align = 'exact')` | No implicit smoothing, amplitude scaling, time shifting or extrapolation. |
 | function | `write_dynamic_comparison(candidate, reference, directory, *, arrival_threshold, align = 'exact')` | Write raw traces, numerical JSON, concise Markdown and unsmoothed plots. |
+| class | `DynamicHistoryRequest` | Public AgentFEM object. |
 | function | `dynamic_history(name, *, nodes = None, at = None, variables = ('U', 'V', 'A'), dimension = 3, length_unit = None, time_unit = None)` | Return scalar requests consumed by Step.solve_result(history=...). |
+| function | `dynamic_residual_history(name, *, on, component, initial = None, unit = None)` | Sum one signed component of the accepted explicit residual on a named boundary. |
 | function | `write_dynamic_history(result, path, *, metadata = None, names = None)` | Write a CSV and JSON sidecar from identically sampled result histories. |
 | class | `AcceptedResponseSeries(path, *, state_fields = None, velocity = False, acceleration = False, units = None, storage = 'single_file')` | Streaming accepted fields; fixed mesh stored once, never a restart archive. |
 | function | `export_accepted_response(step, directory, *, state_fields = None, velocity = False, acceleration = False, units = None, visualization = True)` | Export one accepted response, raw state and cell keys. |
@@ -677,8 +680,8 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `external_force_resultant(problem)` | Return the MPI-global resultant of a static problem's assembled load. |
 | function | `nodal_actions(stiffness, field, *, at, load = None, tolerance = 1e-10)` | Ordered global nodal actions Ku (or Ku-F) including any rotation block. |
 | function | `nodal_loads(load)` | Return the unconstrained load per owned node, in local DOF order. |
-| function | `integral(expression, *, measure = ufl.dx, comm = None)` | Return the global integral of a scalar, vector, or tensor expression. |
-| function | `l2_norm(expression, *, measure = ufl.dx, comm = None) -> float` | Return ``sqrt(integral(inner(value, value)))`` globally. |
+| function | `integral(expression, *, measure = ufl.dx, comm = None)` | Integrate a scalar, vector or tensor. By default use the field's mesh. |
+| function | `l2_norm(expression, *, measure = ufl.dx, comm = None) -> float` | Return the global L² norm. Invalid data must not look like zero error. |
 | function | `probe(field, *, at, padding: float = 1e-10)` | Return one scalar, vector, or tensor field value at a physical point. |
 | function | `quadrature_extrema(expression, domain, *, degree: int = 4) -> tuple[float, float]` | Return global min/max sampled at Basix quadrature points. |
 | function | `reaction_resultant(problem, *, on = None, component: int \| None = None, name: str = 'RF')` | Return an MPI-global strong-constraint reaction resultant. |
@@ -705,7 +708,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `FieldRecovery` | A reviewable conversion from constitutive evidence to a field. |
 | function | `cell_average_recovery() -> FieldRecovery` | Return the standard scientific integration-point recovery policy. |
 | function | `recover_integration_point_field(source, *, name: str \| None = None, policy: FieldRecovery \| None = None, unit: str \| None = None, description: str = '') -> FieldResult` | Recover one ``QuadratureField`` without hiding its processing history. |
-| function | `add_execution_trace(result, events: Iterable[object], *, time_unit = 's') -> tuple[dict[str, object], ...]` | Attach one complete execution trace and its standard histories. |
+| function | `add_execution_trace(result, events: Iterable[object], *, time_unit = 's', accepted_times = None) -> tuple[dict[str, object], ...]` | Attach the diagnostic trace and its standard histories. |
 | function | `execution_records(events: Iterable[object]) -> tuple[dict[str, object], ...]` | Normalize solver events without depending on a particular procedure. |
 | function | `complete_result(step, result, *, output = None, fields = (), strict_output: bool = False, deformation_scale: float = 0.0, time: float \| None = None, metadata: Mapping[str, object] \| None = None)` | Complete output and metadata through one compatibility-safe path. |
 | function | `execution_context(step)` | Return the context bound by :meth:`Model.step`, when available. |
@@ -757,9 +760,10 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `SourceNodeHistoryRequest` | Record U and current coordinates using source-mesh node labels. |
 | function | `finite_strain_checks(*, constraint = None, quadrature_degree: int = 4) -> FiniteStrainDiagnosticRequest` | Public AgentFEM object. |
 | function | `history(name: str, evaluate, *, coordinate = None, unit: str \| None = None, abscissa_name: str \| None = None, abscissa_unit: str \| None = None, description: str = '') -> HistoryRequest` | Create a scalar history evaluated on accepted analysis states. |
+| function | `history_group(evaluate, *, units)` | Observe several scalar channels together on a transient Step. |
 | function | `output_plan(directory, *, field: FieldOutput \| None = None, requests = (), presentation: PresentationOutput \| None = None, basename: str = 'results') -> OutputPlan` | Create a complete finite-strain output plan. |
 | function | `periodic_cell_history(constraint, *, basename: str = 'homogenized_history') -> PeriodicCellHistoryRequest` | Public AgentFEM object. |
-| function | `probe_history(name: str, *, at, field = None, component: int \| None = None, unit: str \| None = None, description: str = '') -> ProbeHistoryRequest` | Create a point-probe history for accepted static or transient states. |
+| function | `probe_history(name: str, *, at, field = None, component: int \| None = None, unit: str \| None = None, description: str = '') -> ProbeHistoryRequest \| DynamicHistoryRequest` | Create a point-probe history for accepted static or transient states. |
 | function | `heat_reaction_history(name: str, *, on, unit = None)` | Record heat entering through one prescribed-temperature support per implicit Euler increment. |
 | function | `presentation(*, comparison: bool = True, animation: str \| None = 'gif', scalar: str = 'UMAG', fps: int = 2) -> PresentationOutput` | Public AgentFEM object. |
 | function | `solver_history() -> SolverHistoryRequest` | Public AgentFEM object. |
@@ -1013,7 +1017,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `save_harmonic_sweep_checkpoint(path, *, step_name: str, frequencies, records, scientific_inputs, field_identity: dict[str, object], execution_events = (), comm = MPI.COMM_WORLD)` | Atomically publish a partition-independent scalar sweep ledger. |
 | function | `load_harmonic_sweep_checkpoint(path, *, step_name: str, frequencies, scientific_inputs, field_identity: dict[str, object], comm = MPI.COMM_WORLD) -> dict[str, object]` | Validate and load a scalar harmonic sweep ledger without field mutation. |
 | function | `remove_harmonic_sweep_checkpoint(path, *, comm = MPI.COMM_WORLD) -> None` | Collectively remove exactly one typed scalar sweep manifest. |
-| function | `save_transient_checkpoint(path, *, step_kind: str, step_name: str, procedure, dt: float, total_steps: int, completed_steps: int, state: dict[str, object], time_inputs: dict[str, object], component_names: tuple[str, ...] = (), accepted_times = (), execution_events = (), history_records = (), auxiliary_state: dict[str, object] \| None = None, portable: bool = False)` | Write a transient restart, optionally with partition-independent state. |
+| function | `save_transient_checkpoint(path, *, step_kind: str, step_name: str, procedure, dt: float, total_steps: int, completed_steps: int, state: dict[str, object], time_inputs: dict[str, object], component_names: tuple[str, ...] = (), accepted_times = (), execution_events = (), history_records = (), history_selection = None, auxiliary_state: dict[str, object] \| None = None, portable: bool = False)` | Write a transient restart, optionally with partition-independent state. |
 | function | `load_transient_checkpoint(path, *, step_kind: str, step_name: str, procedure, dt: float, total_steps: int, state: dict[str, object], time_inputs: dict[str, object], component_names: tuple[str, ...] = ()) -> dict[str, object]` | Restore a transient state after validating its scientific identity. |
 | function | `save_portable_state_bundle(path, *, state: dict[str, object]) -> dict[str, object]` | Collectively publish a portable nodal-state bundle. |
 | function | `load_portable_state_bundle(path, *, state: dict[str, object], record: dict[str, object], identities: dict[str, object]) -> None` | Collectively restore a bundle written by :func:`save_portable_state_bundle`. |
@@ -1221,6 +1225,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `disconnected_interface_failure_fraction(path_coordinate, damage, *, threshold: float = 0.95, direction: str = 'increasing') -> float` | Return failed-path fraction disconnected from the seeded crack front. |
 | function | `crack_tip_history(time_values, path_coordinate, damage_frames, *, threshold: float = 0.95, fit_window: int = 5, direction: str = 'increasing') -> CohesiveCrackHistory` | Build a crack history without single-failed-element speed spikes. |
 | function | `fit_crack_propagation_speed(history: CohesiveCrackHistory, *, start_position: float, end_position: float, minimum_samples: int = 3) -> CrackPropagationFit \| None` | Fit one representative speed over a fixed physical path interval. |
+| function | `fit_front_speed(*, connected, start_position, end_position, sampling = 'events', minimum_samples = 3, advance_tolerance = 0.0, position_tolerance = 0.0)` | Fit a measured, nondecreasing connected front over a traversed interval. |
 | function | `interface_front_history(time_values, path_coordinate, signal_frames, *, signal: str, threshold: float, fit_window: int = 5, direction: str = 'increasing') -> InterfaceFrontHistory` | Track a contiguous interface front from any increasing damage signal. |
 | function | `cohesive_front_ensemble(trace: CohesiveInterfaceTrace, *, damage_thresholds = (0.5, 0.75, 0.95), opening_thresholds = (), dissipation_thresholds = (), fit_window: int = 5, direction: str = 'increasing') -> CohesiveFrontEnsemble` | Build observer-sensitivity evidence from a portable interface trace. |
 | function | `compare_curve(reference_coordinate, reference_values, simulation_coordinate, simulation_values, *, coordinate_name: str = 'coordinate', quantity_name: str = 'value') -> ScientificComparison` | Interpolate a simulated curve onto observed coordinates and compare. |
@@ -1990,6 +1995,7 @@ This package exposes its public objects through focused submodules.
 
 | Kind | Public object | Purpose |
 | --- | --- | --- |
+| class | `InputNodeMap(space, input_node_indices)` | Bind original P1/Q1 node identities once and read matching live fields. |
 | function | `locate_input_nodes(space, input_node_indices)` | Map original mesh input indices to scalar/block P1/Q1 DOFs, in order. |
 | function | `triangular_shell_space(domain)` | Quadratic displacement and CR1 rotation on a triangle embedded in 3D. |
 | function | `lagrange_space(domain, degree: int = 1)` | Create a scalar Lagrange function space. |
