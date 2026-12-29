@@ -823,6 +823,7 @@ class Model:
         surface=None,
         motion=None,
         name: str = "rigid_obstacle_contact",
+        gap_sampling: str = "pointwise",
     ):
         """Register frictionless contact with a fixed or prescribed rigid plane."""
 
@@ -835,6 +836,7 @@ class Model:
                 penalty=penalty,
                 normal=normal,
                 initial_gap=initial_gap,
+                gap_sampling=gap_sampling,
                 surface=surface,
                 motion=motion,
                 name=name,
@@ -939,6 +941,7 @@ class Model:
 
         return _model_lowering.lower_heat_capacity(
             temperature,
+            study=self.study,
             assignments=tuple(self.materials),
             selected=(
                 self._material_record(material) if material is not None else None

@@ -149,6 +149,14 @@ def test_constrained_modal_search_matches_unconstrained_inplane_subspace():
         assert basis.frequencies == pytest.approx(f[:2], rel=1.e-7)
         assert np.linalg.norm(C@basis.modes) < 1.e-13
         assert max(basis.residual_norms) < 1.e-7
+    options = dict(method="interval", frequencies_hz=(0., .5*(f[2]+f[3])), relations=C)
+    with pytest.raises(ValueError, match="Interval contains 3"):
+        dynamics.search_modes(step, **options)
+    for selection, start in (("lowest", 0), ("highest", 1)):
+        band = dynamics.search_modes(step, interval_selection=selection, **options)
+        assert band.frequencies == pytest.approx(f[start:start+2], rel=1.e-7)
+        assert band.metadata["available"] == 3
+        assert band.metadata["omitted_hz"] == pytest.approx([f[2 if start == 0 else 0]])
     with pytest.raises(ValueError, match="independent"):
         dynamics.search_modes(step, method="lanczos", frequencies_hz=0., relations=C[[0, 0]])
     with pytest.raises(ValueError, match="Interval contains"):

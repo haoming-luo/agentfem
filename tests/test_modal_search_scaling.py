@@ -67,6 +67,23 @@ def test_interval_refines_low_pole_but_never_accepts_wrong_vector_or_band(monkey
         _search(monkeypatch, K, np.eye(3))
 
 
+def test_band_selection_checks_omitted_modes_and_reports_corrected_poles(monkeypatch):
+    import scipy.linalg
+
+    space = SimpleNamespace(dofmap=SimpleNamespace(index_map=SimpleNamespace(size_local=3), index_map_bs=1))
+    K = np.diag([1., 2., 1.e12])
+    monkeypatch.setattr(_modal_search, "_dense_step", lambda *_: (space, np.arange(3), K, np.eye(3)))
+    poles = np.array([1.000001, 2.])
+    monkeypatch.setattr(scipy.linalg, "eigh", lambda *a, **kw: (poles.copy(), np.eye(3)[:, :2]))
+    opts = dict(method="interval", frequencies_hz=(0., 1.), interval_selection="highest")
+    basis = dynamics.search_modes(SimpleNamespace(modes=1), **opts)
+    np.testing.assert_allclose(basis.metadata["omitted_hz"], [1/(2*np.pi)], rtol=1.e-13)
+    np.testing.assert_array_equal(basis.eigenvalues, [2.])
+    poles[0] = 1.1
+    with pytest.raises(ValueError, match="residual"):
+        dynamics.search_modes(SimpleNamespace(modes=1), **opts)
+
+
 def test_dense_modes_verify_reciprocal_pencil_against_original_equations(monkeypatch):
     K, M = np.diag([2., 12., 1.e12]), np.diag([2., 3., 1.])
     solve = dynamics._dense_eigh

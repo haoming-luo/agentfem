@@ -73,6 +73,21 @@ def elasticity_forms(domain, degree):
     yield forms.body_load_form(load, v)
     yield forms.mass_form(fem.Constant(domain, 1.), u, v)
     material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
+    if (dim == 2 and domain.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1):
+        from agentfem import fields
+        plane = studies.static_solid(dimension=2, assumption="plane_strain")
+        if domain.topology.cell_name() == "triangle":
+            pair = fields.displacement_pressure(domain, pressure_family="CG",
+                                                displacement_degree=degree, pressure_degree=1)
+            yield operators.mixed_elastic_stiffness(pair, material, study=plane).expression
+            yield forms.boundary_load_form(load, pair.displacement.test, ufl.ds(1))
+            yield forms.body_load_form(load, pair.displacement.test)
+        if degree == 2:
+            option = ({"degree": 2} if domain.topology.cell_name() == "triangle"
+                      else {"element": elements.quad8_displacement_element()})
+            field = fields.displacement(domain, **option)
+            yield operators.elastic_stiffness(
+                field, material, study=plane, mean_dilatation="in_plane").expression
     if (degree == 1 and domain.topology.cell_name() == "quadrilateral"
             and domain.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1):
         from agentfem import fields

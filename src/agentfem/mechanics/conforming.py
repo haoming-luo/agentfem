@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Static displacement method on conforming quadratic planar blocks."""
+"""Static displacement method on conforming planar blocks."""
 
 import numpy as np
 import ufl
@@ -11,8 +11,7 @@ from ..elements._quad8 import quad8_displacement_element
 
 
 def _node_indices(u, ids, xy):
-    # Both elements interpolate vertex and edge-midpoint values in Basix
-    # order. Reject any incompatible layout rather than matching by distance.
+    # Nodal carrier and geometry must share local order. Do not match by distance.
     dofs = u.space.dofmap.list
     nodes = np.full(u.space.dofmap.index_map.size_local, -1, dtype=int)
     nodes[dofs] = ids
@@ -31,7 +30,7 @@ def _exterior(domain, ids, exterior, selector):
         return selected
     # An edge internal to the joined body may be exterior to one block.
     geom = domain.geometry
-    nv = 3 if ids.shape[1] == 6 else 4
+    nv = 3 if ids.shape[1] in (3, 6) else 4
     v = np.full(len(geom.x), -1, dtype=int)
     v[geom.dofmaps[0][:, :nv]] = ids[:, :nv]
     endpoints = v[entities_to_geometry(domain, 1, selected, False)[:, :2]]
@@ -41,7 +40,7 @@ def _exterior(domain, ids, exterior, selector):
 
 
 class ConformingElasticity:
-    """Small-strain TRI6 and/or QUAD8, plane stress or plane strain, unit thickness.
+    """Small-strain TRI6/QUAD8 or convex polygons, unit thickness.
 
     Uses a single material and a serial, real sparse direct solve. The mesh
     defines continuity by shared IDs, including quadratic edge DOFs. Optional
@@ -49,12 +48,12 @@ class ConformingElasticity:
     """
 
     def __init__(self, *, study, mesh, material, quadrature=None):
-        from ..mesh import QuadraticPatch
+        from ..mesh import PolygonPatch, QuadraticPatch
         study.require(physics="solid_mechanics", analysis="linear_static")
         if study.dimension != 2 or study.assumption not in ("plane_strain", "plane_stress"):
             raise ValueError("ConformingElasticity needs a planar solid study.")
-        if not isinstance(mesh, QuadraticPatch):
-            raise TypeError("Use PlanarPatch.quadratic() for the conforming mesh.")
+        if not isinstance(mesh, (QuadraticPatch, PolygonPatch)):
+            raise TypeError("Use PlanarPatch.quadratic() or PolygonPatch for the conforming mesh.")
         rules = dict(quadrature or {})
         if rules.keys()-mesh.blocks.keys():
             raise ValueError("Specify quadrature for a present cell family only.")
@@ -67,22 +66,39 @@ class ConformingElasticity:
                 raise ValueError("ConformingElasticity is a single-rank reference procedure.")
             model = models.create(study=study, mesh=domain)
             model.material(material)
-            opts = {"degree": 2} if kind == "triangle" else {"element": quad8_displacement_element()}
+            opts = {"polygon": {}, "triangle": {"degree": 2}}.get(kind)
+            if opts is None:
+                opts = {"element": quad8_displacement_element()}
             u = model.field(fields.displacement(domain, **opts))
             nodes = _node_indices(u, ids, mesh.coordinates)
             mapping = (nodes[:, None]*2+np.arange(2)).ravel()
             metadata = dict(rules.get(kind, {}))
-            if kind in rules:
-                points, weights = elements.reference_quadrature(kind, metadata)
-                if "quadrature_points" in metadata:
-                    metadata.update(quadrature_points=points.copy(), quadrature_weights=weights.copy())
-            measure = ufl.dx(metadata=metadata)
-            K = operators.stiffness_operator(u, material, study=study, measure=measure)
+            if kind == "polygon":
+                from ..operators._polygon import PolygonStiffness
+                if metadata.keys()-{"quadrature_degree"}:
+                    raise ValueError("Only sector quadrature_degree supported on polygons.")
+                K = PolygonStiffness(mesh, material, study, nodes,
+                                     metadata.get("quadrature_degree", 6))
+            else:
+                if kind in rules:
+                    points, weights = elements.reference_quadrature(kind, metadata)
+                    if "quadrature_points" in metadata:
+                        metadata.update(quadrature_points=points.copy(),
+                                        quadrature_weights=weights.copy())
+                measure = ufl.dx(metadata=metadata)
+                K = operators.stiffness_operator(u, material, study=study, measure=measure)
             self._blocks[kind] = (model, u, mapping, K)
 
     def displacement(self, kind):
-        """Return the native field of one cell family, e.g. 'triangle'."""
+        """Return the field of one cell family. Polygon interiors are for display only."""
         return self._blocks[kind][1]
+
+    def polygon_stress(self, *, at=None):
+        """Physical samples with (xx, yy, xy), or mean affine recovery at a vertex."""
+        if "polygon" not in self._blocks:
+            raise ValueError("A PolygonPatch is required.")
+        _, u, _, op = self._blocks["polygon"]
+        return op.stress(u, at=at)
 
     def fix(self, *, on, components=(0, 1), value=0.):
         """Prescribe a constant component value at all selected nodes."""
@@ -99,6 +115,13 @@ class ConformingElasticity:
 
     def traction(self, value, *, on):
         """Apply a constant global vector only to the assembled body's exterior."""
+        self._surface_load("traction", value, on)
+
+    def pressure(self, value, *, on):
+        """Apply constant inward pressure on selected exterior edges."""
+        self._surface_load("pressure", value, on)
+
+    def _surface_load(self, kind_of_load, value, on):
         found = False
         for kind, (model, _, _, _) in self._blocks.items():
             domain, ids = self.mesh.blocks[kind]
@@ -108,10 +131,10 @@ class ConformingElasticity:
             tag = len(model.loads)+1
             region = mesh.tagged_boundary_region(domain, mesh.mark_facets(domain, facets, tag),
                                                  tag=tag, name=f"boundary_{tag}")
-            model.traction(value, on=region, name=f"traction_{tag}")
+            getattr(model, kind_of_load)(value, on=region, name=f"{kind_of_load}_{tag}")
             found = True
         if not found:
-            raise ValueError("Traction selector matches no exterior edge of the assembled body.")
+            raise ValueError(f"{kind_of_load.title()} selector matches no exterior edge of the assembled body.")
 
     def solve_result(self, *, output=None, residual_tolerance=1.e-9):
         """Solve the joint system and publish displacement by cell type."""

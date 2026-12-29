@@ -171,7 +171,10 @@ def displacement_pressure_space(
     pressure_degree: int = 0,
     pressure_family: str = "DG",
 ):
-    """Create the mixed ``H1`` displacement / discontinuous-pressure space.
+    """Create a mixed H1 displacement and pressure space.
+
+    CG selects continuous linear pressure explicitly. Pair selection alone
+    does not stabilize equal orders; use mixed_elastic_stiffness for P1/P1.
 
     The default ``P2/DG0`` pair provides one constant pressure unknown per
     cell.  This is AgentFEM's explicit mixed-field analogue for constant-
@@ -194,11 +197,15 @@ def displacement_pressure_space(
         int(displacement_degree),
         shape=(int(domain.geometry.dim),),
     )
-    pressure_element = _discontinuous_pressure_element(
-        cell,
-        degree=int(pressure_degree),
-        family=pressure_family,
-    )
+    if isinstance(pressure_family, str) and pressure_family.strip().upper() == "CG":
+        if (isinstance(pressure_degree, bool) or isinstance(displacement_degree, bool)
+                or pressure_degree != 1 or displacement_degree not in (1, 2)):
+            raise ValueError("CG pressure requires degree 1 with displacement degree 1 or 2.")
+        pressure_element = basix.ufl.element("Lagrange", cell, 1)
+    else:
+        pressure_element = _discontinuous_pressure_element(
+            cell, degree=int(pressure_degree), family=pressure_family,
+        )
     return fem.functionspace(
         domain,
         basix.ufl.mixed_element((displacement_element, pressure_element)),

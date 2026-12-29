@@ -566,9 +566,9 @@ def reference_quadrature(cell: str, metadata):
     import basix
     import numpy as np
 
-    volumes = {"triangle": .5, "quadrilateral": 1., "tetrahedron": 1/6}
+    volumes = {"triangle": .5, "quadrilateral": 1., "tetrahedron": 1/6, "hexahedron": 1.}
     if cell not in volumes:
-        raise ValueError("Choose triangle, quadrilateral or tetrahedron.")
+        raise ValueError("Choose triangle, quadrilateral, tetrahedron or hexahedron.")
     if set(metadata) == {"quadrature_degree"}:
         degree = metadata["quadrature_degree"]
         if isinstance(degree, bool) or not isinstance(degree, Integral) or degree < 0:
@@ -579,11 +579,11 @@ def reference_quadrature(cell: str, metadata):
         raise ValueError("Specify a quadrature_degree or custom points and weights.")
     points = np.asarray(metadata["quadrature_points"], dtype=float)
     weights = np.asarray(metadata["quadrature_weights"], dtype=float)
-    dim = 3 if cell == "tetrahedron" else 2
+    dim = 3 if cell in ("tetrahedron", "hexahedron") else 2
     if (weights.ndim != 1 or points.shape != (weights.size, dim)
             or not np.isfinite(points).all() or not np.isfinite(weights).all()
             or np.any(points < 0.) or np.any(points > 1.)
-            or (cell != "quadrilateral" and np.any(points.sum(axis=1) > 1.+1.e-13))
+            or (cell in ("triangle", "tetrahedron") and np.any(points.sum(axis=1) > 1.+1.e-13))
             or not np.isclose(weights.sum(), volumes[cell], atol=1.e-12, rtol=1.e-12)):
         raise ValueError(f"Invalid {cell} integration rule.")
     return points, weights
@@ -613,6 +613,7 @@ def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
 
 __all__ = [
     "quad8_displacement_element",
+    "quad8_plate_element",
     "hex20_displacement_element",
     "quad8_scalar_element",
     "thickness_quadrature",
@@ -648,6 +649,13 @@ def quad8_displacement_element():
     """
     from ._quad8 import quad8_displacement_element as create
     return create()
+
+
+def quad8_plate_element():
+    """Nodal transverse displacement and two section slopes (w, theta_x, theta_y)."""
+    import basix.ufl
+    from ._quad8 import quad8_scalar_element
+    return basix.ufl.blocked_element(quad8_scalar_element(), shape=(3,))
 
 
 def hex20_displacement_element():

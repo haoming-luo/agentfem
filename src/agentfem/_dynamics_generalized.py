@@ -87,7 +87,9 @@ class UnilateralStop:
             t = ufl.as_vector(self.tangent)
             project = self.friction.planar_trial
             elastic = project(
-                accepted_shear=old[1], tangential_increment=ufl.dot(t, dq), pressure=normal
+                accepted_shear=old[1],
+                tangential_increment=ufl.dot(t, dq),
+                pressure=normal,
             ).shear
             shear = elastic
             if self.tangential_damping:
@@ -113,6 +115,59 @@ class GeneralizedHistory:
     shear_force: np.ndarray
     permanent_set: np.ndarray
     block_ends: tuple[int, ...]
+
+
+def _elastic_links(stops, size):
+    """Map fixed elastic stops to rows shared by the midpoint schemes."""
+    if any(s.friction is not None or s.yield_force is not None for s in stops):
+        raise ValueError("Midpoint schemes require elastic, frictionless stops.")
+    normals = np.array([s.normal for s in stops]).reshape(-1, size)
+    gaps = np.array([s.gap for s in stops])
+    penalties = np.array([s.stiffness for s in stops])
+
+    def evaluate(q):
+        force = penalties * np.maximum(normals @ q - gaps, 0.0)
+        return force, force @ normals
+
+    return evaluate
+
+
+def _fu_response(m, k, u, v, load, f0, stops, clock, lengths):
+    """Fu–de Vogelaere for position-dependent forces, including initial contact.
+
+    Bootstrap the previous midpoint using a backward half-step Taylor expansion
+    and the initial applied force. Simpson integration corrects velocity.
+    """
+    link = _elastic_links(stops, len(m))
+    h = clock[1]
+    history = np.empty((len(clock), 3, len(m)))
+    normal = np.empty((len(clock), len(stops)))
+    normal[0], contact = link(u)
+    a = (f0 - k * u - contact) / m
+    history[0] = (u, v, a)
+    prev = u - h * v / 2 + h * h * a / 8
+    previous_mid = (f0 - k * prev - link(prev)[1]) / m
+    for i in range(1, len(clock)):
+        mid = u + h * v / 2 + h * h * (4 * a - previous_mid) / 24
+        am = (load(clock[i - 1] + h / 2) - k * mid - link(mid)[1]) / m
+        u = u + h * v + h * h * (a + 2 * am) / 6
+        normal[i], contact = link(u)
+        end = (load(clock[i]) - k * u - contact) / m
+        v = v + h * (a + 4 * am + end) / 6
+        history[i] = (u, v, end)
+        previous_mid, a = am, end
+    if not np.isfinite(history).all() or not np.isfinite(normal).all():
+        raise FloatingPointError("Non-finite Fu–de Vogelaere history.")
+    return GeneralizedHistory(
+        clock,
+        history[:, 0],
+        history[:, 1],
+        history[:, 2],
+        normal,
+        np.zeros_like(normal),
+        np.zeros_like(normal),
+        tuple(map(int, np.cumsum(lengths))),
+    )
 
 
 @dataclass
@@ -152,7 +207,15 @@ def generalized_response(
     'central_difference' uses midpoint friction velocity; check the explicit
     time step against contact stiffness and damping separately. 'newmark'
     uses endpoint velocity, average acceleration and, for stops, a Newton
-    corrector. Only the latter accepts solver_options.
+    corrector. Only nonlinear Newmark methods accept solver_options.
+
+    'fu_de_vogelaere' explicitly predicts midpoints (loads also sampled at
+    half-steps). Check contact time resolution separately. 'newmark_link_release'
+    is an opt-in convention for a preload initially equilibrated WITHOUT
+    the stops: the first acceleration predictor excludes them. The returned
+    initial force reports the closure at release. The velocity impulse uses
+    Simpson quadrature with the first midpoint replacing its missing left
+    endpoint. Both methods require elastic, frictionless stops.
     """
     import ufl
     from dolfinx import fem, mesh
@@ -173,13 +236,21 @@ def generalized_response(
         or dt <= 0
     ):
         raise ValueError("Require positive mass and dt, and nonnegative stiffness.")
-    if method not in ("central_difference", "newmark"):
-        raise ValueError("Choose central_difference or newmark.")
+    methods = (
+        "central_difference",
+        "newmark",
+        "fu_de_vogelaere",
+        "newmark_link_release",
+    )
+    if method not in methods:
+        raise ValueError("Choose one of: " + ", ".join(methods))
+    link_release = method == "newmark_link_release"
     explicit = method == "central_difference"
     if explicit and np.any(dt * np.sqrt(k / m) >= 2):
         raise ValueError("Explicit step reaches the linear stability limit.")
     lengths = tuple(
-        _positive_integer(i, name="steps") for i in np.atleast_1d(np.asarray(steps, dtype=object))
+        _positive_integer(i, name="steps")
+        for i in np.atleast_1d(np.asarray(steps, dtype=object))
     )
     if not lengths:
         raise ValueError("Specify at least one block.")
@@ -189,8 +260,15 @@ def generalized_response(
     if solver_options is not None:
         from .solvers import NewtonSolverOptions
 
-        if explicit or not stops or not isinstance(solver_options, NewtonSolverOptions):
-            raise ValueError("Supply NewtonSolverOptions only for the nonlinear Newmark corrector.")
+        if (
+            explicit
+            or method == "fu_de_vogelaere"
+            or not stops
+            or not isinstance(solver_options, NewtonSolverOptions)
+        ):
+            raise ValueError(
+                "Supply NewtonSolverOptions only for the nonlinear Newmark corrector."
+            )
 
     def initial(value, name):
         return np.zeros(size) if value is None else _vector(value, name, size)
@@ -203,6 +281,12 @@ def generalized_response(
     f0 = load(0.0)
     count = sum(lengths)
     clock = np.arange(count + 1) * dt
+    if method == "fu_de_vogelaere":
+        return _fu_response(m, k, u0, v0, load, f0, stops, clock, lengths)
+    if link_release:
+        if not stops:
+            raise ValueError("The link release procedure needs at least one stop.")
+        elastic = _elastic_links(stops, size)
     # DG0 on a unit interval represents the generalized coordinates exactly;
     # no artificial spatial stiffness, quadrature weights or boundary masses.
     cell = mesh.create_unit_interval(MPI.COMM_SELF, 1)
@@ -212,7 +296,9 @@ def generalized_response(
     motion = state.second_order_state(q)
     motion.v.value.x.array[:] = motion.v_mid.value.x.array[:] = v0
     a, b = ufl.TrialFunction(V), ufl.TestFunction(V)
-    M = operators.from_ufl(ufl.dot(ufl.elem_mult(ufl.as_vector(m), a), b) * ufl.dx, name="mass")
+    M = operators.from_ufl(
+        ufl.dot(ufl.elem_mult(ufl.as_vector(m), a), b) * ufl.dx, name="mass"
+    )
     K = fem.Constant(cell, k)
     F = fem.Constant(cell, f0)
     internal = ufl.elem_mult(K, q) - F
@@ -228,9 +314,13 @@ def generalized_response(
         contribution, trial = stop._trial(q, dq, velocity, old[-1])
         internal += contribution
         components.extend(trial)
-    residual = operators.from_ufl(ufl.dot(internal, b) * ufl.dx, name="balance", role="residual")
+    residual = operators.from_ufl(
+        ufl.dot(internal, b) * ufl.dx, name="balance", role="residual"
+    )
     vector = _Residual(assembly.make_form(residual.expression))
     motion.a.value.x.array[:] = -vector.assemble_vector() / m
+    if link_release:
+        motion.a.value.x.array[:] = (f0 - k * u0) / m
     if explicit:
         step = time.explicit.central_difference(state=motion, mass=1 / m)
     elif stops:
@@ -288,11 +378,21 @@ def generalized_response(
         for length in lengths:
             for _ in range(length):
                 index += 1
+                if link_release:
+                    f_mid = load(clock[index - 1] + dt / 2)
                 F.value = load(clock[index])
                 if explicit:
                     step.step(dt, time=clock[index], residual_operator=vector)
                 else:
                     step.run(until_step=index)
+                if link_release:
+                    old_u, old_v, old_a = history[index - 1]
+                    mid = 0.5 * (old_u + motion.u.value.x.array)
+                    a_mid = (f_mid - k * mid - elastic(mid)[1]) / m
+                    left = a_mid if index == 1 else old_a
+                    motion.v.value.x.array[:] = (
+                        old_v + dt * (left + 4 * a_mid + motion.a.value.x.array) / 6
+                    )
                 accept(index)
     finally:
         # A callback may fail between runs while a linear factorization is live.

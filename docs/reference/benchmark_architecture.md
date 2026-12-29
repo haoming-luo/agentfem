@@ -5,6 +5,9 @@ It should not implement a second mesh engine, state manager or solver. Small
 functions that express a physical map, loading history or observable are useful;
 replacing the whole case with one opaque call is not the objective.
 
+For nodal bricks, shell inertia, modal interval selection and contact/crack
+observables, see [solid and trace sampling](solid_modal_sampling.md).
+
 ## Five checks before adding a public API
 
 | Decision | Evidence required before recommending the interface |
@@ -127,6 +130,50 @@ the original verification.
   `fracture.dolfinx_membrane_j_integrals` applies to flat uncoupled elastic
   membrane response. `fracture.laminate_energy_profile` reports energy at
   section points and its weighted mean; these are not independent local J values.
+
+### Preload, release and reduced histories
+
+* Declare a straight beam's reference frame, active components and elastic
+  rigidities in the application. `operators.PlanarBeam` uses a serial P1
+  six-component field. Its total option evaluates a chord energy (principal
+  angle); incremental kinematics carry accepted local strains. In-plane
+  translations and rotation about the normal are the only active motions.
+  Constrain the others. Use `rod.internal - rod.pressure_work(...)` in the
+  existing residual factory. A centered end patch supplies no plate stiffness
+  or eccentric moment. The rigid normal rotates at constant area. Incremental
+  transport is opt-in: a start-frame linear update grows area under finite
+  rotations. Compare time steps; do not interpret this drift as true strain.
+* `equilibrium.solve_ramp(start=..., target=..., subdivisions=..., set_load=...)`
+  uses Newton trial solutions as guesses within one physical increment.
+  The setter must assign the absolute load and imposed values, never commit
+  state. On failure it is called again with the starting factor. A converged
+  nonlinear equilibrium need not follow the same branch as another predictor.
+  Check the preload rotation and reaction before removing supports.
+* With `operators.euler_bernoulli_mass_operator(planar_configuration=rod.previous, ...)`
+  the frame and length follow the previous accepted chord. Densities are
+  per current length. Hold coefficients fixed during a Newmark increment;
+  advance with `run(until_step=i)`, then `rod.commit()` on success. State
+  transfer is in memory. Do not infer disk restart or momentum conservation
+  for changing mass.
+* For diagonal generalized dynamics, `fu_de_vogelaere` and
+  `newmark_link_release` are explicit method choices with restricted elastic
+  stops. `time.radial_impact.RadialStop` instead describes translating
+  circular or faceted walls; orientation and impulse variants are not defaults.
+  Check the contact force, loss of contact and re-entry, not just final travel.
+* Use `studies.transient_heat_transfer(dimension=2, assumption="axisymmetric")`
+  for a revolved meridian with constant heat properties. The model applies
+  the radial measure. Pass the support returned by `prescribed_temperature`
+  to `results.heat_reaction_history` to include storage at accepted increments.
+  The earlier `results.thermal` boundary selector must match one entire,
+  nonoverlapping support. It reads the same residual.
+* `mechanics.axial_patch.axial_patch_modes` condenses uniform elastic tests;
+  `constitutive.viscoplastic_paths` supplies separate uniaxial and hydrostatic
+  histories, not general multiaxial return maps. In a lateral traction-free
+  cycle state whether equilibrium holds continuously or at each step end.
+  For plane sections, `mechanics.fiber_section.FiberSection` accepts grouped
+  uniaxial laws and explicit fiber areas. Trial states are returned, not
+  committed. `constitutive.concrete_envelope.ConcreteEnvelope` is a monotone
+  envelope with degraded unloading, not a general cyclic damage model.
 
 ### Ownership and compatibility
 

@@ -118,7 +118,10 @@ class PrescribedEigenstrain:
             raise ValueError("PrescribedEigenstrain.source must not be empty.")
 
     def strain(self, properties, *, dimension: int, study=None):
-        del properties, study
+        del properties
+        # A meridian displacement has two components, but strain includes
+        # the hoop direction. Require the full tensor as in ThermalEigenstrain.
+        dimension = 3 if _axisymmetric(study) else int(dimension)
         selected = field_api.unwrap(self.value)
         expression = (
             selected if hasattr(selected, "ufl_shape") else ufl.as_tensor(selected)

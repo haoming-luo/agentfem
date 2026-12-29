@@ -134,7 +134,13 @@ def primary_fields(step, solution):
         space = fem.functionspace(mesh, ("P", 2, (3,)))
         displacement = fem.Function(space)
         displacement.sub(2).interpolate(solution.sub(0))
-        rotation = solution.sub(1).collapse()
+        if stiffness.metadata.get("interpolation") == "Q8":
+            V = fem.functionspace(mesh, ("P", 2, (2,)))
+            rotation = fem.Function(V)
+            for i in range(2):
+                rotation.sub(i).interpolate(solution.sub(i+1))
+        else:
+            rotation = solution.sub(1).collapse()
     else:
         displacement, rotation = beam_vectors(solution)
     displacement.name = "U"
@@ -198,7 +204,8 @@ def section_fields(step, solution, requested=None):
     elif kind == "linear_shell":
         expressions, t = _shell_expressions(solution, data, warped=warped)
     elif kind == "reissner_mindlin_plate":
-        w, theta = ufl.split(solution)
+        from ..operators.plate import _components
+        w, theta = _components(solution)
         b, nu = ufl.sym(ufl.grad(theta)), data["poisson"]
         expressions = {"SM": data["bending_rigidity"]*((1-nu)*b+nu*ufl.tr(b)*ufl.Identity(2)),
                        "SQ": data["shear_rigidity"]*(ufl.grad(w)-theta)}

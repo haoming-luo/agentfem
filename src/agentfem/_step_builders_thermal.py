@@ -26,7 +26,7 @@ def steady_heat_rejection(model, *, K, F):
     return None
 
 
-def _steady_terms(model, target, *, include_loads):
+def _weighted_terms(model, target, *, include_loads):
     from dataclasses import replace
     from . import _axisymmetric
     from .boundary_models.thermal import ConvectionBoundary
@@ -35,7 +35,7 @@ def _steady_terms(model, target, *, include_loads):
     if model.study.assumption == "axisymmetric":
         weight = _axisymmetric.integration_weight(target, model.study)
         if not all(isinstance(item, ConvectionBoundary) for item in boundaries):
-            raise ValueError("Axisymmetric steady heat supports convection boundaries only.")
+            raise ValueError("Axisymmetric heat supports convection boundaries only.")
         boundaries = tuple(replace(item, coefficient=item.coefficient * weight) for item in boundaries)
     return boundaries, loads
 
@@ -50,7 +50,7 @@ def nonlinear_steady_heat(model, *, target, constraints, solver_options, name):
     update = model._time_update_callback()
     if update is not None:
         update(1.)
-    boundaries, loads = _steady_terms(model, target, include_loads=True)
+    boundaries, loads = _weighted_terms(model, target, include_loads=True)
     temperature = target.value
     residual = ufl.action(model.conduction(target).expression, temperature)
     for item in boundaries:
@@ -96,7 +96,7 @@ def linear_static(
         rejection = steady_heat_rejection(model, K=K, F=F)
         if rejection:
             raise ValueError(rejection)
-        boundaries, loads = _steady_terms(model, target, include_loads=F is None)
+        boundaries, loads = _weighted_terms(model, target, include_loads=F is None)
         boundary_stiffness, boundary_source = _thermal_boundary_terms(boundaries, target)
         if K is None:
             K = model.conduction(target)
@@ -261,9 +261,14 @@ def _uses_enthalpy(materials):
     return any(getattr(item, "state_dependent_heat_transfer", False) for item in materials)
 
 
-def heat_operator_rejection(materials, *, C, K) -> str | None:
+def heat_operator_rejection(materials, *, C, K, Q=None, study=None) -> str | None:
     """Shared admission rule for discovery and the compatibility builder."""
 
+    if getattr(study, "assumption", None) == "axisymmetric":
+        if any(term is not None for term in (C, K, Q)):
+            return "Use registered materials and loads: explicit C/K/Q have no declared radial weight."
+        if _uses_enthalpy(materials):
+            return "Axisymmetric transient heat requires temperature-independent properties."
     if (C is not None or K is not None) and _uses_enthalpy(materials):
         return (
             "Temperature-dependent heat transfer builds one consistent "
@@ -306,7 +311,7 @@ def heat_transfer(
         else tuple(model.materials)
     )
     materials = tuple(record.item for record in records)
-    rejection = heat_operator_rejection(materials, C=C, K=K)
+    rejection = heat_operator_rejection(materials, C=C, K=K, Q=Q, study=model.study)
     if rejection is not None:
         raise ValueError(rejection)
     selected_constraints = model.constraints if constraints is None else constraints
@@ -361,7 +366,7 @@ def heat_transfer(
     if isinstance(stiffness, ufl.Form):
         stiffness = operators.from_ufl(stiffness, name="K", role="matrix")
     operators.first_order_system(capacity, stiffness, Q).check()
-    boundaries, loads = thermal_terms(model, include_loads=Q is None)
+    boundaries, loads = _weighted_terms(model, target, include_loads=Q is None)
     boundary_stiffness, boundary_source = _thermal_boundary_terms(boundaries, target)
     if boundary_stiffness:
         stiffness = operators.combine(

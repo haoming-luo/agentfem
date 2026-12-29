@@ -1173,8 +1173,8 @@ class FirstOrderTransientStep:
         _emit_transient_started(reporter, self)
         _record_transient_history(self, self.completed_steps * self.dt)
         self._record_captured_histories(force=True)
-        observe_reactions = any(getattr(r, "needs_increment_reaction", False)
-                                for r in self.history_requests)
+        needs_reaction = any(getattr(r, "needs_increment_reaction", False)
+                             for r in self.history_requests)
 
         def advance(info):
             current_rollback = self.current.x.array.copy()
@@ -1184,9 +1184,9 @@ class FirstOrderTransientStep:
                 if self.update_load is not None:
                     self.update_load(info.time)
                 self._solve_problem(solve_attempt)
-                if observe_reactions:
-                    # Assemble once for all support histories, before T_n is
-                    # overwritten. Otherwise the capacity term vanishes.
+                # Assemble the unmodified residual once, before T_old is overwritten.
+                # All requested boundary resultants share the same snapshot.
+                if needs_reaction:
                     self._increment_reaction = self.problem.reaction_field()
             except Exception as failure:
                 if self.update_load is not None:
@@ -1203,14 +1203,13 @@ class FirstOrderTransientStep:
                 raise
             self.previous.x.array[:] = self.current.x.array
             self.previous.x.scatter_forward()
-            _accept_transient_increment(
-                self,
-                info,
-                reporter,
-                selected_progress,
-                self.current,
-                selected_comm,
-            )
+            try:
+                _accept_transient_increment(
+                    self, info, reporter, selected_progress, self.current, selected_comm,
+                )
+            finally:
+                if needs_reaction:
+                    self._increment_reaction = None
             self._record_captured_histories(force=self.completed_steps == self.steps)
 
         from .solvers import _variational_sequence

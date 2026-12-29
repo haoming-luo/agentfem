@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Discontinuous element-node recovery for full integration Quad4 and Hex8."""
+"""Discontinuous tensor-product Gauss recovery on quadrilaterals and bricks."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -66,14 +66,30 @@ class ElementNodeField(FieldResult):
         return avg
 
 
+def _gauss_rule(mesh, degree, points):
+    import basix
+
+    cell = mesh.basix_cell()
+    if (cell not in (basix.CellType.quadrilateral, basix.CellType.hexahedron)
+            or mesh.ufl_domain().ufl_coordinate_element().embedded_superdegree not in (1, 2)):
+        raise ValueError("Element-node extrapolation requires Quad4/Quad9 or Hex8/Hex27 geometry.")
+    if type(degree) is not int or degree not in (1, 2):
+        raise ValueError("Use degree=1 or 2 on a quadrilateral or brick.")
+    gauss, _ = basix.make_quadrature(cell, 2*degree)
+    if (points.shape != gauss.shape or not np.all(np.sum(
+            np.max(abs(points[:, None, :] - gauss), axis=-1) < 1.e-12, axis=0) == 1)):
+        raise ValueError(f"Expected exactly {degree+1} Gauss points per reference axis.")
+    basis = basix.create_element(basix.ElementFamily.P, cell, degree)
+    return basis, np.linalg.inv(basis.tabulate(0, points)[0, :, :, 0])
+
+
 def extrapolate_element_nodes(source, *, name=None, degree=1):
     """Extrapolate a QuadratureField or live quadrature FieldResult to element nodes.
 
-    Invert Q1 at 2x2 (or 2x2x2) Gauss points, or Q2 on quadrilaterals
-    at 3x3 points. No averaging, clipping, invariant calculation or mutation.
+    Invert Q1 at 2x2 (or 2x2x2) Gauss points, or Q2 at 3 points per axis.
+    No averaging, clipping, invariant calculation or mutation.
     Overshoot is possible; these samples are not new integration-point data.
     """
-    import basix
     from dolfinx import fem
     from mpi4py import MPI
 
@@ -85,25 +101,11 @@ def extrapolate_element_nodes(source, *, name=None, degree=1):
     if not isinstance(source, QuadratureField):
         raise TypeError("Expected a live QuadratureField or its quadrature FieldResult.")
     mesh = source.function.function_space.mesh
-    cell = mesh.basix_cell()
-    if (cell not in (basix.CellType.quadrilateral, basix.CellType.hexahedron)
-            or mesh.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1):
-        raise ValueError("Element-node extrapolation requires Quad4 or Hex8 geometry.")
-    if (type(degree) is not int or degree not in (1, 2)
-            or (degree == 2 and cell != basix.CellType.quadrilateral)):
-        raise ValueError("Use degree=1, or degree=2 on a quadrilateral.")
-    gauss, _ = basix.make_quadrature(cell, 2*degree)
     points = source.points
-    if (points.shape != gauss.shape or not np.all(np.sum(
-            np.max(abs(points[:, None, :] - gauss), axis=-1) < 1.e-12, axis=0) == 1)):
-        raise ValueError(f"Expected exactly {degree+1} Gauss points per reference axis.")
+    basis, rule = _gauss_rule(mesh, degree, points)
     values = source.owned_values
     if mesh.comm.allreduce(not np.isfinite(values).all(), op=MPI.LOR):
         raise ValueError("Cannot extrapolate nonfinite quadrature values.")
-    # Tabulate in the source's actual point order, not an assumed Gauss ordering.
-    basis = basix.create_element(basix.ElementFamily.P, cell, degree)
-    interpolation = basis.tabulate(0, points)[0, :, :, 0]
-    rule = np.linalg.inv(interpolation)
     space = fem.functionspace(mesh, ("DG", degree, source.value_shape))
     if not np.allclose(space.element.interpolation_points, basis.points):
         raise RuntimeError("Unexpected local DG node order.")

@@ -969,6 +969,9 @@ class _HeatReactionHistory:
     description: str = "Strong temperature reaction, positive into the body; zero initial placeholder."
     needs_increment_reaction = True
 
+    def _support(self, step):
+        return self.bc
+
     def validate_transient(self, step):
         problem = getattr(step, "problem", None)
         linear = getattr(problem, "problem", None)
@@ -977,21 +980,22 @@ class _HeatReactionHistory:
                 or linear is None or getattr(linear, "mpc_constraint", None) is not None
                 or step.current.ufl_shape):
             raise ValueError("Heat reactions require a linear scalar implicit Euler heat step without MPCs.")
-        if not any(bc is self.bc for bc in problem.bcs):
+        support = self._support(step)
+        if not any(bc is support for bc in problem.bcs):
             raise ValueError("Select an active temperature support of this step.")
-        ids, owned = self.bc.dof_indices()
+        ids, owned = support.dof_indices()
         comm = step.current.function_space.mesh.comm
         if not comm.allreduce(int(owned)):
             raise ValueError("The selected temperature support has no DOFs.")
         shared = sum(len(np.intersect1d(ids[:owned], bc.dof_indices()[0]))
-                     for bc in problem.bcs if bc is not self.bc)
+                     for bc in problem.bcs if bc is not support)
         if comm.allreduce(shared):
             raise ValueError("Temperature supports overlap. Assign each reaction DOF once.")
 
     def evaluate_transient(self, step, time_value):
         if time_value == 0.:
             return 0.
-        ids, owned = self.bc.dof_indices()
+        ids, owned = self._support(step).dof_indices()
         residual = step._increment_reaction
         local = float(residual.x.array[ids[:owned]].sum())
         return residual.function_space.mesh.comm.allreduce(local)

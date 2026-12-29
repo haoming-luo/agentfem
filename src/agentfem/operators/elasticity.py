@@ -48,6 +48,8 @@ def elastic_stiffness(
     """Elastic stiffness, optionally with cell-mean volumetric strain.
 
     Opt in for isotropic plane-strain Quad4 or 3-D Hex8 on a fixed mesh.
+    "in_plane" also supports T6 (cell mean) and affine nodal Q8 (linear
+    projection); use projected_dilatation for matching mean stress.
     True preserves the full 3-D deviator. On Quad4, "in_plane" preserves
     the 2-D deviator and fixes the projected thickness strain at zero.
     Recover mean stress from the cell mean of bulk modulus times div(u),
@@ -68,9 +70,61 @@ def elastic_stiffness(
             return selective_stiffness(displacement, properties)
         if study.assumption != "plane_strain":
             raise ValueError("Mean dilatation requires plane_strain or 3D kinematics.")
+        if mean_dilatation == "in_plane" and (
+            displacement.space.mesh.topology.cell_name() == "triangle"
+            or displacement.space.ufl_element().embedded_superdegree != 1
+        ):
+            from ._plane_projection import stiffness
+            return stiffness(displacement, properties)
         return _mean_dilatation_quad(displacement, properties, in_plane=mean_dilatation == "in_plane")
     return stiffness_operator(
         displacement, properties, study=study, temperature=temperature, measure=measure
+    )
+
+
+def mixed_elastic_stiffness(pair, material, *, study) -> OperatorForm:
+    """Static isotropic displacement/pressure elasticity on straight triangles.
+
+    P is compression-positive, i.e. minus the 3-D mean stress. P2/P1 uses
+    Taylor-Hood. P1/P1 adds a local pressure projection (Dohrmann-Bochev).
+    Use the displacement subfield for loads and supports. Do not pin P:
+    finite bulk compliance supplies the pressure reference.
+    """
+    from agentfem.fields import DisplacementPressureUnknown
+    from agentfem.materials.properties import ElasticIsotropicProperties
+    from dolfinx import fem
+
+    if not isinstance(pair, DisplacementPressureUnknown) or pair.pressure_family != "CG":
+        raise TypeError("Use displacement_pressure with pressure_family='CG', pressure_degree=1.")
+    if type(material) is not ElasticIsotropicProperties:
+        raise TypeError("Mixed elasticity requires constant isotropic elasticity.")
+    if (study is None or study.analysis != "linear_static" or study.dimension != 2
+            or study.assumption != "plane_strain"):
+        raise ValueError("Mixed elasticity requires a static plane_strain study.")
+    study.require(physics="solid_mechanics")
+    mesh = pair.space.mesh
+    if (mesh.topology.cell_name() != "triangle" or mesh.geometry.dim != 2
+            or mesh.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1):
+        raise ValueError("Mixed elasticity requires affine triangles in 2D.")
+    u, p = pair.trial
+    v, q = pair.test
+    twice_mu = fem.Constant(mesh, float(2*material.mu))
+    compliance = fem.Constant(mesh, float(3*(1-2*material.poisson)/material.young))
+    du, dv = ufl.div(u), ufl.div(v)
+    dev = ufl.inner(ufl.sym(ufl.grad(u)), ufl.sym(ufl.grad(v))) - du*dv/3
+    full = ufl.dx(degree=2)
+    a = (twice_mu*dev - p*dv - q*du - compliance*p*q)*full
+    equal_order = pair.displacement_degree == 1
+    if equal_order:
+        # On affine P1 triangles the centroid values are the exact means.
+        # M_consistent - M_centroid integrates (p-mean p)(q-mean q).
+        fluctuation = p*q/twice_mu
+        a = a - fluctuation*full + fluctuation*ufl.dx(degree=1)
+    return OperatorForm(
+        name="K", family="elasticity", role="matrix", kind="mixed_elastic_stiffness",
+        expression=a, metadata={"pressure": "compression_positive",
+                                "formulation": "local_pressure_projection" if equal_order
+                                else "taylor_hood"},
     )
 
 

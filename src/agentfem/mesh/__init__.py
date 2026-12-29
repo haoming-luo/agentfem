@@ -23,7 +23,7 @@ from .mapped import (
     mapped_grid, rectangular_surface, triangle_grid_connectivity,
     quarter_cylinder_grid, split_rectangle,
 )
-from .planar import PlanarPatch, QuadraticPatch
+from .planar import PlanarPatch, PolygonPatch, QuadraticPatch
 from ._quadratic import quadratic_nodes
 from .honeycomb import reentrant_honeycomb
 from .grading import generate_graded_gmsh

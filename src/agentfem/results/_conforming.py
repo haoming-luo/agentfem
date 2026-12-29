@@ -24,7 +24,13 @@ def planar_result(*, study, grid, fields, applied, reaction, energy, error, outp
     result.add_quantity("shared_dofs", n-len(applied))
     for kind, u in fields.items():
         name = "U_"+kind
-        result.add_field(name, u.value, processing={"method": "primary_finite_element_solution"})
+        if kind == "polygon":
+            result.metadata["cell_blocks"][kind] = sum(map(len, grid.cells.values()))
+            result.metadata["polygon_sides"] = {str(n): len(c) for n,c in grid.cells.items()}
+            method = "polygon_vertex_values_linear_fan_for_display_only"
+        else:
+            method = "primary_finite_element_solution"
+        result.add_field(name, u.value, processing={"method": method})
         if output is None:
             continue
         path = Path(output)

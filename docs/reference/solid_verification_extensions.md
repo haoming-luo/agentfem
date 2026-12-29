@@ -18,6 +18,47 @@ These are source-checkout capabilities. They add no project format and make no c
 | Spectral beams | See [beam reference](elastic_beam_foundation.md) | Straight, prismatic beams. Component reduction needs supported local components, a matching interface and small dense matrices. |
 | Fracture | `fracture.dolfinx_j_integral_paths`, `fracture.dolfinx_front_j_integral` | Linear-elastic virtual extension. Specify traction work on loaded lips, material source terms for eigenstrains, and the correct symmetry. 3D is a front-weighted projection with prescribed extension, not a crack-growth solver. |
 
+## Plane strain close to incompressibility
+
+Use a finite bulk modulus and an isotropic material. On **straight triangles**,
+choose a mixed interpolation explicitly. The existing DG pressure default
+and all displacement-only models remain unchanged.
+
+```python
+up = model.field(fields.displacement_pressure(
+    domain, displacement_degree=1, pressure_degree=1, pressure_family="CG"))
+u = up.displacement
+# Apply model.fix(u, ...) and surface or body loads before solving.
+K = operators.mixed_elastic_stiffness(up, material, study=model.study)
+problem = problems.linear_system(K, model.external_force(u), unknown=up,
+                                 constraints=model.constraints,
+                                 solver_options=solvers.direct_solver(package="mumps"))
+result = problem.solve_result()
+U, P = result.field("U"), result.field("P")
+results.write_result_fields(result, "fields.xdmf")
+```
+
+Pressure is positive in compression: signed 3D mean stress is `-P`, including
+the thickness component. With bulk modulus B, the pressure row integrates
+`-q div(u) - p q/B`. No pressure pin. Use an indefinite-capable solver.
+For P1/P1 subtract the product of pressure fluctuations divided by 2G,
+where each fluctuation is measured from the element mean. The consistent
+and centroid mass rules give this difference exactly. This is local pressure
+projection stabilization (see [Dohrmann & Bochev](https://doi.org/10.1002/fld.752)).
+For P2/P1 use Taylor–Hood without this correction. Do not recover mixed
+pressure by differentiating displacement.
+
+For displacement-only **straight T6** and **affine nodal Q8**, select
+`operators.elastic_stiffness(u, material, study=model.study, mean_dilatation="in_plane")`.
+The same projection supplies the stress observable:
+`d = operators.projected_dilatation(u)`, `P = -B*d`. T6 retains the cell mean.
+Q8 retains all linear modes on a parallelogram; it rejects distorted cells.
+Use `results.sample_quadrature(P, degree=4)` for raw Q8 samples and
+`results.project(P, name="P_CELL")` for a separate cell-average display.
+Standard stress postprocessing of the raw gradient does not apply this
+projection. A constant-strain triangle cannot benefit from averaging its
+own constant divergence. Compare both pressure and displacement under refinement.
+
 ## Laminates, frames and pressure
 
 For small-rotation analysis on affine triangular facets, use existing ply and
