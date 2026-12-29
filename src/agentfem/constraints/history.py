@@ -5,13 +5,81 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
 
+class _Records:
+    """Keep the public dataclass field mutable without leaking a saved prefix."""
+
+    def __get__(self, history, owner=None):
+        if history is None:
+            return self  # dataclass constructor default: no caller-supplied list
+        if history._owned:
+            # A callback can first request records *after* the solver saved a
+            # prefix. Detach before handing out the list, including nested data.
+            history._records = history._validated(history._records)
+            history._owned = False
+        return history._records
+
+    def __set__(self, history, records):
+        history._owned = records is self
+        history._records = [] if history._owned else records
+
+
 @dataclass
-class ConstraintDualHistory:
+class _DualHistory:
+    """Only an unexposed, internally validated list can be append-only."""
+
+    records: list[dict[str, object]] = _Records()
+
+    def __copy__(self):
+        # A shallow copy shares the public list, just as before.
+        return type(self)(self.records)
+
+    def _replace(self, records):
+        if self._owned:
+            self._records = records  # an existing savepoint may own the old list
+        else:
+            self._records[:] = records
+
+    def clear(self):
+        self._replace([])
+
+    def _append(self, record):
+        if not self._owned:
+            # Even an old nested coordinate might have changed through an alias.
+            self._replace(self._validated((*self._records, record)))
+            return
+        # Monotonicity and layout are transitive over a validated prefix.
+        tail = self._records[-1:]
+        checked = self._validated((*tail, record), start=len(self._records) - len(tail))
+        self._records.append(checked[-1])
+
+    def _savepoint(self):
+        """Internal rollback token. Public snapshots always own a deep copy."""
+        records = self._records if self._owned else self.snapshot_runtime_state()
+        return records, len(records)
+
+    def _restore_savepoint(self, token):
+        records, size = token
+        if self._owned and records is self._records:
+            del self._records[size:]
+        else:
+            self.restore_runtime_state(records[:size])
+
+    def snapshot_runtime_state(self) -> list[dict[str, object]]:
+        return self._validated(self._records)
+
+    def restore_runtime_state(self, records) -> None:
+        self._replace(self._validated(records))
+
+    def checkpoint_state(self) -> dict[str, object]:
+        return {"schema": self._SCHEMA, "records": self._validated(self._records)}
+
+
+class ConstraintDualHistory(_DualHistory):
     """Restartable force--coordinate evidence from accepted nonlinear states.
 
     Providers own each dual's physical definition.  This container validates,
@@ -19,12 +87,7 @@ class ConstraintDualHistory:
     never enter the scientific work ledger.
     """
 
-    records: list[dict[str, object]] = field(default_factory=list)
-
     _SCHEMA = "agentfem.constraint-dual-history.v1"
-
-    def clear(self) -> None:
-        self.records.clear()
 
     def append(self, load_factor: float, evidence) -> None:
         record = {
@@ -53,14 +116,14 @@ class ConstraintDualHistory:
                 for item in evidence
             ],
         }
-        self.records[:] = self._validated((*self.records, record))
+        self._append(record)
 
     @classmethod
-    def _validated(cls, records, *, accepted_factor: float | None = None):
+    def _validated(cls, records, *, accepted_factor: float | None = None, start=0):
         selected: list[dict[str, object]] = []
         previous = -np.inf
         layout = None
-        for station_index, raw in enumerate(records):
+        for station_index, raw in enumerate(records, start=start):
             if not isinstance(raw, dict):
                 raise TypeError("Constraint dual history stations must be mappings.")
             factor = float(raw["load_factor"])
@@ -158,47 +221,38 @@ class ConstraintDualHistory:
             )
         return selected
 
-    def snapshot_runtime_state(self) -> list[dict[str, object]]:
-        return self._validated(self.records)
-
-    def restore_runtime_state(self, records) -> None:
-        self.records[:] = self._validated(records)
-
-    def checkpoint_state(self) -> dict[str, object]:
-        return {"schema": self._SCHEMA, "records": self._validated(self.records)}
-
     def restore_checkpoint_state(self, payload, *, accepted_factor: float) -> None:
         if payload is None:
             self.clear()
             return
         if not isinstance(payload, dict) or payload.get("schema") != self._SCHEMA:
             raise ValueError("Unsupported constraint dual history schema.")
-        self.records[:] = self._validated(
+        self._replace(self._validated(
             payload.get("records", ()), accepted_factor=accepted_factor
-        )
+        ))
 
     @property
     def factors(self) -> np.ndarray:
-        return np.asarray([item["load_factor"] for item in self.records], dtype=float)
+        return np.asarray([item["load_factor"] for item in self._records], dtype=float)
 
     @property
     def constraint_names(self) -> tuple[str, ...]:
-        if not self.records:
+        if not self._records:
             return ()
-        return tuple(item["constraint_name"] for item in self.records[0]["duals"])
+        return tuple(item["constraint_name"] for item in self._records[0]["duals"])
 
     def complete(self, *, accepted_factor: float) -> bool:
         return bool(
-            len(self.records) >= 2
-            and abs(float(self.records[0]["load_factor"])) <= 1.0e-12
-            and abs(float(self.records[-1]["load_factor"]) - accepted_factor)
+            len(self._records) >= 2
+            and abs(float(self._records[0]["load_factor"])) <= 1.0e-12
+            and abs(float(self._records[-1]["load_factor"]) - accepted_factor)
             <= 1.0e-12
         )
 
     def channel(self, name: str) -> dict[str, object]:
         selected = str(name)
         records = []
-        for station in self.records:
+        for station in self._records:
             matches = [
                 item
                 for item in station["duals"]

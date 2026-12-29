@@ -218,7 +218,7 @@ class _IncrementTrial:
     def capture(self, info, solve_info, until):
         step = self.step
         self.observers = _snapshot_accepted_observers(step.accepted_observers, comm=self.comm)
-        self.duals = step.constraint_dual_history.snapshot_runtime_state()
+        self.duals = step.constraint_dual_history._savepoint()
         save = step.output_every is not None and (
             info.increment % step.output_every == 0 or abs(info.load_factor - until) <= 1.e-12
         )
@@ -283,7 +283,7 @@ class _IncrementTrial:
         step.solution.x.scatter_forward()
         cleanup = []
         if self.duals is not None:
-            cleanup.append((step.constraint_dual_history.restore_runtime_state, self.duals))
+            cleanup.append((step.constraint_dual_history._restore_savepoint, self.duals))
         cleanup.extend((observer.restore_runtime_state, state) for observer, state in self.observers)
         if self.loaded:
             cleanup.append((step._update_factor, self.factor))
@@ -1077,13 +1077,8 @@ class IncrementalNonlinearVariationalProblem:
                 payload.get("constraint_dual_history"),
                 accepted_factor=coordinate,
             )
-            if (
-                self.constraint_dual_history.records
-                and abs(
-                    self.constraint_dual_history.records[0]["load_factor"]
-                )
-                > 1.0e-12
-            ):
+            factors = self.constraint_dual_history.factors
+            if factors.size and abs(factors[0]) > 1.0e-12:
                 raise ValueError(
                     "Constraint dual checkpoint history must begin at load factor zero."
                 )
@@ -1245,7 +1240,7 @@ class IncrementalNonlinearVariationalProblem:
             "accepted_increment_count": len(self.accepted_increments),
             "attempted_increment_count": len(self.attempted_increments),
             "next_increment_size": self.next_increment_size,
-            "constraint_dual_sample_count": len(self.constraint_dual_history.records),
+            "constraint_dual_sample_count": self.constraint_dual_history.factors.size,
             "checkpoint_policy": (
                 None
                 if self.checkpoint_policy is None
@@ -1616,10 +1611,10 @@ class AffineNonlinearVariationalProblem:
                 "execution_events": list(self.execution_events),
                 "checkpoints": list(self.checkpoints),
                 "constraint_dual_history": (
-                    self.constraint_dual_history.snapshot_runtime_state()
+                    self.constraint_dual_history._savepoint()
                 ),
                 "operator_dual_history": (
-                    self.operator_dual_history.snapshot_runtime_state()
+                    self.operator_dual_history._savepoint()
                 ),
                 "operator_state": self._operator_runtime_state(),
             }
@@ -1637,10 +1632,10 @@ class AffineNonlinearVariationalProblem:
             self.next_increment_size = state["next_increment_size"]
             self.execution_events[:] = state["execution_events"]
             self.checkpoints[:] = state["checkpoints"]
-            self.constraint_dual_history.restore_runtime_state(
+            self.constraint_dual_history._restore_savepoint(
                 state["constraint_dual_history"]
             )
-            self.operator_dual_history.restore_runtime_state(
+            self.operator_dual_history._restore_savepoint(
                 state["operator_dual_history"]
             )
             self._restore_operator_runtime_state(state["operator_state"])
@@ -2414,7 +2409,7 @@ class AffineNonlinearVariationalProblem:
             "accepted_increment_count": len(self.accepted_increments),
             "attempted_increment_count": len(self.attempted_increments),
             "next_increment_size": self.next_increment_size,
-            "constraint_dual_sample_count": len(self.constraint_dual_history.records),
+            "constraint_dual_sample_count": self.constraint_dual_history.factors.size,
             "checkpoint_policy": (
                 None
                 if self.checkpoint_policy is None
