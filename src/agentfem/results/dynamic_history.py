@@ -391,9 +391,10 @@ def _bind_spatial_point(V, at):
             raise NotImplementedError(
                 "AFM-HISTORY-SPACE: blocked nodal Lagrange interpolation required."
             )
-        return int(locate_owned(V.mesh, point, 1.e-10)[0])
+        cells, reference = locate_owned(V.mesh, point, 1.e-10)
+        return int(cells[0]), reference
 
-    cell = collective_call(locate, comm=comm, label="History point location")
+    cell, site = collective_call(locate, comm=comm, label="History point location")
     owner = comm.allreduce(comm.rank if cell >= 0 else comm.size, op=MPI.MIN)
     if owner == comm.size:
         raise ValueError("AFM-HISTORY-POINT: station lies outside the mesh.")
@@ -402,7 +403,7 @@ def _bind_spatial_point(V, at):
         if comm.rank != owner:
             return None, None, None
         geometry_nodes = V.mesh.geometry.dofmaps[0][cell]
-        reference = V.mesh.geometry.cmaps[0].pull_back(
+        reference = site if site is not None else V.mesh.geometry.cmaps[0].pull_back(
             point, V.mesh.geometry.x[geometry_nodes]
         )
         from ..elements._composite_tet_dolfinx import is_composite_space, interpolation_weights

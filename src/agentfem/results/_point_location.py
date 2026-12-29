@@ -7,12 +7,12 @@ from dolfinx import geometry
 
 
 def locate_owned(domain, points, padding):
-    """Choose the lowest containing owned cell, or -1. No MPI or cached mesh."""
+    """Return owned cell IDs (-1 outside) and, on curved maps, reference sites."""
     dim = domain.topology.dim
     count = int(domain.topology.index_map(dim).size_local)
     cells = np.full(len(points), -1, dtype=np.int32)
     if not count or not len(points):
-        return cells
+        return cells, None
     owned = np.arange(count, dtype=np.int32)
     if len(domain.geometry.cmaps) != 1:
         raise NotImplementedError("Point location requires a single coordinate map.")
@@ -26,7 +26,35 @@ def locate_owned(domain, points, padding):
     found = np.diff(hits.offsets) > 0
     if found.any():
         cells[found] = np.minimum.reduceat(hits.array, hits.offsets[:-1][found])
-    return cells
+    return cells, None
+
+
+def evaluate_owned(function, points, cells, reference=None):
+    """Evaluate sites already located on this rank, sharing the validated inverse.
+
+    Use direct basis contraction only for scalar or blocked Lagrange fields.
+    Mapped vector elements and specialised spaces keep their own transforms.
+    """
+    import basix
+    from ..elements._composite_tet_dolfinx import is_composite_space, interpolation_weights
+
+    V = function.function_space
+    width = V.dofmap.index_map_bs
+    if is_composite_space(V):
+        values = function.x.array.reshape(-1, width)
+        return np.array([
+            interpolation_weights(V, int(c), point) @ values[V.dofmap.cell_dofs(c)]
+            for point, c in zip(points, cells)
+        ])
+    if (reference is not None and V.element.interpolation_ident
+            and not V.element.needs_dof_transformations
+            and V.dofmap.bs == width and np.prod(function.ufl_shape, dtype=int) == width):
+        element = V.element.basix_element
+        if element.family == basix.ElementFamily.P and element.value_size == 1:
+            data = function.x.array.reshape(-1, width)
+            weights = element.tabulate(0, np.ascontiguousarray(reference))[0, :, :, 0]
+            return np.einsum("ij,ijk->ik", weights, data[V.dofmap.list[cells]])
+    return np.asarray(function.eval(points, cells))
 
 
 def _bernstein_transform(element):
@@ -79,7 +107,7 @@ def _bounds(g, transform, count):
     return low, high, extra
 
 
-def _contains(cmap, simplex, nodes, point):
+def _reference_site(cmap, simplex, nodes, point):
     x = nodes - nodes[0]
     y = point[None] - nodes[0]
     eps = np.finfo(x.dtype).eps
@@ -87,7 +115,7 @@ def _contains(cmap, simplex, nodes, point):
         ref = cmap.pull_back(y, x, tol=64 * eps, maxit=30)
     except RuntimeError:
         # A nearby candidate box need not admit a convergent inverse.
-        return False
+        return None
 
     # Rounding world coordinates far from the origin may put a boundary
     # root just outside. Test the image of a point IN the reference cell,
@@ -96,11 +124,11 @@ def _contains(cmap, simplex, nodes, point):
     if simplex:
         bounded /= max(1., bounded.sum())
     if not np.all(np.abs(ref - bounded) <= 1.e-6):
-        return False
+        return None
     # In particular, a normal projection onto an embedded cell is not a hit.
     residual = cmap.push_forward(bounded, x) - y
     tolerance = eps * (128 * np.ptp(x, axis=0) + 8 * np.abs(nodes[0]))
-    return np.all(np.abs(residual) <= tolerance)
+    return bounded[0] if np.all(np.abs(residual) <= tolerance) else None
 
 
 def _locate_curved(domain, owned, points, cells, padding):
@@ -121,9 +149,10 @@ def _locate_curved(domain, owned, points, cells, padding):
     # Only a validated inverse decides membership, never tree padding.
     simplex = element.cell_type.name in ("triangle", "tetrahedron")
     cmap, dofs = g.cmaps[0], g.dofmaps[0]
+    reference = np.full((len(points), domain.topology.dim), np.nan, dtype=g.x.dtype)
     for row, cell in zip(rows[near], ids[near]):
-        if (cells[row] < 0 or cell < cells[row]) and _contains(
-            cmap, simplex, g.x[dofs[cell]], points[row]
-        ):
-            cells[row] = cell
-    return cells
+        if cells[row] < 0 or cell < cells[row]:
+            site = _reference_site(cmap, simplex, g.x[dofs[cell]], points[row])
+            if site is not None:
+                cells[row], reference[row] = cell, site
+    return cells, reference

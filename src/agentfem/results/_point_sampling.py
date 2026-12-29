@@ -12,7 +12,7 @@ from mpi4py import MPI
 
 from .. import _mpi_collectives, fields as field_api
 from ..provenance import collective_call
-from ._point_location import locate_owned
+from ._point_location import evaluate_owned as evaluate_sites, locate_owned
 from .core import _finite_array
 
 
@@ -77,7 +77,7 @@ def _require_collective_points(points: np.ndarray, comm) -> None:
 
 def _locate(domain, coordinates, selected_padding, selected_missing):
     comm = domain.comm
-    local_cells = collective_call(
+    local_cells, reference = collective_call(
         lambda: locate_owned(domain, coordinates, selected_padding),
         comm=comm, label="AFM-POINT-LOCATION",
     )
@@ -94,13 +94,13 @@ def _locate(domain, coordinates, selected_padding, selected_missing):
             hint="Check point units and reference coordinates; use missing='nan' only when incomplete coverage is intentional.",
             missing_indices=missing_indices.tolist()),), scope="result_observation").raise_if_errors()
 
-    return owner, local_cells, missing_indices
+    return owner, local_cells, missing_indices, reference
 
 
 def _evaluate(function, coordinates, located, selection, return_info):
     point_count = len(coordinates)
     comm = function.function_space.mesh.comm
-    owner, local_cells, missing_indices = located
+    owner, local_cells, missing_indices, reference = located
     value_shape = tuple(getattr(function, "ufl_shape", ()))
     value_size = int(np.prod(value_shape, dtype=int)) if value_shape else 1
     local_values = np.zeros(
@@ -114,19 +114,10 @@ def _evaluate(function, coordinates, located, selection, return_info):
     def evaluate_owned():
         if not selected.size:
             return
-        from ..elements._composite_tet_dolfinx import is_composite_space, interpolation_weights
-        if is_composite_space(function.function_space):
-            V = function.function_space
-            evaluated = np.array([
-                interpolation_weights(V, int(local_cells[i]), coordinates[i])
-                @ function.x.array.reshape(-1, value_size)[V.dofmap.cell_dofs(local_cells[i])]
-                for i in selected
-            ]).reshape(selected.size, value_size)
-        else:
-            evaluated = np.asarray(
-                function.eval(coordinates[selected], local_cells[selected])
-            ).reshape(selected.size, value_size)
-        local_values[selected] = evaluated
+        local_values[selected] = evaluate_sites(
+            function, coordinates[selected], local_cells[selected],
+            None if reference is None else reference[selected],
+        ).reshape(selected.size, value_size)
 
     collective_call(evaluate_owned, comm=comm, label="AFM-POINT-EVALUATION")
     values = np.empty_like(local_values)

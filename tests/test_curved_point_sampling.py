@@ -52,6 +52,38 @@ def test_true_boundary_beyond_all_geometry_nodes_in_each_probe():
         results.probe(field, at=(.25, 1.01), padding=.5)
 
 
+@pytest.mark.parametrize("cell", ["triangle", "quadrilateral"])
+def test_reuse_centered_inverse_for_fields_motion_and_harmonics(cell):
+    # At s=t=1/8 the exact site, all geometry DOFs and the offset are dyadic.
+    # Losing precision to a second inverse on global coordinates is avoidable.
+    p = np.array((1/8, 27/512))
+    def mapping(z):
+        s, t = z[:2]
+        return np.array((s, 5*s*s/8 + t/4 + 3*t*t/4))
+    if cell == "triangle":
+        ref = np.array([[0., 0.], [1., 0.], [0., 1.], [.5, .5], [0., .5], [.5, 0.]])
+        domain = mesh.from_arrays(coordinates=mapping(ref.T).T, cells=np.arange(6)[None],
+                                  cell_type=cell, geometry_degree=2, comm=MPI.COMM_SELF)
+    else:
+        domain = mesh.mapped_grid(axes=([0., .5, 1.], [0., .5, 1.]), cell_type=cell,
+                                  mapping=mapping, geometry_degree=2, comm=MPI.COMM_SELF)
+    T = fields.temperature(domain, degree=2)
+    U = fields.displacement(domain, degree=2)
+    T.value.interpolate(lambda x: x[1] + x[0]/8)
+    U.value.interpolate(lambda x: np.array([x[1] + x[0]/8, x[0]**2 - x[1]]))
+    step = SimpleNamespace(state=SimpleNamespace(u=U.value), solution_real=T.value)
+    offset = 2.**28
+    domain.geometry.x[:, :2] += offset
+    at = tuple(p + offset)
+    actual = results.sample_points({"T": T, "U": U}, [at])
+    expected = 35/512
+    np.testing.assert_allclose(actual["U"][0], [expected, -19/512], atol=1.e-14, rtol=0.)
+    probe = results.probe_history("ux", field="U", at=at, component=0)
+    harmonic = results.harmonic_probe_response("T", lambda _: (T, T), at=at).sample(step)
+    np.testing.assert_allclose([actual["T"][0], probe.evaluate_transient(step, 0.),
+                                harmonic.real, harmonic.imag], expected, atol=1.e-14, rtol=0.)
+
+
 def test_roundoff_at_translated_boundary_is_not_a_physical_buffer():
     def offset(x):
         return .93 * (x - .23)**2 + .07

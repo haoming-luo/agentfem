@@ -14,7 +14,7 @@ import ufl
 from .. import _axisymmetric
 from .. import fields as field_api
 from ..provenance import collective_call
-from ._point_location import locate_owned
+from ._point_location import evaluate_owned, locate_owned
 
 
 _REDUCTIONS = {"identical", "sum", "mean", "weighted_mean"}
@@ -446,14 +446,14 @@ def _local_probe_site(domain, point, padding: float):
         coordinate = np.zeros(storage_dimension, dtype=domain.geometry.x.dtype)
         coordinate[:geometric_dimension] = selected
     points = np.ascontiguousarray(coordinate.reshape(1, -1))
-    return points, locate_owned(domain, points, padding)
+    return points, *locate_owned(domain, points, padding)
 
 
 def _local_probe_value(function, site):
-    points, cells = site
+    points, cells, reference = site
     if cells[0] < 0:
         return None
-    return np.asarray(function.eval(points, cells)).reshape(-1)
+    return evaluate_owned(function, points, cells, reference).reshape(-1)
 
 
 def _select_probe_component(value, component: int | None) -> float:
