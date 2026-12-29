@@ -224,7 +224,8 @@ class BoundaryRegion:
         bound = comm.allreduce(float(np.min(values, initial=np.inf)), op=MPI.MIN)
         if not np.isfinite(bound):
             raise ValueError(f"No vertices on boundary {self.name!r}.")
-        candidates = np.flatnonzero(values <= bound + _coordinate_tolerance(domain))
+        tolerance = _coordinate_tolerance(domain, axis, bound)
+        candidates = np.flatnonzero(values - bound <= tolerance)
         ids = domain.topology.index_map(0).local_to_global(vertices[candidates])
         # Exchange at most one coordinate and two IDs per rank, even for
         # a whole edge tied along the requested axis.
@@ -1078,16 +1079,20 @@ def face(
     """Create a planar exterior boundary region such as ``x = 0``.
 
     This is the common application-level shortcut for rectangular/box-like
-    domains. More complex boundaries can still use ``boundary(domain, marker)``.
+    domains. Only the selected axis determines the default tolerance.
+    Set ``tolerance=0`` for exact matching, or supply a physical distance for
+    noisy imported coordinates. For curved regions use ``boundary(domain, marker)``.
     """
 
     axis_id = _axis_id(axis, domain.geometry.dim)
-    atol = _coordinate_tolerance(domain) if tolerance is None else float(tolerance)
-
-    def marker(x):
-        return np.isclose(x[axis_id], value, rtol=0.0, atol=atol)
-
+    value = float(value)
+    if not np.isfinite(value):
+        raise ValueError("Face coordinate must be finite.")
+    atol = _coordinate_tolerance(domain, axis_id, value) if tolerance is None else float(tolerance)
+    if not np.isfinite(atol) or atol < 0.:
+        raise ValueError("Face tolerance must be finite and non-negative.")
     label = name or f"{_axis_name(axis_id)}_{value:g}"
+    marker = select.plane(axis_id, value, tolerance=atol)
     return boundary(domain, where(marker, name=label), name=label, tag=tag)
 
 
@@ -1347,16 +1352,17 @@ def _axis_name(axis_id: int) -> str:
     return ("x", "y", "z")[axis_id] if axis_id < 3 else f"axis{axis_id}"
 
 
-def _coordinate_tolerance(domain) -> float:
-    coords = np.asarray(domain.geometry.x, dtype=float)
-    local_min = float(np.min(coords)) if coords.size else np.inf
-    local_max = float(np.max(coords)) if coords.size else -np.inf
-    global_min = float(domain.comm.allreduce(local_min, op=MPI.MIN))
-    global_max = float(domain.comm.allreduce(local_max, op=MPI.MAX))
-    if not np.isfinite(global_min) or not np.isfinite(global_max):
-        return 1.0e-12
-    span = global_max - global_min
-    return max(1.0, span) * 1.0e-12
+def _coordinate_tolerance(domain, axis: int, value: float) -> float:
+    """Default for one axis, independent of other offsets and padded coordinates."""
+    points = domain.geometry.x[:, axis:axis + 1]
+    lower, upper = _mpi_collectives.coordinate_bounds(domain.comm, points)
+    span = float(upper[0] - lower[0])
+    if not np.isfinite(span):
+        raise ValueError("Cannot select a plane on an empty or non-finite coordinate axis.")
+    # Keep the historic absolute floor for small parts, but never let it
+    # swallow a microscopic part. Allow one representable step at large offsets.
+    geometric = min(max(1., span) * 1.e-12, span * 1.e-6) if span else 1.e-12
+    return max(geometric, abs(float(np.spacing(value))))
 
 
 def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,
