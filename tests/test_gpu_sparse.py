@@ -902,7 +902,7 @@ def test_implicit_qualification_checks_both_time_integrators(drivers, qualificat
         for method in ("newmark", "generalized_alpha"):
             assert checks[method]["peak_residual_N"] < 1.e-10
             assert ("cudss" in checks[method]) == cuda
-    assert [record.factor_count for record in drivers[0]] == [1, 1]
+    assert [record.factor_count for record in drivers[0]] == [1, 1, 1, 1]
 
 
 def test_tension_patch_distinguishes_changing_and_repeated_operators(drivers, qualification):
