@@ -5,6 +5,29 @@ It should not implement a second mesh engine, state manager or solver. Small
 functions that express a physical map, loading history or observable are useful;
 replacing the whole case with one opaque call is not the objective.
 
+## Five checks before adding a public API
+
+| Decision | Evidence required before recommending the interface |
+| --- | --- |
+| Does it have value outside this deck? | Solve a second physical configuration. A renamed copy or just changing a tolerance does not count. |
+| Can an engineer change the problem without editing the solver? | Vary the support, load, material or geometry at the call site. Predict a signed change or an invariant; test a rejected combination. |
+| Can a reader reconstruct the physics? | The project identifies active fields, idealizations, signs, attachments, units and independent targets. Keep the reference separate from the solver. |
+| What existing operations already do the work? | Name the operations reused and the missing operation. A different deck number, output file or set of constants is not an API gap. |
+| Can a new agent use the same operation elsewhere? | Discover it in the installed package. Have a fresh reader predict and edit an unseen case, reopen the named result and detect a converged wrong model. |
+
+For example, the [annular pressure model](flow_and_release.md#acoustic-harmonics-and-compliant-walls)
+combines the existing Fourier pressure forms, shell section, static condensation
+and modal solve. The model specifies which wall moves, where springs connect
+and which rotations are fixed. A single compliant wall with a radial support
+also has an independent pressure-work check. Do not add a solver for each layout.
+
+Run `python -m validation.cast3m.audit_library SITE/benchmarks --distribution`
+and the case checks in `validation/cast3m/README.md` for source review.
+Never infer generality from a use count. Repeated equations, independent
+references and standalone downloads can share text without sharing policy.
+CI can reject mechanical violations; keep the physical decisions and test
+results in the review record.
+
 ## Review a new case or a migration
 
 A reader should be able to change the material, move a support, change the

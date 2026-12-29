@@ -675,6 +675,26 @@ def _external_force_evidence(problem, *, nodal_loads=None):
     return global_values.reshape(shape), magnitude
 
 
+def nodal_loads(load):
+    """Return the unconstrained load per owned node, in local DOF order.
+
+    Accept a linear form or OperatorForm on a nodal scalar or blocked vector
+    space. Rows exclude ghost copies; sum across ranks for a global resultant.
+    Components retain their original order, including independent traces.
+    """
+    expression = getattr(load, "expression", load)
+    args = expression.arguments()
+    if len(args) != 1 or args[0].number() != 0:
+        raise ValueError("Expected a linear load form with one test argument.")
+    test = args[0]
+    space = test.ufl_function_space()
+    shape = test.ufl_shape
+    if (len(shape) > 1 or space.dofmap.index_map_bs != (shape[0] if shape else 1)
+            or not space.element.interpolation_ident):
+        raise ValueError("Use a nodal scalar or blocked vector test space.")
+    return _owned_loads(expression, space).reshape((-1, *shape))
+
+
 def _owned_loads(expression, space):
     from dolfinx import has_petsc
     if not has_petsc:

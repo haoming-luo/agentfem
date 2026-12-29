@@ -2328,6 +2328,29 @@
       "snippet": "from agentfem import results, verification\nerror = results.l2_norm(result.field(name) - exact, measure=dx)\nclaim = verification.VerificationClaim.compare(name=name, observable='L2 error', actual=error, expected=0., absolute_tolerance=tolerance, reference='analytical solution')\nresult.verify('release', claims=[claim]).require()\n",
       "source": "cards/scientific_verification.json",
       "title": "\u7269\u7406\u9a8c\u8bc1 / Verify a scientific result"
+    },
+    {
+      "aliases": [
+        "\u73af\u8154\u58f0\u56fa\u8026\u5408",
+        "\u6e7f\u6a21\u6001",
+        "annular acoustic modes",
+        "wet modes",
+        "Fourier annulus"
+      ],
+      "card_id": "agentfem.workflow.solution_procedures",
+      "card_status": "supported",
+      "entrypoints": [
+        "agentfem.dynamics.FourierAnnulus",
+        "agentfem.dynamics.CylindricalShell",
+        "agentfem.dynamics.fourier_pressure_operators",
+        "agentfem.dynamics.condense_massless_structure"
+      ],
+      "id": "wet-modes",
+      "limitations": "Small serial systems. Wall inertia and axial displacement excluded; ends acoustically closed. A translation of every compliant wall must be restrained for harmonic one. Check each frequency against an independent reference.",
+      "prerequisites": "Continuous P1/Q1 pressure in (r,z), r>0. Match wet faces, not midsurfaces. An omitted wall is rigid. Choose a positive angular harmonic, supports and directions explicitly.",
+      "snippet": "from agentfem import dynamics\nwall = dynamics.CylindricalShell(radius=R, thickness=t, young=E, poisson=nu)\nfluid = dynamics.FourierAnnulus(p, density=rho, sound_speed=c, harmonic=1, outer=wall)\nfluid.fix('outer', at='top', components='slope')\nfluid.spring('outer', at='bottom', components='radial', stiffness=k)\nwet = fluid.solve_modes(modes=2)\nfrequencies = wet.pressure.frequencies",
+      "source": "cards/solution_procedures.json",
+      "title": "\u73af\u8154\u58f0\u56fa\u8026\u5408 / annular acoustic modes"
     }
   ]
 }

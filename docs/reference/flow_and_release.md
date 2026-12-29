@@ -49,26 +49,33 @@ This elimination solves `K_shell u = Bᵀ p`. It requires a uniquely
 supported, conservative structure with **zero structural inertia**; it is not
 a low-frequency approximation applied to a supplied structural mass.
 
-For two concentric cylindrical shells, use a P1/Q1 annular meridian and
-`dynamics.cylindrical_shell_modes`. Mesh radii must match the wetted faces:
+Use a continuous P1/Q1 annular meridian. Mesh radii must match the wetted faces:
 inner midsurface plus half thickness and outer midsurface minus half thickness.
+For example, ground one component at the top of a single outer wall and leave
+the inner boundary rigid. The fluid ends have zero normal velocity.
 
 ```python
-wet = dynamics.cylindrical_shell_modes(
-    pressure, inner=inner_wall, outer=outer_wall, density=rho,
-    sound_speed=c, harmonic=n, ground_stiffness=(k_inner, k_outer),
-    link_stiffness=k_link, modes=retained)
+fluid = dynamics.FourierAnnulus(
+    pressure, density=rho, sound_speed=c, harmonic=1,
+    outer=dynamics.CylindricalShell(radius=R, thickness=t, young=E, poisson=nu))
+fluid.fix("outer", at="bottom", components="slope")
+fluid.spring("outer", at="top", components="radial", stiffness=k)
+wet = fluid.solve_modes(modes=2)
+frequencies = wet.pressure.frequencies
 ```
 
-Each wall is a `dynamics.CylindricalShell(radius, thickness, young, poisson)`.
-The Kirchhoff approximation suppresses axial motion and clamps both end
-slopes. Each straight segment uses four Gauss points to integrate the
-degree-six hoop energy of the cubic radial displacement exactly.
-Ground and link springs act on both bottom translations, with
-stiffness specified per harmonic coordinate. A wall node follows each
-pressure edge node. `wet.displacement` uses inner then outer wall, bottom to
-top, with radial and tangential components and, at interior nodes only,
-negative radial slope. Scale both pressure and displacement by the **same**
+Pass both `inner=` and `outer=` to model two compliant walls. For example,
+`fluid.spring("inner", to="outer", at=0., components=("radial", "tangential"), stiffness=k)`
+links the two translations at a shared node at z=0. Specify stiffness per
+harmonic coordinate. A link alone cannot restrain common translation at n=1.
+Axial motion is suppressed throughout. A slope is free unless restrained;
+the element uses four Gauss points for the degree-six hoop energy.
+The compatibility function `cylindrical_shell_modes` retains fixed slopes at
+both ends and bottom springs on both translations.
+
+`wet.wall_dofs` labels each row of `wet.displacement` by wall, height and
+component (radial, tangential or negative radial slope). A slope is not a
+length. Scale pressure and all wall coordinates by the **same**
 factor. `wet.residuals` checks reconstructed acoustic equilibrium. The default
 dense limit is 1024 pressure degrees of freedom and twice this for the shell.
 

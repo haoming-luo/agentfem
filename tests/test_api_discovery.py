@@ -84,7 +84,7 @@ def test_installed_high_order_and_crack_guidance_resolves_each_call():
     from importlib import import_module
     from agentfem._task_discovery import task_record
 
-    for task in ("mixed-heat", "crack-integrals", "modal-band"):
+    for task in ("mixed-heat", "crack-integrals", "modal-band", "wet-modes"):
         for path in task_record("task:" + task)["matches"][0]["entrypoints"]:
             record = callable_record(path)
             assert record["callable"] == path and not record["case_executed"]

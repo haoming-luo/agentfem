@@ -117,103 +117,182 @@ class WetModes:
     pressure: object
     displacement: np.ndarray
     residuals: np.ndarray
+    wall_dofs: tuple = ()
+
+
+_COMPONENTS = ("radial", "tangential", "slope")
+
+
+def _wall_nodes(V, r, z, side, wall):
+    """Match a complete wet trace in increasing z, independent of mesh numbering."""
+    from dolfinx import mesh as dmesh
+
+    sign, radius = (-1, r.min()) if side == "inner" else (1, r.max())
+    if not np.isclose(wall.radius - sign * wall.thickness / 2, radius, rtol=1.0e-9, atol=0):
+        raise ValueError("Fluid boundary must coincide with the wetted face of each shell.")
+
+    def on_wall(x):
+        return np.isclose(x[0], radius, rtol=1.0e-10, atol=0)
+
+    ids = np.flatnonzero(on_wall((r, z)))
+    ids = ids[np.argsort(z[ids])]
+    facets = dmesh.locate_entities_boundary(V.mesh, 1, on_wall)
+    if (
+        len(ids) < 2
+        or len(facets) != len(ids) - 1
+        or not np.allclose(z[ids[[0, -1]]], [z.min(), z.max()], rtol=0, atol=1.0e-10 * np.ptp(z))
+        or np.any(np.diff(z[ids]) <= 0)
+    ):
+        raise ValueError("Expected distinct wall nodes spanning the complete annulus height.")
+    return ids, sign * radius
+
+
+class FourierAnnulus:
+    """Serial annular fluid harmonic with one or two massless Kirchhoff walls.
+
+    An omitted wall is rigid. Axial wall motion is suppressed by the element;
+    rotations and in-plane supports are never inferred from the geometry.
+    Wall stations are 'bottom', 'top', or an existing nodal z coordinate.
+    """
+
+    def __init__(self, pressure, *, density, sound_speed, harmonic, inner=None, outer=None):
+        self._walls = {s: w for s, w in (("inner", inner), ("outer", outer)) if w is not None}
+        if not self._walls or not all(isinstance(w, CylindricalShell) for w in self._walls.values()):
+            raise TypeError("Specify at least one compliant CylindricalShell.")
+        el = pressure.space.ufl_element()
+        if el.family_name != "P" or el.discontinuous or el.embedded_superdegree != 1:
+            raise ValueError("Shell coupling requires a continuous P1 or Q1 pressure field.")
+        self._pressure = pressure
+        self._harmonic = harmonic
+        self._gradient, self._capacity = fourier_pressure_operators(
+            pressure, density=density, sound_speed=sound_speed, harmonic=harmonic
+        )
+        self._fixed = []
+        self._springs = []
+
+    def _points(self, side, at, components):
+        if side not in self._walls:
+            raise ValueError("Select a compliant wall: " + ", ".join(self._walls))
+        if isinstance(at, str):
+            if at not in ("bottom", "top"):
+                raise ValueError("Use bottom, top or a nodal z coordinate.")
+        elif np.ndim(at) or np.asarray(at).dtype.kind not in "iuf" or not np.isfinite(at):
+            raise ValueError("Expected a finite nodal z coordinate.")
+        names = (components,) if isinstance(components, str) else tuple(components)
+        if not names or len(set(names)) != len(names) or not set(names) <= set(_COMPONENTS):
+            raise ValueError("Use distinct components: radial, tangential, slope.")
+        return [(side, at, name) for name in names]
+
+    def fix(self, wall, *, at, components):
+        """Set the specified components to zero; slope denotes -du_radial/dz."""
+        self._fixed.extend(self._points(wall, at, components))
+
+    def spring(self, wall, *, at, components, stiffness, to=None):
+        """Independent springs to ground or matching components on another wall."""
+        if (np.ndim(stiffness) or np.asarray(stiffness).dtype.kind not in "iuf"
+                or not np.isfinite(stiffness) or stiffness < 0):
+            raise ValueError("Use finite nonnegative spring stiffness.")
+        if to is not None and (to not in self._walls or to == wall):
+            raise ValueError("A link must connect distinct compliant walls.")
+        for point in self._points(wall, at, components):
+            self._springs.append((point, to, stiffness))
+
+    def _assemble(self, V, free, limit):
+        r, z = V.tabulate_dof_coordinates()[free, :2].T
+        traces = {s: _wall_nodes(V, r, z, s, w) for s, w in self._walls.items()}
+        size = sum(3 * len(ids) for ids, _ in traces.values())
+        if size > 2 * limit:
+            raise ValueError("Shell coupling exceeds the dense system size limit.")
+        K = np.zeros((size, size))
+        B = np.zeros((len(free), size))
+        dofs = []
+        for side, (ids, normal_radius) in traces.items():
+            start = len(dofs)
+            dofs.extend((side, float(zi), name) for zi in z[ids] for name in _COMPONENTS)
+            for i, h in enumerate(np.diff(z[ids])):
+                k, trace = self._walls[side]._segment(h, self._harmonic)
+                cell = slice(start + 3 * i, start + 3 * i + 6)
+                K[cell, cell] += k
+                B[ids[i : i + 2], cell] += normal_radius * trace
+
+        def index(side, at, name):
+            station = {"bottom": z.min(), "top": z.max()}.get(at, at)
+            matches = [i for i, (w, zi, c) in enumerate(dofs)
+                       if w == side and c == name and abs(zi - station) <= 1.e-10 * np.ptp(z)]
+            if len(matches) != 1:
+                raise ValueError(f"Expected exactly one {side} wall node at z={station}.")
+            return matches[0]
+
+        fixed = {index(*point) for point in self._fixed}
+        # n=1 admits one rigid translation per wall (u=-v). Test supports
+        # geometrically; a tiny round-off pivot is not a physical support.
+        translations = np.array([[float(side == s) * (1, -1, 0)[_COMPONENTS.index(name)]
+                                  for s in self._walls] for side, _, name in dofs])
+        restraints = [translations[i] for i in fixed]
+        for point, other, k in self._springs:
+            i = index(*point)
+            K[i, i] += k
+            row = translations[i]
+            if other is not None:
+                j = index(other, *point[1:])
+                K[j, j] += k
+                K[i, j] -= k
+                K[j, i] -= k
+                row = row - translations[j]
+            if k:
+                restraints.append(row)
+        if self._harmonic == 1 and (
+            not restraints or np.linalg.matrix_rank(restraints) < len(self._walls)
+        ):
+            raise ValueError("Each rigid translation needs support at harmonic one.")
+        active = [i for i in range(size) if i not in fixed]
+        if not active:
+            raise ValueError("No free wall components; use the pressure operators directly.")
+        return K[np.ix_(active, active)], B[:, active], tuple(dofs[i] for i in active)
+
+    def solve_modes(self, *, modes=1, max_free_dofs=1024):
+        """Condense supported walls and reconstruct both sides of each pressure mode."""
+        from . import problems
+        from ._modal_search import _dense_step
+        from .dynamics import _positive_integer, solve_dense_modes, ModalBasis
+
+        count = _positive_integer(modes, name="modes")
+        step = problems.modal_analysis(
+            target=self._pressure, stiffness=self._gradient, mass=self._capacity, modes=count
+        )
+        V, free, A, C = _dense_step(step, max_free_dofs)
+        if count > len(free):
+            raise ValueError("Too many requested modes for the pressure field.")
+        K, B, dofs = self._assemble(V, free, max_free_dofs)
+        mass, recovery = condense_massless_structure(K, B, C)
+        basis = solve_dense_modes(A, mass, modes=count)
+        response = recovery @ basis.modes
+        lhs = A @ basis.modes
+        rhs = (C @ basis.modes + B @ response) * basis.eigenvalues
+        residuals = np.linalg.norm(lhs - rhs, axis=0) / np.linalg.norm(lhs, axis=0)
+        if not np.isfinite(residuals).all() or np.max(residuals) > 1.0e-8:
+            raise ValueError("Reconstructed wet modes fail pressure equilibrium.")
+        p = np.empty_like(basis.modes)
+        p[free] = basis.modes
+        pressure = ModalBasis(basis.eigenvalues, p, basis.residual_norms, basis.metadata)
+        return WetModes(pressure, response, residuals, dofs)
 
 
 def cylindrical_shell_modes(
-    pressure,
-    *,
-    inner,
-    outer,
-    density,
-    sound_speed,
-    harmonic,
-    ground_stiffness,
-    link_stiffness=0.0,
-    modes=1,
-    max_free_dofs=1024,
+    pressure, *, inner, outer, density, sound_speed, harmonic,
+    ground_stiffness, link_stiffness=0.0, modes=1, max_free_dofs=1024,
 ):
-    """Coupled annular modes. Axial motion and both end slopes are fixed.
-
-    A shell node follows each P1/Q1 fluid edge node. Both in-plane components at
-    the bottom of each wall carry the stated ground and connecting springs.
-    """
-    from . import problems
-    from ._modal_search import _dense_step
-    from .dynamics import _positive_integer, solve_dense_modes, ModalBasis
-
-    count = _positive_integer(modes, name="modes")
+    """Compatibility layout: fixed end slopes, two grounded and linked bases."""
     if not all(isinstance(wall, CylindricalShell) for wall in (inner, outer)):
         raise TypeError("Specify inner and outer CylindricalShell sections.")
-    ground = np.asarray(ground_stiffness, dtype=float)
-    if (
-        ground.shape != (2,)
-        or not np.isfinite([*ground, link_stiffness]).all()
-        or min(*ground, link_stiffness) < 0
-    ):
-        raise ValueError("Use two nonnegative base stiffnesses and a nonnegative link.")
-    if harmonic == 1 and (ground.prod() + ground.sum() * link_stiffness <= 0):
-        raise ValueError("Both rigid translations need support at harmonic one.")
-    el = pressure.space.ufl_element()
-    if el.family_name != "P" or el.discontinuous or el.embedded_superdegree != 1:
-        raise ValueError("Shell coupling requires a continuous P1 or Q1 pressure field.")
-    gradient, capacity = fourier_pressure_operators(
-        pressure, density=density, sound_speed=sound_speed, harmonic=harmonic
-    )
-    step = problems.modal_analysis(target=pressure, stiffness=gradient, mass=capacity, modes=count)
-    V, free, A, C = _dense_step(step, max_free_dofs)
-    if count > len(free):
-        raise ValueError("Too many requested modes for the pressure field.")
-    r, z = V.tabulate_dof_coordinates()[free, :2].T
-    K = np.array(
-        [[ground[0] + link_stiffness, -link_stiffness], [-link_stiffness, ground[1] + link_stiffness]]
-    )
-    from dolfinx import mesh as dmesh
-
-    walls, total = [], 0
-    for wall, sign, radius in ((inner, -1, r.min()), (outer, 1, r.max())):
-        if not np.isclose(wall.radius - sign * wall.thickness / 2, radius, rtol=1.0e-9, atol=0):
-            raise ValueError("Fluid boundary must coincide with the wetted face of each shell.")
-        ids = np.flatnonzero(np.isclose(r, radius, rtol=1.0e-10, atol=0))
-        ids = ids[np.argsort(z[ids])]
-        facets = dmesh.locate_entities_boundary(
-            V.mesh, 1, lambda X, R=radius: np.isclose(X[0], R, rtol=1.0e-10, atol=0)
-        )
-        if (
-            len(ids) < 2
-            or len(facets) != len(ids) - 1
-            or not np.allclose(z[ids[[0, -1]]], [z.min(), z.max()], rtol=0, atol=1.0e-10 * np.ptp(z))
-            or np.any(np.diff(z[ids]) <= 0)
-        ):
-            raise ValueError("Expected distinct wall nodes spanning the complete annulus height.")
-        walls.append((total, ids, wall, sign * radius))
-        total += 3 * len(ids)
-    if total > 2 * max_free_dofs:
-        raise ValueError("Shell coupling exceeds the dense system size limit.")
-    stiffness = np.zeros((total, total))
-    B = np.zeros((len(free), total))
-    fixed = []
-    for start, ids, wall, side in walls:
-        fixed.extend([start + 2, start + 3 * len(ids) - 1])
-        for i, h in enumerate(np.diff(z[ids])):
-            k, trace = wall._segment(h, harmonic)
-            cell = slice(start + 3 * i, start + 3 * i + 6)
-            stiffness[cell, cell] += k
-            B[ids[i : i + 2], cell] += side * trace
-    for component in (0, 1):
-        base = [start + component for start, *_ in walls]
-        stiffness[np.ix_(base, base)] += K
-    active = np.delete(np.arange(total), fixed)
-    B = B[:, active]
-    mass, recovery = condense_massless_structure(stiffness[np.ix_(active, active)], B, C)
-    basis = solve_dense_modes(A, mass, modes=count)
-    response = recovery @ basis.modes
-    lhs = A @ basis.modes
-    rhs = (C @ basis.modes + B @ response) * basis.eigenvalues
-    residuals = np.linalg.norm(lhs - rhs, axis=0) / np.linalg.norm(lhs, axis=0)
-    if not np.isfinite(residuals).all() or np.max(residuals) > 1.0e-8:
-        raise ValueError("Reconstructed wet modes fail pressure equilibrium.")
-    p = np.empty_like(basis.modes)
-    p[free] = basis.modes
-    return WetModes(
-        ModalBasis(basis.eigenvalues, p, basis.residual_norms, basis.metadata), response, residuals
-    )
+    if np.shape(ground_stiffness) != (2,):
+        raise ValueError("Use two nonnegative base stiffnesses.")
+    fluid = FourierAnnulus(pressure, density=density, sound_speed=sound_speed,
+                           harmonic=harmonic, inner=inner, outer=outer)
+    translations = ("radial", "tangential")
+    for side, k in zip(("inner", "outer"), ground_stiffness):
+        for end in ("bottom", "top"):
+            fluid.fix(side, at=end, components="slope")
+        fluid.spring(side, at="bottom", components=translations, stiffness=k)
+    fluid.spring("inner", to="outer", at="bottom", components=translations, stiffness=link_stiffness)
+    return fluid.solve_modes(modes=modes, max_free_dofs=max_free_dofs)

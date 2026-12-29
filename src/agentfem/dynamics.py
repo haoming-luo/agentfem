@@ -21,7 +21,7 @@ from ._component_modes import ModalComponent, solve_component_modes
 from ._dynamics_flow import AxialFlowSpectrum, axial_flow_spectrum
 from ._dynamics_generalized import GeneralizedHistory, UnilateralStop, generalized_response
 from ._dynamics_acoustic import (
-    CylindricalShell, WetModes, condense_massless_structure, cylindrical_shell_modes,
+    CylindricalShell, FourierAnnulus, WetModes, condense_massless_structure, cylindrical_shell_modes,
     fourier_pressure_operators,
 )
 from ._modal_search import search_modes
@@ -594,6 +594,19 @@ def transverse_bar_residual(displacement, *, axial_rigidity, initial_axial=None)
     return operators.from_ufl(work, name="transverse_bar", role="residual")
 
 
+def _dense_eigh(stiffness, mass):
+    try:
+        from scipy.linalg import eigh
+
+        return eigh(stiffness, mass, check_finite=True)
+    except ImportError:
+        chol = np.linalg.cholesky(mass)
+        transformed = np.linalg.solve(chol, stiffness)
+        transformed = np.linalg.solve(chol, transformed.T).T
+        eigenvalues, reduced = np.linalg.eigh(transformed)
+        return eigenvalues, np.linalg.solve(chol.T, reduced)
+
+
 def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasis:
     """Solve a small dense symmetric generalized eigenproblem.
 
@@ -601,27 +614,29 @@ def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasi
     tests. Distributed finite-element modes use the SLEPc-backed modal Step.
     """
 
+    from ._modal import _checked_residuals, _relative_residuals, _symmetric
+
+    if np.iscomplexobj(stiffness) or np.iscomplexobj(mass):
+        raise ValueError("Dense modal reference requires real stiffness and mass.")
     stiffness = np.asarray(stiffness, dtype=float)
     mass = np.asarray(mass, dtype=float)
-    if stiffness.ndim != 2 or stiffness.shape[0] != stiffness.shape[1]:
+    if stiffness.ndim != 2 or not stiffness.size or stiffness.shape[0] != stiffness.shape[1]:
         raise ValueError("stiffness must be a square matrix.")
     if mass.shape != stiffness.shape:
         raise ValueError("mass must match stiffness shape.")
     if not np.all(np.isfinite(stiffness)) or not np.all(np.isfinite(mass)):
         raise ValueError("stiffness and mass must contain only finite values.")
-    if not np.allclose(stiffness, stiffness.T) or not np.allclose(mass, mass.T):
+    if not _symmetric(stiffness) or not _symmetric(mass):
         raise ValueError("Dense modal reference requires symmetric stiffness and mass.")
-    try:
-        from scipy.linalg import eigh
-
-        eigenvalues, vectors = eigh(stiffness, mass, check_finite=True)
-    except ImportError:
-        chol = np.linalg.cholesky(mass)
-        transformed = np.linalg.solve(chol, stiffness)
-        transformed = np.linalg.solve(chol, transformed.T).T
-        eigenvalues, reduced = np.linalg.eigh(transformed)
-        vectors = np.linalg.solve(chol.T, reduced)
-    positive = eigenvalues > max(1.0, float(np.max(np.abs(eigenvalues)))) * 1.0e-12
+    eigenvalues, vectors = _dense_eigh(stiffness, mass)
+    # Compare each modal energy with its own cancellation scale. A stiff,
+    # unrelated degree of freedom must not erase a soft positive mode.
+    positive = eigenvalues > 0
+    small = positive & (eigenvalues <= np.max(np.abs(eigenvalues)) * 1.0e-12)
+    if np.any(small):
+        amplitudes = np.abs(vectors[:, small])
+        scale = np.sum(amplitudes * (np.abs(stiffness) @ amplitudes), axis=0)
+        positive[small] = eigenvalues[small] > scale * 1.0e-12
     eigenvalues = eigenvalues[positive]
     vectors = vectors[:, positive]
     cluster_tolerance = 1.0e-8
@@ -640,26 +655,34 @@ def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasi
         )
         eigenvalues = eigenvalues[:selected_modes]
         vectors = vectors[:, :selected_modes]
+    limit = ModalSolveInfo.residual_tolerance
+    raw = _relative_residuals(stiffness @ vectors, (mass @ vectors) * eigenvalues)
+    reciprocal = bool(positive.all() and np.isfinite(raw).all() and np.any(raw > limit))
+    if reciprocal:
+        # An SPD pencil has the same eigenvectors in reverse order for M x = μ K x.
+        # Its largest roots resolve low bending modes hidden by very stiff modes.
+        # Never use the reciprocal problem to drop rigid or negative modes.
+        inv, basis = _dense_eigh(mass, stiffness)
+        if not np.all(np.isfinite(inv) & (inv > 0)):
+            raise ValueError("Expected finite positive reciprocal eigenvalues.")
+        spectrum = 1. / inv[::-1]
+        selection_complete = selected_clusters_are_complete(
+            spectrum, range(len(eigenvalues)), relative_tolerance=cluster_tolerance
+        )
+        eigenvalues = spectrum[:len(eigenvalues)]
+        vectors = basis[:, ::-1][:, :len(eigenvalues)] * np.sqrt(eigenvalues)
+        if not np.allclose(vectors.T @ mass @ vectors, np.eye(len(eigenvalues)), rtol=0, atol=limit):
+            raise ValueError("Reciprocal modes are not mass orthonormal.")
     vectors, anchors = _orient_dense_modes(vectors)
-    residuals = np.asarray(
-        [
-            np.linalg.norm(
-                stiffness @ vectors[:, i] - eigenvalues[i] * mass @ vectors[:, i]
-            )
-            / max(
-                np.finfo(float).tiny,
-                np.linalg.norm(stiffness @ vectors[:, i])
-                + abs(eigenvalues[i]) * np.linalg.norm(mass @ vectors[:, i]),
-            )
-            for i in range(eigenvalues.size)
-        ]
-    )
+    residuals = _checked_residuals(stiffness @ vectors, (mass @ vectors) * eigenvalues, limit=limit)
     return ModalBasis(
         eigenvalues,
         vectors,
         residuals,
         {
             "solver": "dense_reference",
+            "reciprocal_pencil": reciprocal,
+            "initial_max_residual": float(raw.max(initial=0.)),
             "residual_definition": "relative_backward_error",
             "orientation_convention": "largest_component_positive",
             "orientation_anchor_dofs": anchors,
@@ -773,6 +796,7 @@ __all__ = [
     "AxialFlowSpectrum",
     "axial_flow_spectrum",
     "CylindricalShell",
+    "FourierAnnulus",
     "WetModes",
     "condense_massless_structure",
     "cylindrical_shell_modes",

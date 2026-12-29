@@ -666,6 +666,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `field_extrema(field, *, magnitude: bool = False, location: bool = False) -> dict[str, object]` | Return MPI-global field extrema, optionally with physical locations. |
 | function | `free_body_resultant(*, boundary_tractions = (), body_forces = (), about) -> ForceMomentResultant` | Integrate boundary and volume forces into one free-body resultant. |
 | function | `external_force_resultant(problem)` | Return the MPI-global resultant of a static problem's assembled load. |
+| function | `nodal_loads(load)` | Return the unconstrained load per owned node, in local DOF order. |
 | function | `integral(expression, *, measure = ufl.dx, comm = None)` | Return the global integral of a scalar, vector, or tensor expression. |
 | function | `l2_norm(expression, *, measure = ufl.dx, comm = None) -> float` | Return ``sqrt(integral(inner(value, value)))`` globally. |
 | function | `probe(field, *, at, padding: float = 1e-10)` | Return one scalar, vector, or tensor field value at a physical point. |

@@ -51,6 +51,25 @@ and a continuous nodal coefficient. Compare support power before interpreting
 a small temperature error. The original hybrid solid and the conforming
 diagnostic are separate runs.
 
+## Review a project and its distributed copy
+
+Run `python -m validation.cast3m.audit_library --projects DIR_A DIR_B` on
+directories containing a case or their immediate project folders. Select
+one revision per name. The report separates import-qualified calls from
+receiver methods; neither is proof of a call at runtime. Investigate
+single-use APIs, repeated blocks and local numerical work using the
+[five review questions](../../docs/reference/benchmark_architecture.md).
+Do not merge independent references into production helpers.
+
+Run `python -m validation.cast3m.audit_library SITE/benchmarks --distribution`
+on the bilingual download library. The stricter check is for this library's
+self-contained projects: explicit run, independent claim and publication;
+no private imports, benchmark delegation, direct vector management or
+checks erased by Python optimization. Check the manifest, code and ZIP
+together. Media-only entries are counted separately. This is a static
+screen: unpack and run against the identified wheel before delivery.
+Report physical acceptance and migration differences separately.
+
 ## Add a batch
 
 1. Pin the input and identify the physical family. Record analysis route,

@@ -93,13 +93,10 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     if (method not in sizes or hz.shape != (sizes[method],) or not np.isfinite(hz).all()
             or hz.min() < 0 or np.any(np.diff(hz) <= 0)):
         raise ValueError("Check method and count/order of non-negative frequencies_hz.")
-    # Cancellation at a nominal zero scales with the operator, not the entry.
-    # K and M have different units; neither can set a floor for the other.
+    from ._modal import _checked_residuals, _relative_residuals, _symmetric
     symmetry_tolerance = 1.e-12
     for name, matrix in (("stiffness", K), ("mass", M)):
-        if (np.iscomplexobj(matrix) or not np.isfinite(matrix).all()
-                or np.max(np.abs(matrix - matrix.T), initial=0.)
-                > symmetry_tolerance * np.max(np.abs(matrix), initial=0.)):
+        if not _symmetric(matrix, rtol=symmetry_tolerance):
             raise ValueError(f"Real finite symmetric {name} required.")
     Z = None
     if relations is not None:
@@ -135,21 +132,33 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     X /= np.sqrt(np.sum(X*(M@X), axis=0))
     if not np.allclose(X.T@M@X, np.eye(k), atol=1.e-6):
         raise ValueError("Search returned duplicate or non-orthogonal modes; adjust shifts.")
-    A, B = K@X, (M@X)*vals
-    # Scale each pair before squaring. An undefined residual must fail too.
-    scale = np.maximum(np.max(np.abs(A), axis=0), np.max(np.abs(B), axis=0))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        A, B = A/scale, B/scale
-        res = np.linalg.norm(A-B, axis=0)/(np.linalg.norm(A, axis=0)+np.linalg.norm(B, axis=0))
     limit = ModalSolveInfo.residual_tolerance
-    failed = np.flatnonzero(~np.isfinite(res) | (res > limit))
-    if failed.size:
-        i = failed[0]
-        raise ValueError(f"Search mode {i+1} has invalid relative residual {res[i]:.6g} "
-                         f"(limit {limit:g}).")
+    KX, MX = K @ X, M @ X
+    corrections = {}
+    if method == "interval":
+        # GVX bisection can lose relative accuracy at the low end of a wide
+        # spectrum. Re-evaluate on the SAME vectors, only within roundoff at
+        # the largest coordinate Rayleigh scale. Never change the search band.
+        raw = _relative_residuals(KX, MX * vals)
+        if np.any(raw > limit):
+            scale = np.max(np.abs(K.diagonal() / M.diagonal()))
+            bound = len(K) * np.finfo(float).eps * scale
+            for i in np.flatnonzero(np.isfinite(raw) & (raw > limit)):
+                value = (X[:, i] @ KX[:, i]) / (X[:, i] @ MX[:, i])
+                if (np.isfinite(bound) and abs(value - vals[i]) <= bound
+                        and shifts[0] < value <= shifts[1]):
+                    corrections[str(i + 1)] = {"eigenvalue": float(vals[i]), "residual": float(raw[i])}
+                    vals[i] = value
+    res = _checked_residuals(KX, MX * vals, limit=limit)
+    if corrections:
+        order = np.argsort(vals)
+        vals, X, res = vals[order], X[:, order], res[order]
+        corrections = {str(j + 1): corrections[str(i + 1)] for j, i in enumerate(order)
+                       if str(i + 1) in corrections}
     modes = np.zeros((n, k))
     modes[free] = X if Z is None else Z@X
     modes, _ = _orient_dense_modes(modes)
     return ModalBasis(vals, modes, res, {"method": method, "frequencies_hz": hz.tolist(),
                       "reduced_size": len(K), "residual_definition": "projected_relative",
+                      "before_rayleigh_refinement": corrections,
                       "residual_tolerance": limit, "symmetry_relative_tolerance": symmetry_tolerance})

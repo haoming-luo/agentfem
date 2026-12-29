@@ -36,6 +36,7 @@ from agentfem._task_discovery import task_record
     ("mixed-heat", ("混合高阶导热", "mixed quadratic conduction")),
     ("crack-integrals", ("裂尖应力强度因子", "J integral")),
     ("modal-band", ("分频段模态", "hex20")),
+    ("wet-modes", ("环腔声固耦合", "wet modes")),
     ("restart", ("中断后怎么续跑", "checkpoint")),
     ("mass-sensitivity", ("板料损伤起点", "质量缩放", "damage onset", "mass scaling")),
 ])
