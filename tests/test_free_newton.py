@@ -37,3 +37,23 @@ def test_free_newton_domain_checks():
             solve_free_newton(solvers.newton(),initial=[0],free=indices,assemble=singular)
     with pytest.raises(RuntimeError,match="supports"):
         solve_free_newton(solvers.newton(),initial=[0],free=[0],assemble=singular)
+
+
+def test_work_search_is_not_a_convergence_criterion():
+    def assemble(x):
+        a, b = x
+        return np.array([a-1., b-4*a*a]), np.array([[1., 0.], [-8*a, 1.]]), x.copy()
+
+    opts = dict(initial=[0., 0.], free=[0, 1], assemble=assemble)
+    standard = solvers.NewtonSolverOptions(minimum_step_length=1.)
+    x, rejected = solve_free_newton(standard, **opts)
+    assert not rejected.converged
+    np.testing.assert_array_equal(x, 0.)
+    work = solvers.NewtonSolverOptions(line_search="directional_work", minimum_step_length=1.)
+    x, accepted = solve_free_newton(work, **opts)
+    # First step zeroes directional work but increases residual from 1 to 4.
+    assert accepted.converged and accepted.iterations == 2
+    np.testing.assert_allclose(x, [1., 4.])
+    for method in (work.for_snes, work.for_affine_reduction):
+        with pytest.raises(NotImplementedError, match="directional_work"):
+            method()

@@ -42,25 +42,59 @@ def _stiffness(trial, test, rigidities, name, *, reduction=1., data=None):
             "dof_order": ["Ux", "Uy", "Rz"], **(data or {})})
 
 
-def planar_frame_operator(trial, test, *, rigidities, name="K_frame"):
-    """Timoshenko stiffness on any 2D polyline with continuous P1 (Ux, Uy, Rz).
+def planar_frame_operator(trial, test, *, rigidities, theory="timoshenko", name="K_frame"):
+    """Frame stiffness on any 2D polyline with continuous P1 (Ux, Uy, Rz).
 
     Supply positive (EA, GA_s, EI) including the effective shear area. All
     rotations in radians; tangent follows each cell, not a fixed global axis.
+    For theory="euler_bernoulli" supply (EA, EI) and use Hermite bending.
     """
     _check(trial, test)
+    if theory == "euler_bernoulli":
+        from .line_shell import _coordinate, _kinematics
+        from ..backends._coefficients import live_scalars
+
+        values = np.asarray(rigidities, dtype=float)
+        if values.shape != (2,) or not np.isfinite(values).all() or np.any(values <= 0):
+            raise ValueError("Supply positive finite EA and EI.")
+        EA, EI = live_scalars(trial, *values)
+        x = _coordinate(trial.ufl_function_space().mesh)
+        _, _, e, k = _kinematics(trial, x, False)
+        _, _, de, dk = _kinematics(test, x, False)
+        return OperatorForm(
+            name=name, kind="planar_frame", family="elastic_beam", role="matrix",
+            expression=(EA*e[0]*de[0] + EI*k[0]*dk[0])*ufl.dx(degree=2),
+            metadata={"rigidities": values.tolist(), "rigidity_order": ["EA", "EI"],
+                      "theory": theory, "dof_order": ["Ux", "Uy", "Rz"]})
+    if theory != "timoshenko":
+        raise ValueError("Select timoshenko or euler_bernoulli.")
     return _stiffness(trial, test, rigidities, name)
 
 
-def planar_frame_load(test, *, on, force=(0., 0.), moment=0., name="frame_load"):
-    """Apply the given global (Fx, Fy) and CCW couple at each selected end."""
+def planar_frame_load(test, *, on=None, at=None, force=(0., 0.), moment=0., name="frame_load"):
+    """Apply the given global (Fx, Fy) and CCW couple at selected ends or vertices."""
     domain = _check(test, test)
-    if not isinstance(on, BoundaryRegion) or on.domain is not domain:
-        raise ValueError("Select an end boundary on the frame mesh.")
+    if (at is None) == (on is None):
+        raise ValueError("Choose either an end boundary or vertex coordinates.")
     if np.shape(force) != (2,) or np.ndim(moment) or not np.isfinite([*force, moment]).all():
         raise ValueError("Specify a finite two-component force and scalar moment.")
-    require_facet_tags(on.facet_tags, int(on.tag), comm=domain.comm)
     wrench = list(map(float, (*force, moment)))
+    if at is not None:
+        from .._nodal import nodal_selection
+        selected = nodal_selection(at=at)
+        space, indices = selected._bind_space(test.ufl_function_space())
+        load = fem.Function(space)
+        rows = [i for i in indices if i >= 0]
+        load.x.array.reshape(-1, 3)[rows] = wrench
+        load.x.scatter_forward()
+        return OperatorForm(name=name, kind="planar_frame_load", role="vector",
+                            family="elastic_beam",
+                            expression=ufl.dot(test, load)*ufl.dP(domain=domain),
+                            metadata={"force": wrench[:2], "moment": wrench[2],
+                                      "vertices": selected.summary()})
+    if not isinstance(on, BoundaryRegion) or on.domain is not domain:
+        raise ValueError("Select an end boundary on the frame mesh.")
+    require_facet_tags(on.facet_tags, int(on.tag), comm=domain.comm)
     load = fem.Constant(domain, np.asarray(wrench))
     return OperatorForm(name=name, kind="planar_frame_load", role="vector",
                         family="elastic_beam", expression=ufl.dot(test, load)*on.measure,

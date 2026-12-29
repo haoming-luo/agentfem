@@ -2342,6 +2342,8 @@ def implicit_creep_step(
         else:
             selected_bcs.append(item)
     options = newton() if solver_options is None else solver_options
+    if isinstance(options, NewtonSolverOptions):
+        options.require_residual_search()
     r, j = _newton.prepare(residual, jacobian, displacement.value, selected_bcs, options)
     return ImplicitCreepStep(
         name=name,

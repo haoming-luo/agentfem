@@ -11,6 +11,50 @@ import ufl
 from .core import OperatorForm
 
 
+def axial_member_operator(trial, test, *, axial_rigidity, offset=None, name="K_axial"):
+    """Linear truss on affine 3D intervals. Each segment defines its own tangent.
+
+    With a constant global offset from reference line to member, use six
+    components (U, rotation) and a rigid arm. Otherwise use three translations.
+    This contributes axial stiffness only; constrain mechanisms separately.
+    """
+    from ..backends._coefficients import live_scalars
+
+    domain = ufl.domain.extract_unique_domain(trial)
+    element = trial.ufl_function_space().ufl_element()
+    size = 3 if offset is None else 6
+    if (domain.ufl_cargo().topology.dim != 1 or domain.ufl_cargo().geometry.dim != 3
+            or domain.ufl_coordinate_element().embedded_superdegree != 1
+            or trial.ufl_function_space() != test.ufl_function_space()
+            or trial.ufl_shape != (size,) or element.discontinuous
+            or element.family_name != "P" or element.embedded_superdegree != 1):
+        raise ValueError(f"Require {size} continuous P1 components on a 3D line.")
+    ea = float(axial_rigidity)
+    if not np.isfinite(ea) or ea <= 0:
+        raise ValueError("Axial rigidity must be positive and finite.")
+    data = {"axial_rigidity": ea}
+    if offset is not None:
+        from dolfinx import fem
+        arm = np.asarray(offset, dtype=float)
+        if arm.shape != (3,) or not np.isfinite(arm).all():
+            raise ValueError("Provide a finite global offset vector.")
+        data["offset"] = arm.tolist()
+        r = fem.Constant(trial.ufl_function_space().mesh, arm)
+    J = ufl.Jacobian(domain)[:, 0]
+    tangent = J / ufl.sqrt(ufl.dot(J, J))
+
+    def strain(v):
+        center = ufl.as_vector([v[i] for i in range(3)])
+        if offset is not None:
+            rotation = ufl.as_vector([v[i] for i in range(3, 6)])
+            center = center + ufl.cross(rotation, r)
+        return ufl.dot(tangent, ufl.grad(center)*tangent)
+
+    EA, = live_scalars(trial, ea)
+    return OperatorForm(name=name, kind="axial_member", family="elastic_beam", role="matrix",
+                        expression=EA*strain(trial)*strain(test)*ufl.dx, metadata=data)
+
+
 def timoshenko_beam_operator(
     trial,
     test,
@@ -246,4 +290,4 @@ def beam_geometric_stiffness(trial, test, *, frame, axial_force, theory, name="K
 
 __all__ = ["timoshenko_beam_operator", "timoshenko_mass_operator",
            "euler_bernoulli_beam_operator", "euler_bernoulli_mass_operator",
-           "beam_geometric_stiffness"]
+           "beam_geometric_stiffness", "axial_member_operator"]

@@ -1597,6 +1597,8 @@ def small_strain_material_step(
             "Physical-time materials require inspectable strong displacement constraints."
         )
     options = newton() if solver_options is None else solver_options
+    if isinstance(options, NewtonSolverOptions):
+        options.require_residual_search()
     r, j = _newton.prepare(residual, jacobian, displacement.value, bcs, options)
     return SmallStrainMaterialStep(
         name=name,

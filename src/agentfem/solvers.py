@@ -268,9 +268,9 @@ class NewtonSolverOptions:
             "none": None,
             "off": None,
         }.get(selected, selected)
-        if selected not in {None, "backtracking", "basic"}:
+        if selected not in {None, "backtracking", "basic", "directional_work"}:
             raise ValueError(
-                "Newton line_search must be 'backtracking', 'basic', or None."
+                "Newton line_search must be 'backtracking', 'directional_work', 'basic', or None."
             )
         if not _positive_finite(self.line_search_reduction) or self.line_search_reduction >= 1.0:
             raise ValueError("Newton line_search_reduction must lie in (0, 1).")
@@ -278,9 +278,18 @@ class NewtonSolverOptions:
             raise ValueError("Newton minimum_step_length must lie in (0, 1].")
         object.__setattr__(self, "line_search", selected)
 
+    def require_residual_search(self):
+        """Reject direction-based search on providers with a separate nonlinear loop."""
+        if self.line_search == "directional_work":
+            raise NotImplementedError(
+                "AFM-SOLVER-SEARCH: directional_work requires the native residual/tangent "
+                "Newton loop (e.g. small-strain J2) or free section Newton."
+            )
+
     def for_snes(self) -> NonlinearSolverOptions:
         """Translate this policy to the DOLFINx/PETSc SNES path."""
 
+        self.require_residual_search()
         self.linear_solver._require_unmanaged_preconditioner()
         _require_petsc_package(self.linear_solver)
         if self.line_search == "backtracking" and (
@@ -313,6 +322,7 @@ class NewtonSolverOptions:
     def for_affine_reduction(self) -> "AffineNewtonOptions":
         """Translate this policy to the affine-reduction Newton path."""
 
+        self.require_residual_search()
         linear = self.linear_solver
         return AffineNewtonOptions(
             rtol=self.relative_tolerance,
@@ -364,7 +374,13 @@ def newton(
     linear_solver: LinearSolverOptions | None = None,
     error_if_not_converged: bool = True,
 ) -> NewtonSolverOptions:
-    """Create one Newton policy for ordinary and affine-constrained steps."""
+    """Create a Newton policy. Default: residual-norm backtracking.
+
+    Native J2 and free section solves can select line_search="directional_work"
+    to backtrack on absolute residual work along the current Newton direction.
+    Useful when redistributing local forces temporarily raise the global norm.
+    Convergence still requires the original full residual tolerance.
+    """
 
     return NewtonSolverOptions(
         relative_tolerance=relative_tolerance,

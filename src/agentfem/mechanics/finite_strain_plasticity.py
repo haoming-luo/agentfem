@@ -4440,6 +4440,8 @@ def finite_strain_j2_standard_problem(
     if not np.isclose(selected_amplitude(0.0), 0.0):
         raise ValueError("Finite-strain J2 amplitude must start at zero.")
     selected_options = newton() if solver_options is None else solver_options
+    if isinstance(selected_options, NewtonSolverOptions):
+        selected_options.require_residual_search()
     selected_options.linear_solver._require_unmanaged_preconditioner()
     if not bool(getattr(selected_options, "error_if_not_converged", True)):
         raise ValueError(

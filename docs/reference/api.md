@@ -99,6 +99,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `cell_measure(domain, cell_tags = None)` | Create a domain integration measure. |
 | function | `facet_normal(domain)` | Return the outward facet normal for boundary models. |
 | function | `tagged_boundary_measure(domain, marker, tag: int)` | Locate/tag exterior facets and return ``(ds, facet_tags)``. |
+| function | `polyline(points, *, comm = None)` | Open chain of affine intervals. All ranks supply the same ordered 2D/3D points. |
 | function | `from_arrays(*, cells, coordinates, coordinate_element = None, cell_type = None, geometry_degree = 1, comm = None, partitioner = None, ghost_mode = None)` | Create a DOLFINx mesh through explicit topology/geometry keywords. |
 | function | `nodal_selection(**kwargs)` | Select unique physical nodes by source labels or exact coordinates. |
 | function | `split_tetrahedral_seam(*args, **kwargs)` | Split a complete matching Tet4/Tet10 interface without a finite gap. |
@@ -110,6 +111,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `PlanarPatch` | Conforming planar mesh in perimeter order, using zero-based corner IDs. |
 | class | `PolygonPatch(coordinates, cells)` | Serial matching mesh of strictly convex cells with straight sides. |
 | class | `QuadraticPatch` | Physical nodal coordinates, per-cell node maps, and true exterior edges. |
+| function | `circular_arc(start, end, *, center, divisions, center_tolerance = 0.0)` | Coordinates on a minor arc, both ends included, in the given order. |
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
 | function | `generate_graded_gmsh(*, point_tags, size_min, size_max, distance_max, distance_min = 0.0, dimension = 2)` | Generate a mesh graded by distance to synchronized CAD point tags. |
 | class | `CellCompatibility` | One meshio-style source cell mapped to an AgentFEM solver topology. |
@@ -668,6 +670,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `field_extrema(field, *, magnitude: bool = False, location: bool = False) -> dict[str, object]` | Return MPI-global field extrema, optionally with physical locations. |
 | function | `free_body_resultant(*, boundary_tractions = (), body_forces = (), about) -> ForceMomentResultant` | Integrate boundary and volume forces into one free-body resultant. |
 | function | `external_force_resultant(problem)` | Return the MPI-global resultant of a static problem's assembled load. |
+| function | `nodal_actions(stiffness, field, *, at, load = None, tolerance = 1e-10)` | Ordered global nodal actions Ku (or Ku-F) including any rotation block. |
 | function | `integral(expression, *, measure = ufl.dx, comm = None)` | Return the global integral of a scalar, vector, or tensor expression. |
 | function | `l2_norm(expression, *, measure = ufl.dx, comm = None) -> float` | Return ``sqrt(integral(inner(value, value)))`` globally. |
 | function | `probe(field, *, at, padding: float = 1e-10)` | Return one scalar, vector, or tensor field value at a physical point. |
@@ -1395,6 +1398,7 @@ and evidence remain in the linked guides and scientific function reference.
 | --- | --- | --- |
 | function | `geometric_stiffness(target, stress, *, measure = ufl.dx, name = 'KG')` | Return KG with tension-positive stress (compression destabilizes). |
 | class | `PlanarBeam(field, *, frame, axial_rigidity, bending_rigidity, formulation = 'total', transport = 'rigid')` | Small-strain beam in a fixed plane, with finite chord rotation. |
+| function | `axial_member_operator(trial, test, *, axial_rigidity, offset = None, name = 'K_axial')` | Linear truss on affine 3D intervals. Each segment defines its own tangent. |
 | function | `timoshenko_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam') -> OperatorForm` | Build a straight P1/P1 beam's six-channel elastic stiffness. |
 | function | `timoshenko_mass_operator(trial, test, *, frame, line_density, rotary_inertias, name = 'M_beam')` | Consistent mass for the six-DOF Timoshenko beam. |
 | function | `euler_bernoulli_beam_operator(trial, test, *, frame, rigidities, name = 'K_beam')` | Cubic Hermite bending with linear axial displacement and twist. |
@@ -1403,15 +1407,15 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `reissner_mindlin_plate_operator(trial, test, *, bending_rigidity, shear_rigidity, poisson, name = 'K_plate', integration = 'full') -> OperatorForm` | Flat plate with transverse displacement and section slopes, not axial rotations. |
 | function | `plate_mass_operator(trial, test, *, density, thickness, name = 'M_plate')` | Consistent translational and rotary inertia for the same section slopes. |
 | class | `PlanarPipe` | Circular pipe on a polygonal centerline, with optional elbow regions. |
-| function | `planar_frame_operator(trial, test, *, rigidities, name = 'K_frame')` | Timoshenko stiffness on any 2D polyline with continuous P1 (Ux, Uy, Rz). |
-| function | `planar_frame_load(test, *, on, force = (0.0, 0.0), moment = 0.0, name = 'frame_load')` | Apply the given global (Fx, Fy) and CCW couple at each selected end. |
+| function | `planar_frame_operator(trial, test, *, rigidities, theory = 'timoshenko', name = 'K_frame')` | Frame stiffness on any 2D polyline with continuous P1 (Ux, Uy, Rz). |
+| function | `planar_frame_load(test, *, on = None, at = None, force = (0.0, 0.0), moment = 0.0, name = 'frame_load')` | Apply the given global (Fx, Fy) and CCW couple at selected ends or vertices. |
 | function | `dkt_curvature(argument)` | Small-rotation DKT curvature tensor in the ambient 3-D frame. |
 | function | `dkt_pressure(test, *, pressure, normal = None, outward_from = None, name = 'F_pressure')` | Uniform dead pressure on affine DKT triangles, including nodal moments. |
 | function | `laminated_shell_operator(trial, test, *, section, direction, normal = None, outward_from = None, drilling_scale = 1e-06, name = 'K_laminate')` | Small-strain CST + DKT shell with an ordered classical laminate section. |
 | function | `linear_shell_operator(trial, test, *, young, poisson, thickness, shear_correction = 5 / 6, drilling_scale = None, name = 'K_shell')` | Small-rotation, isotropic shell on a 3D midsurface. |
 | function | `linear_shell_mass_operator(trial, test, *, density, thickness, name = 'M_shell')` | Consistent Q1 midsurface mass with isotropic rotational regularization. |
 | function | `elastic_joint(pair, law, *, normal, tangent = None, normal_expansion = 0.0, measure = ufl.dx)` | Constant-frame planar joint, with a pair of displacement traces. |
-| function | `line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric = False, name = 'K_line_shell')` | Elastic planar strip (unit width, free lateral contraction) or full revolution. |
+| function | `line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric = False, layer_radius = False, name = 'K_line_shell')` | Elastic planar strip (unit width, free lateral contraction) or full revolution. |
 | function | `line_shell_load(test, *, traction = None, pressure = None, outward_from = None, on = None, axisymmetric = False, name = 'line_load')` | Global traction or dead pressure per midsurface area, including nodal moments. |
 | function | `plastic_shell(model, *, thickness, layers = 5, local_gradients = False, interpolation = None, thickness_rule = None)` | History-bearing section on a flat XY triangle or four-node quad midsurface. |
 | function | `projected_dilatation(displacement)` | Live div(u) projected to cell constants (T6) or linear functions (Q8). |
@@ -1551,7 +1555,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `direct_solver(*, package: str \| None = None) -> LinearSolverOptions` | Create a direct linear-solver policy without PETSc option names. |
 | class | `NonlinearSolverOptions` | PETSc SNES/KSP policy for nonlinear finite-element solves. |
 | class | `NewtonSolverOptions` | Common Newton policy with explicit backend-specific search boundaries. |
-| function | `newton(*, relative_tolerance: float = 1e-08, absolute_tolerance: float = 1e-09, maximum_iterations: int = 30, line_search: str \| None = 'backtracking', linear_solver: LinearSolverOptions \| None = None, error_if_not_converged: bool = True) -> NewtonSolverOptions` | Create one Newton policy for ordinary and affine-constrained steps. |
+| function | `newton(*, relative_tolerance: float = 1e-08, absolute_tolerance: float = 1e-09, maximum_iterations: int = 30, line_search: str \| None = 'backtracking', linear_solver: LinearSolverOptions \| None = None, error_if_not_converged: bool = True) -> NewtonSolverOptions` | Create a Newton policy. Default: residual-norm backtracking. |
 | class | `NonlinearSolveInfo` | Convergence evidence returned by a PETSc SNES solve. |
 | class | `AffineNewtonOptions` | Newton policy for an affine-reduced nonlinear equilibrium path. |
 | class | `AffineLoadIncrementInfo` | Convergence evidence for one macroscopic load increment. |

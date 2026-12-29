@@ -200,6 +200,7 @@ class FiniteStrainMaterialStep:
             raise TypeError(
                 "Finite-strain history equilibrium requires solvers.newton() options."
             )
+        self.solver_options.require_residual_search()
         if not self.solver_options.error_if_not_converged:
             raise NotImplementedError(
                 "This bounded Step always raises on exhausted increments; non-raising failure mode is not admitted."

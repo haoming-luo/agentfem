@@ -2352,6 +2352,7 @@ class FiniteStrainCohesiveEquilibrium:
             raise TypeError(
                 "FiniteStrainCohesiveEquilibrium requires NewtonSolverOptions."
             )
+        selected_options.require_residual_search()
         self.solver_options = selected_options
         self.control_displacement = control_displacement
         self.reaction = reaction
@@ -2576,6 +2577,7 @@ class FiniteStrainCohesiveKinematicEquilibrium:
             raise ValueError("control_absolute_tolerance must be finite and positive.")
         if bulk_strain_energy is not None and not callable(bulk_strain_energy):
             raise TypeError("bulk_strain_energy must be callable when supplied.")
+        selected_options.require_residual_search()
         self.solver_options = selected_options
         self.control_absolute_tolerance = tolerance
         self.bulk_strain_energy = bulk_strain_energy

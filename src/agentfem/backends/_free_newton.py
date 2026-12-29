@@ -62,7 +62,10 @@ def solve_free_newton(policy, *, initial, free, assemble, compensated=False):
             else:
                 x[free] = base + alpha*du
             candidate = evaluate()
-            if policy.line_search != "backtracking" or candidate.residual_norm < current.residual_norm:
+            decrease = candidate.residual_norm < current.residual_norm
+            if policy.line_search == "directional_work" and abs(du @ r) > 0.:
+                decrease = abs(du @ candidate.residual[0]) < abs(du @ r)
+            if policy.line_search in {None, "basic"} or decrease:
                 return NewtonCorrection(True, step_length=alpha, next_evaluation=candidate)
             alpha *= policy.line_search_reduction
         x[free] = base

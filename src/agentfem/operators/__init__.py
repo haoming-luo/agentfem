@@ -9,7 +9,7 @@ This package gives users K/M/C/F language while keeping weak forms available in
 
 from .geometric import geometric_stiffness
 from .planar_beam import PlanarBeam
-from .beam import (timoshenko_beam_operator, timoshenko_mass_operator,
+from .beam import (axial_member_operator, timoshenko_beam_operator, timoshenko_mass_operator,
                    euler_bernoulli_beam_operator, euler_bernoulli_mass_operator,
                    beam_geometric_stiffness)
 from .plate import reissner_mindlin_plate_operator, plate_mass_operator
@@ -136,6 +136,7 @@ __all__ = [
     "line_shell_operator", "line_shell_load",
     "reissner_mindlin_plate_operator",
     "plate_mass_operator",
+    "axial_member_operator",
     "timoshenko_beam_operator",
     "timoshenko_mass_operator",
     "euler_bernoulli_beam_operator",

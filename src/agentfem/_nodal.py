@@ -55,11 +55,14 @@ class NodalSelection:
         }
 
     def bind(self, target):
-        V = fields.unwrap(target).function_space
+        return self._bind_space(fields.unwrap(target).function_space, displacement=True)
+
+    def _bind_space(self, V, *, displacement=False):
+        """Shared unique owner lookup, including blocks with rotational DOFs."""
         coords = V.tabulate_dof_coordinates()
         n = V.dofmap.index_map.size_local
         bs = V.dofmap.index_map_bs
-        if V.dofmap.bs != bs or bs != V.mesh.geometry.dim:
+        if V.dofmap.bs != bs or (displacement and bs != V.mesh.geometry.dim):
             raise ValueError("AFM-NODE-SPACE: blocked nodal displacement required.")
         from .provenance import collective_call, collective_canonical_record
 

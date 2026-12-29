@@ -55,6 +55,24 @@ def _section(pair, E, nu, t, axisymmetric):
     return E*t*(a+nu*b)/(1-nu**2), E*t*(b+nu*a)/(1-nu**2)
 
 
+def _resultants(field, e, k, E, nu, t, axisymmetric, layer_radius):
+    if not layer_radius:
+        return _section(e, E, nu, t, axisymmetric), _section(k, E, nu, t**3/12., axisymmetric)
+    # At offset z, the circumference ratio q=1+a*z multiplies the volume
+    # and divides hoop strain. Integrate q*(es-z*ks)^2 + 2*nu*(es-z*ks)*
+    # (et-z*kt) + (et-z*kt)^2/q. I is integral(z^2/q) by 3-point Gauss.
+    domain = ufl.domain.extract_unique_domain(field)
+    J = ufl.Jacobian(domain)[:, 0]
+    a = J[1] / (ufl.sqrt(ufl.dot(J, J))*ufl.SpatialCoordinate(domain)[0])
+    H = t**3/12.
+    I = H/(1.-.15*(a*t)**2)
+    C = E/(1.-nu**2)
+    bend = I*(k[1]+a*e[1])
+    N = C*(t*(e[0]+nu*e[1])-a*H*k[0]), C*(t*(e[1]+nu*e[0])+a*bend)
+    M = C*H*(k[0]+nu*k[1]-a*e[0]), C*(nu*H*k[0]+bend)
+    return N, M
+
+
 def _check(trial, test):
     space = trial.ufl_function_space()
     d = space.mesh
@@ -67,22 +85,32 @@ def _check(trial, test):
     return d
 
 
-def _check_radius(d):
+def _check_radius(d, thickness=None):
     from mpi4py import MPI
 
     radii = d.geometry.x[:, 0]
     invalid = np.any(radii < 0.) or np.any(np.all(radii[d.geometry.dofmaps[0]] == 0., axis=1))
+    if thickness is not None:
+        ends = d.geometry.x[d.geometry.dofmaps[0], :2]
+        chord = ends[:, 1]-ends[:, 0]
+        nearest = ends[:, :, 0].min(axis=1) + .5*(1-np.sqrt(.6))*abs(chord[:, 0])
+        bad = 2*nearest*np.linalg.norm(chord, axis=1) <= thickness*abs(chord[:, 1])
+        if d.comm.allreduce(bool(bad.any()), op=MPI.LOR):
+            raise ValueError("Nonpositive layer radius at a meridian quadrature station.")
     if d.comm.allreduce(bool(invalid), op=MPI.LOR):
         raise ValueError("Shell radius must be nonnegative and cannot vanish along a full element.")
 
 
 def line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric=False,
-                        name="K_line_shell"):
+                        layer_radius=False, name="K_line_shell"):
     """Elastic planar strip (unit width, free lateral contraction) or full revolution.
 
     Nodal unknowns: two translations then in-plane rotation. Radii are x[0].
     Moments use the local normal (tangent_y, -tangent_x). Use
     symmetry-compatible constraints on the axis. No shear deformation.
+    For revolution, layer_radius=True uses each fibre's circumference in
+    both hoop strain and virtual work (3 thickness points, straight facets).
+    Pressure remains on the midsurface. The default uses thin-shell radii.
     """
     from ..backends._coefficients import live_scalars
 
@@ -91,15 +119,18 @@ def line_shell_operator(trial, test, *, young, poisson, thickness, axisymmetric=
     if (not isinstance(axisymmetric, bool) or not np.isfinite([E, nu, t]).all()
             or min(E, t) <= 0 or not -1 < nu < .5):
         raise ValueError("Require positive finite E and thickness, -1 < nu < .5 and a boolean axisymmetry.")
+    if not isinstance(layer_radius, bool) or (layer_radius and not axisymmetric):
+        raise ValueError("layer_radius is a boolean option for shells of revolution only.")
     if axisymmetric:
-        _check_radius(d)
+        _check_radius(d, t if layer_radius else None)
     data = dict(young=E, poisson=nu, thickness=t, axisymmetric=axisymmetric)
+    if layer_radius:
+        data["layer_radius"] = True
     E, nu, t = live_scalars(trial, E, nu, t)
     xi = _coordinate(d)
     _, _, e, k = _kinematics(trial, xi, axisymmetric)
     _, _, de, dk = _kinematics(test, xi, axisymmetric)
-    N = _section(e, E, nu, t, axisymmetric)
-    M = _section(k, E, nu, t**3/12., axisymmetric)
+    N, M = _resultants(trial, e, k, E, nu, t, axisymmetric, layer_radius)
     factor = 2*pi*ufl.SpatialCoordinate(d)[0] if axisymmetric else 1.
     density = sum(N[i]*de[i]+M[i]*dk[i] for i in range(2))
     return OperatorForm(name=name, kind="line_shell", role="matrix", family="elastic_shell",

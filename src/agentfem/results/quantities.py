@@ -675,6 +675,34 @@ def _external_force_evidence(problem, *, nodal_loads=None):
     return global_values.reshape(shape), magnitude
 
 
+def nodal_actions(stiffness, field, *, at, load=None, tolerance=1e-10):
+    """Ordered global nodal actions Ku (or Ku-F) including any rotation block.
+
+    Evaluate before elimination; at a shared node this sums incident members.
+    Only Ku-F on restrained DOFs is a support reaction. Collective on the field.
+    """
+    from .._nodal import nodal_selection
+    solution = field_api.unwrap(field)
+    space = solution.function_space
+    if (space.ufl_element().family_name != "P" or space.ufl_element().discontinuous
+            or any(a.ufl_function_space() != space for a in stiffness.expression.arguments())
+            or stiffness.role != "matrix"):
+        raise ValueError("Expected a stiffness on the same continuous nodal field.")
+    _, indices = nodal_selection(at=at, tolerance=tolerance)._bind_space(space)
+    solution.x.scatter_forward()
+    form = ufl.action(stiffness.expression, solution)
+    if load is not None:
+        if load.role != "vector" or load.expression.arguments() != form.arguments():
+            raise ValueError("Supply a force on the same test space.")
+        form -= load.expression
+    rows = _owned_loads(form, space).reshape(-1, space.dofmap.index_map_bs)
+    local = np.zeros((len(indices), rows.shape[1]))
+    for j, i in enumerate(indices):
+        if i >= 0:
+            local[j] = rows[i]
+    return space.mesh.comm.allreduce(local)
+
+
 def _owned_loads(expression, space):
     from dolfinx import has_petsc
     if not has_petsc:

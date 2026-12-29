@@ -48,6 +48,28 @@ def _arc(start, end, center, n):
         yield np.array([origin[0]+cos(w)*x+sin(w)*tx, origin[1]+cos(w)*y+sin(w)*ty])
 
 
+def circular_arc(start, end, *, center, divisions, center_tolerance=0.):
+    """Coordinates on a minor arc, both ends included, in the given order.
+
+    For rounded CAD dimensions allow a centre shift up to center_tolerance
+    (length units) along the chord. A diameter needs an intermediate point.
+    """
+    points = np.asarray([start, end, center], dtype=float)
+    if (points.shape != (3, 2) or not np.isfinite(points).all()
+            or not isinstance(divisions, (int, np.integer)) or isinstance(divisions, bool)
+            or divisions < 1 or not np.isfinite(center_tolerance) or center_tolerance < 0):
+        raise ValueError("Supply finite planar points, positive divisions and nonnegative tolerance.")
+    a, b, o = points
+    d = b-a
+    length = hypot(*d)
+    tol = 64*np.finfo(float).eps*np.max(abs(points))
+    if length <= tol or abs(np.array([-d[1], d[0]]) @ (o-a)) <= length*tol:
+        raise ValueError("Arc requires distinct ends and a noncollinear center.")
+    if abs(d @ ((a+b)/2-o)) > length*(center_tolerance+tol):
+        raise ValueError("Center correction exceeds center_tolerance.")
+    return np.array([*_arc(a, b, o, divisions), b])
+
+
 def _stitch(xy, inner, outer):
     # Local shortest diagonal works for different numbers of edges per ring.
     i = j = 0

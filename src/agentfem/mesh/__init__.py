@@ -23,7 +23,7 @@ from .mapped import (
     mapped_grid, rectangular_surface, triangle_grid_connectivity,
     quarter_cylinder_grid, split_rectangle,
 )
-from .planar import PlanarPatch, PolygonPatch, QuadraticPatch
+from .planar import PlanarPatch, PolygonPatch, QuadraticPatch, circular_arc
 from .honeycomb import reentrant_honeycomb
 from .grading import generate_graded_gmsh
 from . import formats
@@ -1358,6 +1358,29 @@ def _coordinate_tolerance(domain) -> float:
         return 1.0e-12
     span = global_max - global_min
     return max(1.0, span) * 1.0e-12
+
+
+def polyline(points, *, comm=None):
+    """Open chain of affine intervals. All ranks supply the same ordered 2D/3D points."""
+    from ..provenance import collective_call, collective_canonical_record
+
+    comm = MPI.COMM_WORLD if comm is None else comm
+
+    def validate():
+        xy = np.asarray(points, dtype=float)
+        if (xy.ndim != 2 or xy.shape[1] not in (2, 3) or len(xy) < 2
+                or not np.isfinite(xy).all() or np.any(np.all(np.diff(xy, axis=0) == 0, axis=1))):
+            raise ValueError("Supply an ordered polyline without zero-length edges.")
+        return xy
+
+    xy = collective_call(validate, comm=comm, label="Polyline coordinates")
+    if comm.size > 1:
+        collective_canonical_record({"points": xy.tolist()}, comm=comm, label="Polyline coordinates")
+    j = np.arange(len(xy)-1)
+    edges = np.column_stack((j, j+1))
+    return from_arrays(coordinates=xy if not comm.rank else xy[:0],
+                       cells=edges if not comm.rank else edges[:0], cell_type="interval",
+                       comm=comm, ghost_mode="shared_facet")
 
 
 def from_arrays(*, cells, coordinates, coordinate_element=None, cell_type=None,

@@ -27,6 +27,7 @@ class LineShellSection:
     axial_force: float | None = None
     bending_moment: float | None = None
     equilibrated_stress: float | None = None
+    surface_stress: tuple[float, float] | None = None
 
 
 def _incident(space, at, toward, tol):
@@ -80,6 +81,10 @@ def line_shell_section(stiffness, field, *, at, toward, layer, load=None, tolera
     (b,-a). Layer is the signed fraction of half-thickness, from -1 to +1.
     Numbering does not determine the chosen side. On a shell of revolution,
     give coordinates in (radius, height); the vertex must be off the axis.
+
+    surface_stress uses the physical midsurface measure (radius weighted for
+    revolution). For layer_radius=True end forces and moments are returned
+    but the classical linear stress reconstruction is not applicable.
 
     Supply the matching line_shell_load to also recover end force and moment
     per unit width by virtual work. No point loads are subtracted. Collective
@@ -150,17 +155,29 @@ def line_shell_section(stiffness, field, *, at, toward, layer, load=None, tolera
         hoop_e = (u[0, 0]+x*h*du[0]+delta*normal[0])/r
         hoop_k = tangent[0]*slope/r
     offset = .5*t*layer
-    strains = (du @ tangent-offset*curvature, hoop_e-offset*hoop_k)
+    hoop = hoop_e-offset*hoop_k
+    if data.get("layer_radius"):
+        ratio = 1.+offset*normal[0]/r
+        if np.any(ratio <= 0.):
+            raise ValueError("Nonpositive layer radius in section recovery.")
+        hoop = hoop/ratio
+    strains = (du @ tangent-offset*curvature, hoop)
     stresses = np.column_stack(np.broadcast_arrays(*_section(strains, E, nu, 1., ax)))
     # Endpoint row of the linear mass inverse times the Gauss load vector.
     projected = (.5*weights*(1-3*gauss)) @ stresses[1:]
+    surface = projected
+    if ax:
+        shape = np.column_stack((1-x[1:], x[1:]))
+        weighted = shape.T * (weights*r[1:])
+        surface = np.linalg.solve(weighted @ shape, weighted @ stresses[1:])[0]
     force = moment = balanced = None
     if load is not None:
         actions = _end_work(stiffness, load, solution, selected)
         width = 2*np.pi*points[0, 0] if ax else 1.
         force = float(-(actions[:2] @ tangent)/width)
         moment = float(actions[2]/width)
-        balanced = force/t - 6*layer*moment/t**2
+        if not data.get("layer_radius"):
+            balanced = force/t - 6*layer*moment/t**2
     return LineShellSection(float(layer), tuple(normal), tuple(u[0]), float(curvature[0]),
                             tuple(x[1:]), tuple(map(tuple, stresses[1:])), tuple(projected),
-                            tuple(stresses[0]), force, moment, balanced)
+                            tuple(stresses[0]), force, moment, balanced, tuple(surface))

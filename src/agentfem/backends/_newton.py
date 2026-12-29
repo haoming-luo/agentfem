@@ -204,6 +204,13 @@ def correction_direction(tangent, bcs, rhs, options, free, *, plan=None):
     return _petsc_direction(tangent, bcs, rhs, options)
 
 
+def _work(rhs, direction):
+    if isinstance(rhs, np.ndarray):
+        return abs(float(rhs @ direction))
+    # Owned entries only; PETSc's linear correction is distributed like rhs.
+    return abs(rhs.comm.tompi4py().allreduce(float(rhs.array_r @ direction)))
+
+
 def attempt(solution, residual, tangent, bcs, options, *, update=None, report=None,
             translation=None, convergence_limit=None, shared_plan=None):
     """Solve on the current Dirichlet manifold; the owner accepts or restores state."""
@@ -228,6 +235,9 @@ def attempt(solution, residual, tangent, bcs, options, *, update=None, report=No
             tail = translation.tail.x.array
             base_tail = tail.copy()
         alpha = 1.
+        work = options.line_search == "directional_work"
+        initial = _work(current.residual, direction) if work else current.residual_norm
+        trials = 0
         while alpha + 1.e-15 >= options.minimum_step_length:
             x[:] = base
             if translation is not None:
@@ -238,11 +248,21 @@ def attempt(solution, residual, tangent, bcs, options, *, update=None, report=No
             if options.line_search in {None, "basic"}:
                 return NewtonCorrection(True)
             trial = evaluate()
-            if np.isfinite(trial.residual_norm) and trial.residual_norm < current.residual_norm:
+            trials += 1
+            merit = _work(trial.residual, direction) if work else trial.residual_norm
+            if np.isfinite(trial.residual_norm) and (merit < initial or
+                    (work and initial == 0. and trial.residual_norm < current.residual_norm)):
                 return NewtonCorrection(True, step_length=alpha, next_evaluation=trial)
             release(trial.residual)
             alpha *= options.line_search_reduction
-        return NewtonCorrection(False, step_length=0., rejection_reason="line search could not reduce residual")
+        x[:] = base
+        if translation is not None:
+            tail[:] = base_tail
+        solution.x.scatter_forward()
+        label = "directional work" if work else "residual"
+        return NewtonCorrection(False, step_length=0., rejection_reason=(
+            f"line search could not reduce {label}: initial={initial:.6g}, "
+            f"last={merit:.6g}, trials={trials}"))
 
     with correction_plan(options, shared_plan) as plan:
         return run_newton_attempt(options, evaluate=evaluate, correct=correct,

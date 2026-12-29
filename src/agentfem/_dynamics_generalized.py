@@ -269,6 +269,7 @@ def generalized_response(
             raise ValueError(
                 "Supply NewtonSolverOptions only for the nonlinear Newmark corrector."
             )
+        solver_options.require_residual_search()
 
     def initial(value, name):
         return np.zeros(size) if value is None else _vector(value, name, size)
