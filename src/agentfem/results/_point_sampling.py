@@ -8,11 +8,11 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 import numpy as np
-from dolfinx import geometry as geometry_api
 from mpi4py import MPI
 
 from .. import _mpi_collectives, fields as field_api
 from ..provenance import collective_call
+from ._point_location import locate_owned
 from .core import _finite_array
 
 
@@ -77,25 +77,10 @@ def _require_collective_points(points: np.ndarray, comm) -> None:
 
 def _locate(domain, coordinates, selected_padding, selected_missing):
     comm = domain.comm
-    point_count = len(coordinates)
-    topology = domain.topology
-    owned_count = int(topology.index_map(topology.dim).size_local)
-
-    def locate_owned():
-        local_cells = np.full(point_count, -1, dtype=np.int32)
-        if owned_count and point_count:
-            owned = np.arange(owned_count, dtype=np.int32)
-            tree = geometry_api.bb_tree(domain, topology.dim, padding=selected_padding, entities=owned)
-            candidates = geometry_api.compute_collisions_points(tree, coordinates)
-            hits = geometry_api.compute_colliding_cells(domain, candidates, coordinates)
-            # An empty point has no links, so skipping its repeated offset
-            # leaves the same interval for each nonempty point.
-            found = np.diff(hits.offsets) > 0
-            if found.any():
-                local_cells[found] = np.minimum.reduceat(hits.array, hits.offsets[:-1][found])
-        return local_cells
-
-    local_cells = collective_call(locate_owned, comm=comm, label="AFM-POINT-LOCATION")
+    local_cells = collective_call(
+        lambda: locate_owned(domain, coordinates, selected_padding),
+        comm=comm, label="AFM-POINT-LOCATION",
+    )
 
     local_owner = np.where(local_cells >= 0, comm.rank, comm.size).astype(np.int32)
     owner = np.empty_like(local_owner)

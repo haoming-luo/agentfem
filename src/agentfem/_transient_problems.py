@@ -252,12 +252,15 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
         until_step: int | None = None,
         history=(),
         stop_when=None,
+        on_frame=None,
     ):
         """Run central differences, optionally ending on an accepted station.
 
         In serial, stop_when(TimeStep) returns a bool after commit. The event
         closes this solve, unlike a pause at until_step. A callback failure
         does not undo an already accepted station. No checkpoint of callables.
+        on_frame(TimeStep) receives the initial state, every save_every steps
+        and the final accepted station exactly once, even on early termination.
         """
 
         from . import io
@@ -265,9 +268,10 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
 
         if self.stopped_by_event:
             raise RuntimeError("This explicit solve ended at a terminal event.")
-        if stop_when is not None:
-            if not callable(stop_when):
-                raise TypeError("stop_when must be callable.")
+        if stop_when is not None or on_frame is not None:
+            for name, callback in (("stop_when", stop_when), ("on_frame", on_frame)):
+                if callback is not None and not callable(callback):
+                    raise TypeError(f"{name} must be callable.")
             if (type(self)._run_increments is not ExplicitDynamicsStep._run_increments
                     or self.state.u.function_space.mesh.comm.size != 1
                     or self.checkpoint_policy is not None or until_step is not None):
@@ -336,18 +340,23 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
             self.residual, "initialize_accepted_state"
         ):
             self.residual.initialize_accepted_state(time=0.0)
-        _record_transient_history(self, self.completed_steps * self.dt)
+        # Pausing between retained rows must not synthesize a new measurement
+        # or advance a physical monitor twice on the same accepted state.
+        if self.completed_steps == 0 or (self.history_records and
+                self.history_records[-1]["time"] == self.completed_steps * self.dt):
+            _record_transient_history(self, self.completed_steps * self.dt)
+
+        if on_frame is not None:
+            on_frame(time.TimeStep(self.completed_steps, self.completed_steps*self.dt,
+                                   self.steps, should_save=True, should_print=False))
 
         def accept(info, *, checkpoint=True):
             _accept_transient_increment(
                 self, info, reporter, selected_progress, self.state, selected_comm,
-                checkpoint=checkpoint,
+                checkpoint=checkpoint, stop_when=stop_when,
             )
-            if stop_when is not None:
-                decision = stop_when(info)
-                if not isinstance(decision, (bool, np.bool_)):
-                    raise TypeError("stop_when must return a boolean.")
-                self.stopped_by_event = bool(decision)
+            if on_frame is not None and (info.should_save or self.stopped_by_event or info.is_last):
+                on_frame(info if info.should_save else replace(info, should_save=True))
 
         if output is None:
             self._run_increments(stepper, accept, selected_progress)
@@ -1734,6 +1743,7 @@ def _accept_transient_increment(
     comm,
     *,
     checkpoint=True,
+    stop_when=None,
 ) -> None:
     """Record acceptance. A transactional batch publishes its own final station."""
 
@@ -1741,7 +1751,18 @@ def _accept_transient_increment(
     step.accepted_times.append(float(info.time))
     history_every = int(getattr(step, "history_every", 1))
     store_history = info.index % history_every == 0 or info.index == step.steps
-    _record_transient_history(step, info.time, store=store_history)
+    # Do not decide from the previous retained row. An event can make
+    # any accepted station the terminal one, regardless of output cadence.
+    _record_transient_history(step, info.time, store=store_history or stop_when is not None)
+    if stop_when is not None:
+        decision = stop_when(info)
+        if not isinstance(decision, (bool, np.bool_)):
+            raise TypeError("stop_when must return a boolean.")
+        step.stopped_by_event = bool(decision)
+        if step.stopped_by_event:
+            info = replace(info, should_save=True)
+        elif not store_history and step.history_records and step.history_records[-1]["time"] == info.time:
+            step.history_records.pop()
     _report_transient_increment(
         reporter,
         selected_progress,
@@ -1890,6 +1911,10 @@ def _record_transient_history(
             perf_counter() - monitor_started,
         )
     if not store:
+        for request in requests:
+            advance = getattr(request, "advance_transient", None)
+            if advance is not None:
+                advance(step, selected_time)
         return
     for request in requests:
         if not hasattr(request, "evaluate_transient"):

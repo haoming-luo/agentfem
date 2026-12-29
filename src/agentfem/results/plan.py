@@ -12,6 +12,7 @@ from typing import Mapping
 import numpy as np
 
 from .._observations import _require_unmasked
+from . import DynamicHistoryRequest
 from .finite_strain import (
     PeriodicCellHistoryRecorder,
     _aligned_increment_evidence,
@@ -133,12 +134,14 @@ class HistoryRequest:
     def evaluate_transient(self, step, time_value: float) -> float:
         """Evaluate this request after one accepted transient increment."""
 
-        observed = self.evaluate(step, float(time_value))
+        return self._scalar(self.evaluate(step, float(time_value)))
+
+    def _scalar(self, observed):
         _require_unmasked(observed, label=f"Transient history {self.name!r}")
         value = np.asarray(observed)
-        if value.size != 1:
+        if value.size != 1 or value.dtype.kind not in "fiu":
             raise ValueError(
-                f"Transient history {self.name!r} must evaluate to one scalar; "
+                f"Transient history {self.name!r} must evaluate to one scalar (real); "
                 "request one component or define separate named histories."
             )
         selected = float(value.reshape(-1)[0])
@@ -739,6 +742,8 @@ class OutputPlan:
             raise ValueError("OutputPlan.basename must not be empty.")
         object.__setattr__(self, "directory", directory)
         object.__setattr__(self, "requests", tuple(self.requests))
+        if any(isinstance(request, DynamicHistoryRequest) for request in self.requests):
+            raise ValueError("Pass motion histories to a transient step via history=, not an output plan.")
         object.__setattr__(self, "basename", basename)
 
     @property
@@ -1031,9 +1036,32 @@ def probe_history(
     component: int | None = None,
     unit: str | None = None,
     description: str = "",
-) -> ProbeHistoryRequest:
-    """Create a point-probe history for accepted static or transient states."""
+) -> ProbeHistoryRequest | DynamicHistoryRequest:
+    """Create a point-probe history for accepted static or transient states.
 
+    On a fixed motion mesh, use e.g. probe_history("uy", field="U",
+    at=(1., .1), component=1, unit="m") for one named displacement channel.
+    "V" and "A" select velocity and acceleration. Components are zero-based;
+    the interpolation weights are bound once per space. Omit field for the
+    default solution or supply a field callback for saved snapshots.
+    """
+
+    if isinstance(field, str):
+        from numbers import Integral
+        from .core import _finite_array
+
+        if field not in ("U", "V", "A"):
+            raise ValueError("Use field='U', 'V' or 'A' for a motion probe.")
+        if not isinstance(name, str) or not name.strip() or name.strip() == "time":
+            raise ValueError("Supply a history name other than 'time'.")
+        point = _finite_array(at, label="probe_history at=")
+        if point.shape not in ((2,), (3,)):
+            raise ValueError("Supply one 2D or 3D point for a motion history.")
+        if (not isinstance(component, Integral) or isinstance(component, bool)
+                or not 0 <= component < len(point)):
+            raise ValueError("Select one zero-based motion component within the point dimension.")
+        return DynamicHistoryRequest(name.strip(), field, int(component),
+                                     at=tuple(point.tolist()), unit=unit, description=description)
     point = tuple(float(value) for value in np.asarray(at).reshape(-1))
     if not point or not np.all(np.isfinite(point)):
         raise ValueError("probe_history at= must contain finite coordinates.")

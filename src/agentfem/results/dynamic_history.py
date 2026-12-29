@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Compact accepted U/V/A observations and explicit CSV/JSON delivery."""
+"""Compact accepted motion and residual observations and CSV/JSON delivery."""
 
 from dataclasses import dataclass, field
 import json
@@ -20,6 +20,7 @@ class DynamicHistoryRequest:
     at: object = None
     unit: str | None = None
     time_unit: str | None = None
+    description: str = field(default="", kw_only=True)
     _sampling: dict = field(default_factory=dict, compare=False, repr=False)
     _bindings: dict = field(default_factory=dict, compare=False, repr=False)
 
@@ -42,6 +43,7 @@ class DynamicHistoryRequest:
             "component": self.component,
             "unit": self.unit,
             "time_unit": self.time_unit,
+            **({"description": self.description} if self.description else {}),
             "selection": self.nodes.summary()
             if self.nodes is not None
             else {
@@ -50,12 +52,35 @@ class DynamicHistoryRequest:
             },
         }
 
+    def validate_transient(self, step):
+        """Check the station and motion layout before the first increment."""
+        from .. import fields
+
+        state = getattr(step, "state", None)
+        u = fields.unwrap(getattr(state, "u", None))
+        space = getattr(u, "function_space", None)
+        if space is None:
+            raise ValueError("Motion histories require a second-order step.state.")
+        comm = space.mesh.comm
+        if comm.size > 1:
+            from ..provenance import collective_canonical_record
+            collective_canonical_record(self.summary(), comm=comm, label="Dynamic history")
+        value = fields.unwrap(getattr(state, self.variable.lower(), None))
+        dim = space.mesh.geometry.dim
+        valid = (getattr(value, "function_space", None) is space
+                 and value.ufl_shape == (dim,) and space.dofmap.index_map_bs == dim
+                 and (self.at is None or len(self.at) == dim)
+                 and (self.component in ("magnitude", "cumulative_max")
+                      or 0 <= self.component < dim))
+        if not (comm.allreduce(valid, op=MPI.LAND) if comm.size > 1 else valid):
+            raise ValueError("Motion field, point and component must match the displacement dimension.")
+
     def evaluate_transient(self, step, time_value):
         from .. import fields
 
-        value = fields.unwrap(
-            getattr(step.state, {"U": "u", "V": "v", "A": "a"}[self.variable])
-        )
+        value = fields.unwrap(getattr(getattr(step, "state", None), self.variable.lower(), None))
+        if value is None:
+            raise ValueError(f"Motion history {self.name!r} requires step.state.{self.variable.lower()}.")
         if self.nodes is None:
             key = ("spatial", id(value.function_space))
             if key not in self._bindings:
@@ -94,6 +119,101 @@ class DynamicHistoryRequest:
         if not np.isfinite(scalar):
             raise ValueError("AFM-HISTORY-NONFINITE: invalid accepted response.")
         return scalar
+
+
+@dataclass(frozen=True, eq=False)
+class _DynamicResidualHistory:
+    name: str
+    on: object
+    component: int
+    initial: float | None
+    unit: str | None
+    _binding: dict = field(default_factory=dict, init=False, repr=False)
+    description = "Signed boundary residual without inertia; user-specified initial value."
+
+    def summary(self):
+        return dict(kind="dynamic_residual_history", name=self.name, unit=self.unit,
+                    boundary=self.on.name, selection=self.on.selection, tag=int(self.on.tag),
+                    component=self.component, initial=self.initial, description=self.description)
+
+    def validate_transient(self, step):
+        from weakref import ref
+
+        import ufl
+
+        from .._transient_problems import ExplicitDynamicsStep
+        from ..kernel import dofs
+        from ..time.explicit import ExplicitDynamicsIntegrator
+
+        if (type(step) is not ExplicitDynamicsStep
+                or type(step.integrator) is not ExplicitDynamicsIntegrator
+                or step.integrator.state is not step.state):
+            raise ValueError("Boundary residual history requires ordinary central-difference Explicit.")
+        u = step.state.u
+        V = u.function_space
+        comm = V.mesh.comm
+        if comm.size > 1:
+            from ..provenance import collective_canonical_record
+            collective_canonical_record(self.summary(), comm=comm, label="Boundary residual")
+        if not step.completed_steps and self.initial is None:
+            raise ValueError("Supply initial= for the boundary residual; no initial force is assembled.")
+        bs = V.dofmap.index_map_bs
+        valid = (self.on.domain is V.mesh and not V.component() and V.dofmap.bs == bs
+                 and u.ufl_shape == (bs,) and bs == V.mesh.geometry.dim
+                 and V.ufl_element().sobolev_space == ufl.H1 and V.element.interpolation_ident
+                 and self.component < bs)
+        if not comm.allreduce(valid, op=MPI.LAND):
+            raise ValueError("Select a displacement component on a boundary of this mesh.")
+        if not self._binding or self._binding["step"]() is not step:
+            owned = dofs.owned_size(u)
+            ids = dofs.locate_component_dofs(V, self.component, self.on)
+            selected = ids[ids < owned]
+            if not comm.allreduce(len(selected)):
+                raise ValueError("Boundary residual selection has no DOFs.")
+            self._binding.update(step=ref(step), layout=(comm, owned, selected))
+
+    def evaluate_transient(self, step, time_value):
+        if not self._binding or self._binding["step"]() is not step:
+            self.validate_transient(step)
+        comm, owned, ids = self._binding["layout"]
+        if time_value != step.completed_steps * step.dt:
+            raise ValueError("Only the current accepted residual is available.")
+        if not step.completed_steps:
+            return self.initial
+        residual = step.integrator.last_residual_owned
+        # Reduce even on ranks without a boundary DOF or with a broken cache.
+        valid = (isinstance(residual, np.ndarray) and residual.shape == (owned,)
+                 and residual.dtype.kind == "f" and not np.ma.isMaskedArray(residual))
+        local = float(residual[ids].sum()) if valid else np.nan
+        total = comm.allreduce(local) if comm.size > 1 else local
+        if not np.isfinite(total):
+            raise ValueError("Missing, mismatched or non-finite accepted explicit residual.")
+        return total
+
+
+def dynamic_residual_history(name, *, on, component, initial=None, unit=None):
+    """Sum one signed component of the accepted explicit residual on a named boundary.
+
+    Use in history=(...,) with ordinary central differences. The residual driving
+    acceleration (normally internal minus applied force) excludes M a: it is not
+    a general support reaction. No division by area or correction for thickness.
+    For a unit-depth planar model in SI use N/m. Supply the known initial resultant
+    explicitly; later observations never reassemble the force or reuse that value.
+    """
+    from numbers import Integral, Real
+    from ..mesh import BoundaryRegion
+
+    if not isinstance(name, str) or not name.strip() or name == "time":
+        raise ValueError("Supply a history name other than 'time'.")
+    if not isinstance(on, BoundaryRegion) or not on.name:
+        raise ValueError("Select a named mesh boundary.")
+    if not isinstance(component, Integral) or isinstance(component, bool) or component < 0:
+        raise ValueError("Supply a zero-based component index.")
+    if initial is not None:
+        if not isinstance(initial, Real) or isinstance(initial, bool) or not np.isfinite(initial):
+            raise ValueError("Supply a finite scalar initial residual.")
+        initial = float(initial)
+    return _DynamicResidualHistory(name, on, int(component), initial, unit)
 
 
 def dynamic_history(
@@ -256,11 +376,11 @@ def write_dynamic_history(result, path, *, metadata=None, names=None):
 
 def _bind_spatial_point(V, at):
     """Freeze a deterministic scalar-Lagrange interpolation stencil."""
-    from dolfinx import geometry
     from ..provenance import collective_call, collective_canonical_record
+    from ._point_location import locate_owned
 
     comm = V.mesh.comm
-    point = np.pad(np.asarray(at, dtype=float), (0, 3 - len(at)))[None, :]
+    point = np.pad(np.asarray(at, dtype=V.mesh.geometry.x.dtype), (0, 3 - len(at)))[None, :]
     collective_canonical_record(point.tolist(), comm=comm, label="History station")
 
     def locate():
@@ -271,18 +391,7 @@ def _bind_spatial_point(V, at):
             raise NotImplementedError(
                 "AFM-HISTORY-SPACE: blocked nodal Lagrange interpolation required."
             )
-        n = V.mesh.topology.index_map(V.mesh.topology.dim).size_local
-        if not n:
-            return -1
-        tree = geometry.bb_tree(
-            V.mesh,
-            V.mesh.topology.dim,
-            entities=np.arange(n, dtype=np.int32),
-            padding=1e-10,
-        )
-        candidates = geometry.compute_collisions_points(tree, point)
-        cells = geometry.compute_colliding_cells(V.mesh, candidates, point).links(0)
-        return int(min(cells)) if len(cells) else -1
+        return int(locate_owned(V.mesh, point, 1.e-10)[0])
 
     cell = collective_call(locate, comm=comm, label="History point location")
     owner = comm.allreduce(comm.rank if cell >= 0 else comm.size, op=MPI.MIN)
