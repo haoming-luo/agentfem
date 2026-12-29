@@ -2162,13 +2162,7 @@ class FiniteStrainCohesiveResidual:
 
 
 def _owned_bc_local_dofs(bcs) -> np.ndarray:
-    records = []
-    for bc in bcs:
-        dofs, first_ghost = bc.dof_indices()
-        records.append(np.asarray(dofs[:first_ghost], dtype=np.int32))
-    if not records:
-        return np.empty(0, dtype=np.int32)
-    return np.unique(np.concatenate(records)).astype(np.int32)
+    return dofs.owned_dirichlet_dofs(bcs, dtype=np.int32)
 
 
 def _zero_owned_bc_entries(vector, bcs) -> None:

@@ -10,18 +10,15 @@ from dolfinx.fem import petsc as fem_petsc
 from mpi4py import MPI
 from petsc4py import PETSc
 
-
-def _owned_boundary_dofs(bcs):
-    arrays = [bc.dof_indices()[0][: bc.dof_indices()[1]] for bc in bcs]
-    return np.unique(np.concatenate(arrays)) if arrays else np.array([], dtype=np.int32)
+from ..kernel.dofs import owned_dirichlet_dofs
 
 
 class ThermoelasticEnergyEvidence:
     def __init__(self, step, mechanical_bcs, thermal_bcs, heat_load, mechanical_load):
         self.step = step
         self.comm = step.comm
-        self.ub = _owned_boundary_dofs(mechanical_bcs)
-        self.tb = _owned_boundary_dofs(thermal_bcs)
+        self.ub = owned_dirichlet_dofs(mechanical_bcs)
+        self.tb = owned_dirichlet_dofs(thermal_bcs)
         self.owned_u = (
             step.u.space.dofmap.index_map.size_local * step.u.space.dofmap.index_map_bs
         )

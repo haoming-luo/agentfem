@@ -354,15 +354,8 @@ def _collect_bcs(prescribed, displacement_bcs) -> list:
 
 
 def _owned_dirichlet_dofs(bcs) -> np.ndarray:
-    """Return unique owned scalar dofs constrained by backend Dirichlet BCs."""
-
-    selected = []
-    for bc in bcs:
-        indices, first_ghost = bc.dof_indices()
-        selected.append(np.asarray(indices[:first_ghost], dtype=np.int64))
-    if not selected:
-        return np.empty(0, dtype=np.int64)
-    return np.unique(np.concatenate(selected))
+    # The resident plan fingerprints the int64 representation.
+    return dofs.owned_dirichlet_dofs(bcs, dtype=np.int64)
 
 
 def project_homogeneous_kinematics(
