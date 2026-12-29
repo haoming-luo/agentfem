@@ -133,7 +133,7 @@ class NonlinearLoadPathInfo:
         }
 
 
-def _increment_call(comm, operation, *args, decision=False):
+def _increment_call(comm, operation, *args, decision=False, **kwargs):
     """Finish a Python callback on every rank before starting the next phase.
 
     Preserve the exception on its originating rank, including interruptions.
@@ -142,10 +142,10 @@ def _increment_call(comm, operation, *args, decision=False):
     decision with the failure flag, never the field or solver payload.
     """
     if comm.size == 1:
-        return operation(*args)
+        return operation(*args, **kwargs)
     failure = None
     try:
-        value = operation(*args)
+        value = operation(*args, **kwargs)
         status = 1 if decision and not value[0].converged else 0
     except BaseException as exc:
         failure = exc
@@ -164,6 +164,26 @@ def _increment_call(comm, operation, *args, decision=False):
         info, _ = value
         return replace(info, converged=False, message="increment rejected on another rank"), None
     return value
+
+
+def _rollback_increment(comm, cleanup, failure):
+    """Try every participant without masking the original failure."""
+    error = failure
+    for restore, state in cleanup:
+        try:
+            _increment_call(comm, restore, state)
+        except BaseException as exc:
+            if error is None:
+                error = exc
+            else:
+                error.add_note(f"Nonlinear increment rollback failed: {exc}")
+    if failure is None and error is not None:
+        raise error
+
+
+def _check_converged_field(solution, expected):
+    if not np.array_equal(solution.x.array, expected):
+        raise RuntimeError("A nonlinear callback changed the converged solution.")
 
 
 class _IncrementTrial:
@@ -219,7 +239,7 @@ class _IncrementTrial:
             ), None
         return info, station if save else None
 
-    def publish(self, info, snapshot, control, emit):
+    def publish(self, info, snapshot, control, emit, candidate):
         step = self.step
         step.accepted_increments.append(info)
         step.accepted_load_factor = info.load_factor
@@ -231,13 +251,14 @@ class _IncrementTrial:
                 increment=info.increment, attempt=info.attempt,
                 start_factor=info.start_load_factor, target_factor=info.load_factor,
                 iteration=info.iterations, residual_norm=info.residual_norm,
-            )
+            ),
+            expected=candidate,
         )
         step.next_increment_size = (
             control.after_convergence(info.load_factor - info.start_load_factor, info.iterations)
             if control.automatic else None
         )
-        step._accepted_solution_values = step.solution.x.array.copy()
+        step._accepted_solution_values = candidate
         _increment_call(self.comm, step._save_scheduled_checkpoint)
         self.committed = True
 
@@ -260,25 +281,13 @@ class _IncrementTrial:
         step._accepted_solution_values = self.solution
         step.solution.x.array[:] = self.solution
         step.solution.x.scatter_forward()
-        # A failed cleanup must neither mask the original exception nor
-        # prevent another participant from restoring its accepted state.
         cleanup = []
         if self.duals is not None:
             cleanup.append((step.constraint_dual_history.restore_runtime_state, self.duals))
         cleanup.extend((observer.restore_runtime_state, state) for observer, state in self.observers)
         if self.loaded:
             cleanup.append((step._update_factor, self.factor))
-        error = failure
-        for restore, state in cleanup:
-            try:
-                _increment_call(self.comm, restore, state)
-            except BaseException as exc:
-                if error is None:
-                    error = exc
-                else:
-                    error.add_note(f"Nonlinear increment rollback failed: {exc}")
-        if failure is None and error is not None:
-            raise error
+        _rollback_increment(self.comm, cleanup, failure)
 
 
 @dataclass
@@ -504,8 +513,13 @@ class IncrementalNonlinearVariationalProblem:
 
         comm = self.solution.function_space.mesh.comm
 
-        def emit(event) -> None:
-            _increment_call(comm, reporter.emit, event)
+        def report(event, expected):
+            reporter.emit(event)
+            if expected is not None:
+                _check_converged_field(self.solution, expected)
+
+        def emit(event, *, expected=None) -> None:
+            _increment_call(comm, report, event, expected)
 
         if fresh:
             self.snapshots.clear()
@@ -609,6 +623,10 @@ class IncrementalNonlinearVariationalProblem:
                     comm, self._solve_trial, solve_attempt, attempt_options,
                     increment_number, attempt_number, factor, decision=True,
                 )
+                if info.converged:
+                    # Freeze the equilibrium before any acceptance/observer callbacks.
+                    # This same copy becomes the next rollback point on publication.
+                    candidate = self.solution.x.array.copy()
                 if info.converged and self.acceptance_check is not None:
                     info, solve_info = _increment_call(
                         comm, self._check_trial, info, solve_info, decision=True,
@@ -619,7 +637,7 @@ class IncrementalNonlinearVariationalProblem:
                     )
                 attempts.append(info)
                 if info.converged:
-                    trial.publish(info, snapshot, control, emit)
+                    trial.publish(info, snapshot, control, emit, candidate)
                     proposed_size = self.next_increment_size
                     accepted_factor = factor
                     cutbacks = 0
@@ -691,6 +709,7 @@ class IncrementalNonlinearVariationalProblem:
         from .checkpointing import function_portable_identity
         from .input_effects import summary_of
 
+        solution_identity = function_portable_identity(self.solution)
         update_identity = summary_of(self.update_load)
         if not bool(update_identity["restart_identity_bound"]):
             raise ValueError(
@@ -716,7 +735,7 @@ class IncrementalNonlinearVariationalProblem:
                 if hasattr(self.solver_options, "summary")
                 else self.solver_options
             ),
-            "solution": function_portable_identity(self.solution),
+            "solution": solution_identity,
             "value_path": (
                 self.value_path.summary()
                 if hasattr(self.value_path, "summary")
@@ -767,6 +786,53 @@ class IncrementalNonlinearVariationalProblem:
             )
         return named
 
+    def _checkpoint_context(self, comm):
+        # A rank-local identity mismatch must not leave peers entering the
+        # next collective. The identity includes recorder names and types.
+        def prepare():
+            identity = self._checkpoint_scientific_identity()
+            named = self._validated_checkpoint_recorders()
+            return identity, dict(sorted(named.items())), checkpointing._json_fingerprint(identity)
+
+        identity, recorders, digest = _increment_call(comm, prepare)
+        if comm.size > 1 and any(other != digest for other in object_allgather(comm, digest)):
+            raise ValueError("Incremental nonlinear checkpoint identity differs across ranks.")
+        return identity, recorders
+
+    @staticmethod
+    def _validate_checkpoint_history(accepted, attempted, coordinate, next_size):
+        """Only a completed increment, never a pending retry, is restartable."""
+        if (
+            not accepted
+            or abs(accepted[-1].load_factor - coordinate) > 1.0e-12
+            or not 0.0 < coordinate <= 1.0
+        ):
+            raise ValueError(
+                "Incremental nonlinear checkpoint coordinate and accepted history disagree."
+            )
+        previous_factor = 0.0
+        for index, item in enumerate(accepted, start=1):
+            if (
+                item.increment != index
+                or not item.converged
+                or abs(item.start_load_factor - previous_factor) > 1.0e-12
+            ):
+                raise ValueError(
+                    "Incremental nonlinear checkpoint accepted history is "
+                    "not a contiguous converged path."
+                )
+            previous_factor = item.load_factor
+        if (
+            not attempted
+            or attempted[-1].as_dict() != accepted[-1].as_dict()
+            or any(not 1 <= item.increment <= len(accepted) for item in attempted)
+        ):
+            raise ValueError(
+                "Incremental nonlinear checkpoint attempted and accepted histories disagree."
+            )
+        if next_size is not None and (not np.isfinite(next_size) or next_size <= 0.0):
+            raise ValueError("Invalid next increment size in checkpoint.")
+
     @staticmethod
     def _checkpoint_manifest_path(path) -> Path:
         selected = Path(path)
@@ -815,8 +881,18 @@ class IncrementalNonlinearVariationalProblem:
         self._require_accepted_field(
             "Checkpointing is permitted only at a fully accepted nonlinear boundary."
         )
-        recorders = self._validated_checkpoint_recorders()
-        identity = self._checkpoint_scientific_identity()
+        _increment_call(
+            comm, self._validate_checkpoint_history, self.accepted_increments,
+            self.attempted_increments, self.accepted_load_factor, self.next_increment_size,
+        )
+        identity, recorders = self._checkpoint_context(comm)
+        duals = _increment_call(comm, self.constraint_dual_history.checkpoint_state)
+        observer_state = {
+            name: _increment_call(comm, recorder.checkpoint_state)
+            for name, recorder in recorders.items()
+        }
+        if recorders:
+            _increment_call(comm, _check_converged_field, self.solution, self._accepted_solution_values)
         manifest = self._checkpoint_manifest_path(path)
         bundle = save_portable_state_bundle(manifest, state={"U": self.solution})
         payload = {
@@ -839,11 +915,8 @@ class IncrementalNonlinearVariationalProblem:
                 item.as_dict() if hasattr(item, "as_dict") else dict(item)
                 for item in self.execution_events
             ],
-            "constraint_dual_history": self.constraint_dual_history.checkpoint_state(),
-            "accepted_observer_state": {
-                name: recorder.checkpoint_state()
-                for name, recorder in sorted(recorders.items())
-            },
+            "constraint_dual_history": duals,
+            "accepted_observer_state": observer_state,
         }
         error = None
         if comm.rank == 0:
@@ -891,7 +964,7 @@ class IncrementalNonlinearVariationalProblem:
 
         manifest = self._checkpoint_manifest_path(path)
         comm = self.solution.function_space.mesh.comm
-        self._validated_checkpoint_recorders()
+        current_identity, recorders = self._checkpoint_context(comm)
         envelope = None
         if comm.rank == 0:
             try:
@@ -913,9 +986,7 @@ class IncrementalNonlinearVariationalProblem:
         payload = envelope["payload"]
         if payload.get("schema") != "agentfem.incremental-nonlinear-checkpoint.v1":
             raise ValueError("Unsupported incremental nonlinear checkpoint schema.")
-        current_identity = json.loads(
-            json.dumps(self._checkpoint_scientific_identity(), sort_keys=True)
-        )
+        current_identity = json.loads(json.dumps(current_identity, sort_keys=True))
         if payload.get("identity") != current_identity:
             stored_identity = payload.get("identity")
             differing = tuple(
@@ -945,6 +1016,25 @@ class IncrementalNonlinearVariationalProblem:
                 f"{validation_error}"
             )
 
+        accepted = [
+            NonlinearLoadIncrementInfo.from_dict(item)
+            for item in payload["accepted_increments"]
+        ]
+        attempted = [
+            NonlinearLoadIncrementInfo.from_dict(item)
+            for item in payload["attempted_increments"]
+        ]
+        coordinate = float(payload["coordinate"])
+        next_size = payload.get("next_increment_size")
+        next_size = None if next_size is None else float(next_size)
+        self._validate_checkpoint_history(accepted, attempted, coordinate, next_size)
+        observer_state = payload.get("accepted_observer_state", {})
+        if set(observer_state) != set(recorders):
+            raise ValueError(
+                "Incremental nonlinear checkpoint observer history differs "
+                "from the current output lifecycle."
+            )
+
         backup = {
             "solution": self.solution.x.array.copy(),
             "accepted_solution": (
@@ -961,12 +1051,11 @@ class IncrementalNonlinearVariationalProblem:
             "snapshots": list(self.snapshots),
             "checkpoints": list(self.checkpoints),
             "constraint_dual_history": (
-                self.constraint_dual_history.snapshot_runtime_state()
+                _increment_call(comm, self.constraint_dual_history.snapshot_runtime_state)
             ),
             "accepted_observers": {
-                name: recorder.snapshot_runtime_state()
-                for name, recorder in self.accepted_history_recorders.items()
-                if hasattr(recorder, "snapshot_runtime_state")
+                name: _increment_call(comm, recorder.snapshot_runtime_state)
+                for name, recorder in recorders.items()
             },
         }
         try:
@@ -976,58 +1065,10 @@ class IncrementalNonlinearVariationalProblem:
                 record=payload["nodal_state"],
                 identities=payload["nodal_identity"],
             )
-            accepted = [
-                NonlinearLoadIncrementInfo.from_dict(item)
-                for item in payload["accepted_increments"]
-            ]
-            attempted = [
-                NonlinearLoadIncrementInfo.from_dict(item)
-                for item in payload["attempted_increments"]
-            ]
-            coordinate = float(payload["coordinate"])
-            if (
-                not accepted
-                or abs(accepted[-1].load_factor - coordinate) > 1.0e-12
-                or not 0.0 < coordinate <= 1.0
-            ):
-                raise ValueError(
-                    "Incremental nonlinear checkpoint coordinate and accepted "
-                    "history disagree."
-                )
-            previous_factor = 0.0
-            for index, item in enumerate(accepted, start=1):
-                if (
-                    item.increment != index
-                    or not item.converged
-                    or abs(item.start_load_factor - previous_factor) > 1.0e-12
-                ):
-                    raise ValueError(
-                        "Incremental nonlinear checkpoint accepted history is "
-                        "not a contiguous converged path."
-                    )
-                previous_factor = item.load_factor
-            if (
-                not attempted
-                or attempted[-1].as_dict() != accepted[-1].as_dict()
-                or any(
-                    item.increment < 1 or item.increment > len(accepted)
-                    for item in attempted
-                )
-            ):
-                raise ValueError(
-                    "Incremental nonlinear checkpoint attempted and accepted "
-                    "histories disagree."
-                )
             self.accepted_increments[:] = accepted
             self.attempted_increments[:] = attempted
             self.accepted_load_factor = coordinate
-            next_size = payload.get("next_increment_size")
-            self.next_increment_size = None if next_size is None else float(next_size)
-            if self.next_increment_size is not None and (
-                not np.isfinite(self.next_increment_size)
-                or self.next_increment_size <= 0.0
-            ):
-                raise ValueError("Invalid next increment size in checkpoint.")
+            self.next_increment_size = next_size
             self.execution_events[:] = [
                 SolveEvent.from_dict(item)
                 for item in payload.get("execution_events", ())
@@ -1047,13 +1088,7 @@ class IncrementalNonlinearVariationalProblem:
                     "Constraint dual checkpoint history must begin at load factor zero."
                 )
             self._accepted_solution_values = self.solution.x.array.copy()
-            self._update_factor(coordinate)
-            observer_state = payload.get("accepted_observer_state", {})
-            if set(observer_state) != set(self.accepted_history_recorders):
-                raise ValueError(
-                    "Incremental nonlinear checkpoint observer history differs "
-                    "from the current output lifecycle."
-                )
+            _increment_call(comm, self._update_factor, coordinate)
             current_snapshot = _load_snapshot(
                 len(accepted),
                 coordinate,
@@ -1061,19 +1096,17 @@ class IncrementalNonlinearVariationalProblem:
                 solve_info=accepted[-1],
                 field_factory=self.snapshot_field_factory,
             )
-            for name, state in observer_state.items():
-                recorder = self.accepted_history_recorders[name]
-                if not hasattr(recorder, "restore_checkpoint_state"):
-                    raise TypeError(f"Accepted observer {name!r} is not restartable.")
-                recorder.restore_checkpoint_state(
-                    state,
+            for name, recorder in recorders.items():
+                _increment_call(
+                    comm, recorder.restore_checkpoint_state, observer_state[name],
                     current_snapshot=current_snapshot,
                 )
+            _increment_call(comm, _check_converged_field, self.solution, self._accepted_solution_values)
             self.last_solve_info = NonlinearLoadPathInfo(
                 tuple(accepted), tuple(attempted), self.incrementation, coordinate
             )
             self.snapshots[:] = [current_snapshot]
-        except Exception:
+        except BaseException as failure:
             self.solution.x.array[:] = backup["solution"]
             self.solution.x.scatter_forward()
             self._accepted_solution_values = backup["accepted_solution"]
@@ -1085,17 +1118,15 @@ class IncrementalNonlinearVariationalProblem:
             self.last_solve_info = backup["last_solve_info"]
             self.snapshots[:] = backup["snapshots"]
             self.checkpoints[:] = backup["checkpoints"]
-            self.constraint_dual_history.restore_runtime_state(
-                backup["constraint_dual_history"]
+            cleanup = [
+                (self.constraint_dual_history.restore_runtime_state, backup["constraint_dual_history"])
+            ]
+            cleanup.extend(
+                (recorders[name].restore_runtime_state, state)
+                for name, state in backup["accepted_observers"].items()
             )
-            for name, state in backup["accepted_observers"].items():
-                recorder = self.accepted_history_recorders.get(name)
-                if recorder is not None and hasattr(
-                    recorder,
-                    "restore_runtime_state",
-                ):
-                    recorder.restore_runtime_state(state)
-            self._update_factor(self.accepted_load_factor)
+            cleanup.append((self._update_factor, self.accepted_load_factor))
+            _rollback_increment(comm, cleanup, failure)
             raise
         self.checkpoints.append(
             CheckpointRecord(

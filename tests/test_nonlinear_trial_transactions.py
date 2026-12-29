@@ -17,10 +17,17 @@ class _Stations:
         self.samples = []
 
     def snapshot_runtime_state(self):
-        return len(self.samples)
+        return self.samples.copy()
 
-    def restore_runtime_state(self, length):
-        del self.samples[length:]
+    def restore_runtime_state(self, samples):
+        self.samples[:] = samples
+
+    def checkpoint_state(self):
+        return self.samples.copy()
+
+    def restore_checkpoint_state(self, samples, *, current_snapshot):
+        assert samples[-1] == current_snapshot.load_factor
+        self.samples[:] = samples
 
     def reset(self, initial):
         self.samples[:] = [initial.load_factor]
@@ -196,6 +203,39 @@ def test_continuation_rejects_a_changed_local_field_on_all_ranks():
     assert step.accepted_load_factor == 1.
 
 
+@pytest.mark.parametrize("stage", ["check", "observer", "report"])
+def test_callbacks_cannot_change_the_equilibrium_even_on_the_final_increment(stage):
+    step = _problem()
+    owner = _first_owner(step)
+    observer = step.accepted_observers[0]
+    accept = observer.accept
+
+    def mutate(at):
+        if stage == at and float(step.factor.value) == 1. and MPI.COMM_WORLD.rank == owner:
+            u = step.solution.x.array
+            u[0] = np.nextafter(u[0], np.inf)
+        return {}
+
+    def observe(station):
+        accept(station)
+        mutate("observer")
+
+    step.acceptance_check, observer.accept = lambda: mutate("check"), observe
+    step.progress = lambda event: mutate("report") if event.kind == "increment_converged" else None
+    with pytest.raises(RuntimeError, match="changed the converged"):
+        step.solve()
+    assert step.accepted_load_factor == float(step.factor.value) == observer.samples[-1] < 1.
+    assert step.accepted_increments == step.attempted_increments
+    assert [s.load_factor for s in step.snapshots] == observer.samples
+    np.testing.assert_array_equal(step.solution.x.array, step.snapshots[-1].solution.x.array)
+    step.acceptance_check, observer.accept, step.progress = None, accept, False
+    step.solve()
+    reference = _problem()
+    reference.solve()
+    assert step.last_solve_info == reference.last_solve_info
+    np.testing.assert_array_equal(step.solution.x.array, reference.solution.x.array)
+
+
 @pytest.mark.parametrize("stage", ["equilibrium", "physical", "observer"])
 def test_rejected_attempt_is_recorded_and_cut_back_on_all_ranks(stage):
     step = _problem()
@@ -258,6 +298,89 @@ def test_interrupted_cutback_keeps_the_pending_attempt_and_budget(prior):
     assert loads[1] == reference.accepted_increments[prior].load_factor
     assert step.last_solve_info == reference.last_solve_info
     np.testing.assert_array_equal(step.solution.x.array, reference.solution.x.array)
+
+
+def _checkpoint_problem():
+    step = _problem()
+    step.accepted_history_recorders["stations"] = step.accepted_observers[0]
+    return step
+
+
+@pytest.mark.parametrize("prior", [0, 1])
+def test_interrupted_retry_cannot_overwrite_a_good_checkpoint(tmp_path, prior):
+    folder = MPI.COMM_WORLD.bcast(tmp_path, root=0)
+    good = _checkpoint_problem()
+    good.solve(until=.25)
+    path = good.save_checkpoint(folder / "resume")
+    before = path.read_bytes(), set(folder.iterdir())
+    step = good if prior else _checkpoint_problem()
+
+    def reject_then_interrupt():
+        if len(step.attempted_increments) == prior:
+            return {"accepted": False}
+        raise ValueError("interrupted retry")
+
+    step.acceptance_check = reject_then_interrupt
+    with pytest.raises(ValueError, match="interrupted retry"):
+        step.solve()
+    pending = step.attempted_increments.copy(), step.next_increment_size
+    with pytest.raises(ValueError, match="checkpoint .*histor"):
+        step.save_checkpoint(path)
+    assert (step.attempted_increments, step.next_increment_size) == pending
+    assert (path.read_bytes(), set(folder.iterdir())) == before
+    restarted = _checkpoint_problem()
+    restarted.load_checkpoint(path)
+    assert restarted.accepted_load_factor == .25
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="requires a peer")
+def test_checkpoint_recorder_mismatch_stops_before_callback_collectives(tmp_path):
+    folder = MPI.COMM_WORLD.bcast(tmp_path, root=0)
+    step = _checkpoint_problem()
+    step.solve(until=.25)
+    path = step.save_checkpoint(folder / "resume")
+    if MPI.COMM_WORLD.rank == 1:
+        step.accepted_history_recorders["changed"] = step.accepted_history_recorders.pop("stations")
+    for operation in (step.load_checkpoint, step.save_checkpoint):
+        with pytest.raises(ValueError, match="identity differs across ranks"):
+            operation(path)
+
+
+@pytest.mark.parametrize(
+    "stage", ["checkpoint_state", "snapshot_runtime_state", "restore_checkpoint_state", "_update_factor"],
+)
+def test_checkpoint_recorder_failure_is_atomic_on_all_ranks(tmp_path, stage, monkeypatch):
+    folder = MPI.COMM_WORLD.bcast(tmp_path, root=0)
+    step = _checkpoint_problem()
+    step.solve(until=.25)
+    path = step.save_checkpoint(folder / "resume")
+    before = path.read_bytes(), set(folder.iterdir())
+    step.solve()
+    values = step.solution.x.array.copy()
+    recorder = step.accepted_observers[0]
+    samples = recorder.samples.copy()
+    target = step if stage == "_update_factor" else recorder
+    original = getattr(target, stage)
+    local = MPI.COMM_WORLD.rank == MPI.COMM_WORLD.size - 1
+    error = KeyboardInterrupt("recorder interrupted")
+
+    def interrupt(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if local and (stage != "_update_factor" or args[0] == .25):
+            raise error
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(target, stage, interrupt)
+        operation = step.save_checkpoint if stage == "checkpoint_state" else step.load_checkpoint
+        with pytest.raises(KeyboardInterrupt if local else RuntimeError, match="recorder interrupted"):
+            operation(path)
+    assert (path.read_bytes(), set(folder.iterdir())) == before
+    assert step.accepted_load_factor == float(step.factor.value) == 1.
+    assert samples == recorder.samples
+    np.testing.assert_array_equal(step.solution.x.array, values)
+    step.load_checkpoint(path)
+    assert step.accepted_load_factor == recorder.samples[-1] == .25
 
 
 @pytest.mark.parametrize("needs_fields", [False, True])
