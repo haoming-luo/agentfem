@@ -4446,6 +4446,10 @@ def fit_crack_propagation_speed(
     position = np.asarray(history.position[valid], dtype=float)
     if np.unique(position).size < 3 or float(np.ptp(position)) <= 0.0:
         return None
+    return _propagation_fit(time, position, start, end)
+
+
+def _propagation_fit(time, position, start, end):
     mean_time = float(np.mean(time))
     speed, centered_intercept = np.polyfit(time - mean_time, position, 1)
     intercept = float(centered_intercept - speed * mean_time)
@@ -4463,6 +4467,86 @@ def fit_crack_propagation_speed(
         start_time=float(time[0]),
         end_time=float(time[-1]),
     )
+
+
+def fit_front_speed(
+    *, connected, start_position, end_position, sampling="events",
+    minimum_samples=3, advance_tolerance=0., position_tolerance=0.,
+):
+    """Fit a measured, nondecreasing connected front over a traversed interval.
+
+    Supply a scalar HistoryResult on a time axis. Connectivity is a property
+    of the supplied observation, not recoverable from the farthest hit. No
+    threshold interpolation or temporal resampling is performed. "events"
+    selects rows whose advance since the preceding row exceeds advance_tolerance;
+    "uniform" uses all measured rows on an equally spaced clock, including holds.
+    Indices refer to the original history, not necessarily solver increments.
+
+    Positions, window and tolerances share one unit. Speed uses the declared
+    position/time units without conversion, or is unlabeled if either is absent.
+    The returned evidence has speed=None and a reason for an unresolved window.
+    """
+    from numbers import Integral, Real
+    from .results.core import HistoryResult
+
+    if not isinstance(connected, HistoryResult) or connected.abscissa_name != "time":
+        raise ValueError("Supply a connected front HistoryResult on a time axis.")
+    length, clock = connected.unit, connected.abscissa_unit
+    if any(u is not None and (not isinstance(u, str) or not u.strip()) for u in (length, clock)):
+        raise ValueError("Use nonempty unit labels or leave the units unspecified.")
+    t, x = connected.abscissa, connected.values
+    if (t.ndim != 1 or x.shape != t.shape or not np.isfinite(t).all()
+            or not np.isfinite(x).all() or np.any(np.diff(t) <= 0.) or np.any(np.diff(x) < 0.)):
+        raise ValueError("Require increasing times and finite, nondecreasing scalar positions.")
+    if (not isinstance(minimum_samples, Integral) or isinstance(minimum_samples, bool)
+            or minimum_samples < 3):
+        raise ValueError("Require an integer minimum_samples of at least three.")
+    parameters = start_position, end_position, advance_tolerance, position_tolerance
+    if any(not isinstance(v, Real) or isinstance(v, bool) or not isfinite(v) for v in parameters):
+        raise ValueError("Require finite physical positions and tolerances.")
+    start, end, advance, tol = map(float, parameters)
+    if not 0. <= 2*tol < end-start or advance < 0.:
+        raise ValueError("Require an increasing interval and nonnegative, unambiguous tolerances.")
+    selected = (x >= start-tol) & (x <= end+tol)
+    if sampling == "events":
+        selected[:1] = False
+        selected[1:] &= np.diff(x) > advance
+    elif sampling == "uniform":
+        if advance:
+            raise ValueError("advance_tolerance applies only to event sampling.")
+        if t.size > 2 and not np.allclose(np.diff(t), (t[-1]-t[0])/(t.size-1), rtol=1.e-10, atol=0.):
+            raise ValueError("Uniform sampling requires equally spaced observation times.")
+    else:
+        raise ValueError("Choose sampling='events' or 'uniform'.")
+    ids = np.flatnonzero(selected)
+    record = dict(
+        kind="connected_front_speed", history=connected.name, sampling=sampling,
+        method="least_squares_measured_position_over_time",
+        position_unit=length, time_unit=clock, speed_unit=f"{length}/{clock}" if length and clock else None,
+        start_position=start, end_position=end, advance_tolerance=advance, position_tolerance=tol,
+        observed_start_position=float(x[0]) if x.size else None,
+        observed_end_position=float(x[-1]) if x.size else None,
+        minimum_samples=int(minimum_samples), samples=int(ids.size), indices=ids.tolist(),
+        start_time=float(t[ids[0]]) if ids.size else None, end_time=float(t[ids[-1]]) if ids.size else None,
+        speed=None, reason=None,
+    )
+    if not x.size or x[0] > start+tol or x[-1] < end-tol or x[-1]-x[0] < end-start-tol:
+        record["reason"] = "incomplete_position_window"
+    elif ids.size < minimum_samples:
+        record["reason"] = "insufficient_samples"
+    elif np.unique(x[ids]).size < 3:
+        record["reason"] = "insufficient_distinct_positions"
+    else:
+        # Normalize before using the original fit so its absolute variance
+        # threshold cannot turn tiny physical distances into a perfect R².
+        duration, distance = t[ids[-1]]-t[ids[0]], x[ids[-1]]-x[ids[0]]
+        fit = _propagation_fit((t[ids]-t[ids[0]])/duration, (x[ids]-x[ids[0]])/distance, 0., 1.)
+        speed = fit.speed * float(distance) / float(duration)
+        if isfinite(speed) and speed > 0.:
+            record.update(speed=speed, r_squared=fit.r_squared)
+        else:
+            record["reason"] = "unresolved_speed"
+    return record
 
 
 def interface_front_history(
@@ -5153,6 +5237,7 @@ __all__ = [
     "disconnected_interface_failure_fraction",
     "crack_tip_history",
     "fit_crack_propagation_speed",
+    "fit_front_speed",
     "interface_front_history",
     "finite_strain_internal_force",
     "isotropic_reference_wave_speeds",
