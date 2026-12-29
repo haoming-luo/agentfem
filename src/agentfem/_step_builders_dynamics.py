@@ -740,7 +740,7 @@ def implicit_dynamics(
         name=name,
     )
     step._initial_balance = InitialBalance(
-        mass, stiffness, C, force, tuple(supports), prescribed_motion=state is not None,
+        mass, stiffness, C, force, prescribed_motion=state is not None,
     )
     return model.add_step(step)
 

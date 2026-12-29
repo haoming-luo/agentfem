@@ -9,7 +9,7 @@ from agentfem import amplitudes, fields, mesh, models, operators, results, state
 
 
 def _strip(*, start=None, method="newmark", extension=0., support=0.,
-           offset=0., supplied=None, update=None):
+           offset=0., supplied=None, update=None, generic=False):
     domain = mesh.rectangle((0., 0.), (1., 1.), (1, 4))
     study = studies.dynamic_solid(dimension=2, method=method, assumption="plane_stress")
     rod = models.create(study=study, mesh=domain)
@@ -22,6 +22,12 @@ def _strip(*, start=None, method="newmark", extension=0., support=0.,
     if start is not None:
         rod.traction((1., 0.), on=mesh.face(domain, axis="x", value=1.),
                      amplitude=amplitudes.tabular([0., .001, .002], [start, 1., 1.]))
+    if generic:
+        from agentfem import problems
+
+        return problems.second_order_transient_run(
+            operators.second_order_system(m, k), current=u, constraints=rod.constraints,
+            dt=.001, steps=2, progress=False)
     initial = None
     if supplied is not None:
         initial = state.second_order_state(u)
@@ -66,6 +72,58 @@ def test_nonzero_fixed_support_requires_compatible_initial_field():
         _tip(_strip(support=.0001))
     histories = _tip(_strip(support=.0001, offset=.0001))
     np.testing.assert_allclose(histories["tip.U1"].values, .0001, rtol=0, atol=1.e-14)
+
+
+@pytest.mark.parametrize("method", ["newmark", "generalized_alpha", "generic"])
+def test_restart_requires_compatible_motion_even_without_load_callback(tmp_path, method):
+    def create(x):
+        return _strip(method="newmark" if method == "generic" else method,
+                      generic=method == "generic", offset=x, support=x)
+
+    reference = create(0.)
+    comm = reference.state.u.value.function_space.mesh.comm
+    path = comm.bcast(str(tmp_path / "support"), root=0)
+    reference.run(until_step=1)
+    saved = reference.save_checkpoint(path)
+    reference.close()
+    changed = create(.0001)
+    vectors = [x.value.x.array for x in (changed.state.u, changed.state.v, changed.state.a)]
+    initial = [x.copy() for x in vectors]
+    with pytest.raises((ValueError, RuntimeError), match="matching fixed supports"):
+        changed.load_checkpoint(saved)
+    assert changed.completed_steps == 0 and not changed.checkpoints
+    for value, old in zip(vectors, initial, strict=True):
+        np.testing.assert_array_equal(value, old)
+    changed.run()
+    np.testing.assert_allclose(vectors[0].reshape(-1, 2)[:, 0], .0001, rtol=0, atol=1.e-14)
+    same = create(0.)
+    same.load_checkpoint(saved)
+    same.run()
+    np.testing.assert_array_equal(same.state.u.value.x.array, 0.)
+
+
+@pytest.mark.parametrize("constant", [True, False])
+def test_fixed_block_motion_has_same_derivatives_for_constants_and_functions(constant):
+    from dolfinx import fem
+    from agentfem import problems
+
+    d = mesh.rectangle((0., 0.), (1., 1.), (4, 2))
+    u = fields.vector_unknown(d, dim=2)
+    space = u.value.function_space
+    dofs = fem.locate_dofs_geometrical(space, lambda x: np.isclose(x[0], 0.))
+    offset = np.array([.0001, -.0002])
+    u.value.x.array.reshape(-1, 2)[:] = offset
+    bc = (fem.dirichletbc(offset, dofs, space) if constant
+          else fem.dirichletbc(u.value.copy(), dofs))
+    k = operators.from_ufl(ufl.inner(ufl.grad(u.trial), ufl.grad(u.test))*ufl.dx, name="K")
+    m = operators.from_ufl(ufl.dot(u.trial, u.test)*ufl.dx, name="M")
+    step = problems.second_order_transient_run(
+        operators.second_order_system(m, k), current=u, bcs=[bc], dt=.001, steps=2,
+        progress=False)
+    step.run()
+    np.testing.assert_allclose(step.state.u.value.x.array.reshape(-1, 2) - offset,
+                               0., rtol=0, atol=1.e-14)
+    np.testing.assert_allclose(step.state.a.value.x.array, 0., atol=1.e-12)
 
 
 def test_initial_load_evaluated_once_before_first_segment_not_on_resume():

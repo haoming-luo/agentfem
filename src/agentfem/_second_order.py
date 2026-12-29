@@ -38,7 +38,6 @@ class InitialBalance:
     stiffness: object
     damping: object
     force: object
-    supports: tuple
     prescribed_motion: bool = False
 
     def apply(self, step):
@@ -49,12 +48,12 @@ class InitialBalance:
         comm = state.u.value.function_space.mesh.comm
         if self.prescribed_motion:
             # An explicit state includes its initial acceleration.
-            collective_call(lambda: _check_data(state, self.supports, supplied=True),
+            collective_call(lambda: _check_data(state, step._fixed_supports, supplied=True),
                             comm=comm, label="Second-order initial data")
             return
 
         with load_trial(step, 0.):
-            collective_call(lambda: _check_data(state, self.supports),
+            collective_call(lambda: _check_data(state, step._fixed_supports),
                             comm=comm, label="Second-order initial data")
             state.u.value.x.scatter_forward()
             state.v.value.x.scatter_forward()
@@ -160,8 +159,8 @@ def load_trial(step, t):
 
     def apply():
         update(t)
-        if model is not None and model.supports:
-            _check_data(state, model.supports)
+        if model is not None and step._fixed_supports:
+            _check_data(state, step._fixed_supports)
         if any(not np.isfinite(data).all() for data in arrays.values()):
             raise ValueError("Expected finite dynamic coefficients.")
 

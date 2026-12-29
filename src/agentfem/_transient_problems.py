@@ -588,6 +588,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             "accepted time/history ledger",
         )
     _initial_balance: object | None = field(default=None, init=False, repr=False)
+    _fixed_supports: tuple = field(default=(), init=False, repr=False)
     _selected_operator_policy: str = field(default="", init=False, repr=False)
     _operator_policy_reason: str = field(default="", init=False, repr=False)
     _prepared_problem: object | None = field(default=None, init=False, repr=False)
@@ -2180,6 +2181,10 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
         for item in tuple(getattr(step, "prescribed", ())):
             if hasattr(item, "update"):
                 item.update(restart_time)
+        if isinstance(step, ImplicitDynamicsStep):
+            from ._second_order import _check_data
+
+            _check_data(step.state, step._fixed_supports, supplied=True)
 
     # A rank-local callback failure must make every rank enter joint rollback;
     # otherwise successful ranks can leave load_checkpoint while one rank

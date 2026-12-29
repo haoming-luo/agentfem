@@ -1438,7 +1438,7 @@ def second_order_transient_run(
         solver_options=solver_options, progress=progress, save_every=save_every,
         checkpoint_policy=checkpoint_policy, name=name,
     )
-    InitialBalance(system.M, system.K, system.C, system.F, tuple(supports)).apply(step)
+    InitialBalance(system.M, system.K, system.C, system.F).apply(step)
     return step
 
 
@@ -1501,7 +1501,7 @@ def implicit_dynamics(
     problem = _effective_problem(
         terms, force, state.a_next.value, acceleration_bcs, solver_options
     )
-    return ImplicitDynamicsStep(
+    step = ImplicitDynamicsStep(
         name=name,
         state=state,
         problem=problem,
@@ -1530,6 +1530,9 @@ def implicit_dynamics(
             else procedures.generalized_alpha()
         ),
     )
+    # The corrector only knows about zero accelerations, not the prescribed u.
+    step._fixed_supports = tuple(source_bcs)
+    return step
 
 
 def _zero_kinematic_bcs(source_bcs) -> list:
@@ -1548,19 +1551,18 @@ def _zero_kinematic_bcs(source_bcs) -> list:
         source_dofs, source_owned = source.dof_indices()
         constrained_space = source.function_space
         source_value = source.g
+        # dof_indices() returns scalar indices. Both constructors expect blocks.
+        block_size = int(constrained_space.dofmap.bs)
+        blocked_dofs = (source_dofs if block_size == 1 else
+                        np.unique(source_dofs // block_size).astype(source_dofs.dtype, copy=False))
         if hasattr(source_value, "value"):
             value = np.zeros_like(np.asarray(source_value.value))
-            zero = fem.dirichletbc(value, source_dofs, constrained_space)
+            zero = fem.dirichletbc(value, blocked_dofs, constrained_space)
         elif hasattr(source_value, "x"):
             # Function-valued data are used by spatially varying prescribed
             # motion.  Construct the matching C++ Function directly because
             # ``DirichletBC.function_space`` is the wrapped DOLFINx space.
             value = type(source_value)(constrained_space)
-            block_size = int(constrained_space.dofmap.bs)
-            blocked_dofs = np.unique(source_dofs // block_size).astype(
-                source_dofs.dtype,
-                copy=False,
-            )
             zero_cpp = type(source._cpp_object)(value, blocked_dofs)
             zero = fem.DirichletBC(zero_cpp)
         else:  # pragma: no cover - unsupported third-party DOLFINx value
