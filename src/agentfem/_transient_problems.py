@@ -1928,7 +1928,11 @@ def _record_transient_history(
                 f"Transient history name {name!r} conflicts with an existing "
                 "history channel."
             )
-        values[name] = request.evaluate_transient(step, selected_time)
+    if requests:
+        from .results.dynamic_history import _transient_samples
+        samples = _transient_samples(requests, step, selected_time)
+        for request, value in zip(requests, samples, strict=True):
+            values[str(request.name)] = value
     frame = {"time": selected_time}
     for name, value in values.items():
         selected = float(value)

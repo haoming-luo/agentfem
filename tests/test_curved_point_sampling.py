@@ -113,3 +113,50 @@ def test_curved_triangle_needs_both_barycentric_domain_and_round_trip():
     )
     np.testing.assert_array_equal(probe.located, [True, False, False])
     assert probe.values[0] == pytest.approx(1.75)
+
+
+@pytest.mark.parametrize("method", ["spatial", "node"])
+def test_motion_channels_share_only_station_geometry(monkeypatch, method):
+    from dataclasses import replace
+    from importlib import import_module
+    from agentfem._transient_problems import _record_transient_history
+
+    domain = mesh.rectangle((0., 0.), (1., 1.), (5, 4))
+    u = fields.displacement(domain).value
+    v, a = u.copy(), u.copy()
+    at = (.4, .75)
+    if method == "spatial":
+        owner = import_module("agentfem.results.dynamic_history")
+        method_name, selector = "_bind_spatial_point", {"at": at}
+    else:
+        nodes = mesh.nodal_selection(at=at)
+        owner, method_name, selector = type(nodes), "bind", {"nodes": nodes}
+    calls = []
+    original = getattr(owner, method_name)
+
+    def record(*args):
+        calls.append(1)
+        return original(*args)
+
+    monkeypatch.setattr(owner, method_name, record)
+    requests = results.dynamic_history("station", dimension=2, **selector)
+    step = SimpleNamespace(state=SimpleNamespace(u=u, v=v, a=a),
+                           history_requests=requests, history_records=[])
+    for frame, scale in enumerate((1., -.25, 0., 2.)):
+        for i, f in enumerate((u, v, a), start=1):
+            f.interpolate(lambda x: i * scale * np.array([2. * x[0], -x[1]]))
+        _record_transient_history(step, frame)
+        values = step.history_records[-1]
+        for i, label in enumerate("UVA", start=1):
+            prefix = f"station.{label}"
+            xy = np.array([.8, -.75]) * i
+            expected = [*(xy * scale), np.linalg.norm(xy * scale),
+                        np.linalg.norm(xy) * max(1., scale)]
+            np.testing.assert_allclose([values[prefix + c] for c in ("1", "2", "MAG", "MAX")],
+                                       expected, atol=1.e-14, rtol=1.e-14)
+    assert len(calls) == 1
+    assert all(r._sampling == requests[0]._sampling for r in requests)
+    moved = replace(requests[0], name="other", nodes=None, at=(.5, .5))
+    assert moved.evaluate_transient(step, 3.) == pytest.approx(2.)
+    assert requests[0].evaluate_transient(step, 3.) == pytest.approx(1.6)
+    assert moved._sampling != requests[0]._sampling

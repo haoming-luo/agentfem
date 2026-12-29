@@ -21,8 +21,8 @@ class DynamicHistoryRequest:
     unit: str | None = None
     time_unit: str | None = None
     description: str = field(default="", kw_only=True)
-    _sampling: dict = field(default_factory=dict, compare=False, repr=False)
-    _bindings: dict = field(default_factory=dict, compare=False, repr=False)
+    _sampling: dict = field(default_factory=dict, init=False, compare=False, repr=False)
+    _bindings: dict = field(default_factory=dict, init=False, compare=False, repr=False)
 
     def _validate_model_units(self, units):
         if units is None:
@@ -64,7 +64,10 @@ class DynamicHistoryRequest:
         comm = space.mesh.comm
         if comm.size > 1:
             from ..provenance import collective_canonical_record
-            collective_canonical_record(self.summary(), comm=comm, label="Dynamic history")
+            record = self.summary()
+            if self.nodes is not None and self.nodes.labels:
+                record["source_rows"] = [int(self.nodes.source.index(n)) for n in self.nodes.labels]
+            collective_canonical_record(record, comm=comm, label="Dynamic history")
         value = fields.unwrap(getattr(state, self.variable.lower(), None))
         dim = space.mesh.geometry.dim
         valid = (getattr(value, "function_space", None) is space
@@ -75,39 +78,61 @@ class DynamicHistoryRequest:
         if not (comm.allreduce(valid, op=MPI.LAND) if comm.size > 1 else valid):
             raise ValueError("Motion field, point and component must match the displacement dimension.")
 
-    def evaluate_transient(self, step, time_value):
+    def _station(self):
+        if self.nodes is None:
+            return ("point", tuple(self.at))
+        nodes = self.nodes
+        # Labels alone do not identify a node: retain the source-table row.
+        source = tuple((nodes.source.index(n), tuple(nodes.source.coordinate(n)))
+                       for n in nodes.labels)
+        return ("nodes", nodes.points, nodes.labels, source, nodes.tolerance)
+
+    def _stencil(self, value, station):
+        space = value.function_space
+        cache = self._bindings
+        if cache.get("space") is not space or cache.get("station") != station:
+            if self.nodes is None:
+                dofs, weights, evidence = _bind_spatial_point(space, self.at)
+            else:
+                _, indices = self.nodes.bind(value)
+                if len(indices) != 1:
+                    raise ValueError("AFM-HISTORY-NODE: select one node per named station.")
+                dofs = indices if indices[0] >= 0 else None
+                weights, evidence = None, self.nodes.summary()
+            cache.update(space=space, station=station, data=(dofs, weights, evidence))
+        return cache["data"]
+
+    def _sample(self, step, variables, station):
+        """Share only geometry across frames. Always read the current motion."""
         from .. import fields
 
-        value = fields.unwrap(getattr(getattr(step, "state", None), self.variable.lower(), None))
-        if value is None:
+        state = getattr(step, "state", None)
+        values = [fields.unwrap(getattr(state, key.lower(), None)) for key in variables]
+        if any(v is None for v in values):
             raise ValueError(f"Motion history {self.name!r} requires step.state.{self.variable.lower()}.")
-        if self.nodes is None:
-            key = ("spatial", id(value.function_space))
-            if key not in self._bindings:
-                self._bindings[key] = _bind_spatial_point(value.function_space, self.at)
-            dofs, weights, evidence = self._bindings[key]
-            self._sampling.update(evidence)
-            bs = value.function_space.dofmap.index_map_bs
-            local = (
-                np.zeros(bs)
-                if dofs is None
-                else weights @ value.x.array.reshape(-1, bs)[dofs]
-            )
-            vector = value.function_space.mesh.comm.allreduce(local, op=MPI.SUM)
-        else:
-            key = id(value.function_space)
-            if key not in self._bindings:
-                self._bindings[key] = self.nodes.bind(value)
-            V, indices = self._bindings[key]
-            if len(indices) != 1:
-                raise ValueError("AFM-HISTORY-NODE: select one node per named station.")
-            n = indices[0]
-            bs = V.dofmap.index_map_bs
-            local = (
-                np.zeros(bs) if n < 0 else value.x.array[n * bs : (n + 1) * bs].copy()
-            )
-            vector = V.mesh.comm.allreduce(local, op=MPI.SUM)
-            self._sampling.update(self.nodes.summary())
+        space = values[0].function_space
+        if any(v.function_space is not space for v in values):
+            raise ValueError("Motion fields must share a displacement space.")
+        dofs, weights, evidence = self._stencil(values[0], station)
+        bs = space.dofmap.index_map_bs
+        vectors = np.zeros((len(values), bs), dtype=np.result_type(
+            float, *(value.x.array.dtype for value in values)
+        ))
+        if dofs is not None:
+            for row, value in enumerate(values):
+                data = value.x.array.reshape(-1, bs)
+                vectors[row] = data[dofs[0]] if weights is None else weights @ data[dofs]
+        comm = space.mesh.comm
+        if comm.size > 1:
+            comm.Allreduce(MPI.IN_PLACE, vectors, op=MPI.SUM)
+        return dict(zip(variables, vectors)), evidence
+
+    def evaluate_transient(self, step, time_value):
+        vectors, evidence = self._sample(step, (self.variable,), self._station())
+        return self._read(step, vectors[self.variable], evidence)
+
+    def _read(self, step, vector, evidence):
+        self._sampling.update(evidence)
         if self.component in ("magnitude", "cumulative_max"):
             scalar = float(np.linalg.norm(vector))
             if self.component == "cumulative_max" and step.history_records:
@@ -119,6 +144,25 @@ class DynamicHistoryRequest:
         if not np.isfinite(scalar):
             raise ValueError("AFM-HISTORY-NONFINITE: invalid accepted response.")
         return scalar
+
+
+def _transient_samples(requests, step, selected_time):
+    """Batch adjacent motion requests, preserving order around other monitors."""
+    from itertools import groupby
+
+    def station(request):
+        return request._station() if type(request) is DynamicHistoryRequest else None
+
+    for site, rows in groupby(requests, key=station):
+        if site is None:
+            for request in rows:
+                yield request.evaluate_transient(step, selected_time)
+            continue
+        group = tuple(rows)
+        variables = tuple(dict.fromkeys(r.variable for r in group))
+        vectors, evidence = group[0]._sample(step, variables, site)
+        for request in group:
+            yield request._read(step, vectors[request.variable], evidence)
 
 
 @dataclass(frozen=True, eq=False)
