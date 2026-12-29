@@ -34,14 +34,38 @@ class InputNodeMap:
         return self._blocks.view()
 
     def values(self, field):
-        """Copy live values in input order, shape (nodes, components), one column for scalars."""
+        """Copy a live field or lumped mass diagonal in (nodes, components) order.
+
+        A scalar has one column. A vector mass has one entry per component,
+        not one physical mass per component to be added together.
+        """
+        import numpy as np
         from .fields import unwrap
 
         function = unwrap(field)
-        if not isinstance(function, fem.Function) or function.function_space is not self._space:
-            raise ValueError("Expected a live field in the bound nodal space.")
-        width = self._space.dofmap.index_map_bs
-        return function.x.array.reshape(-1, width)[self._blocks]
+        if getattr(function, "function_space", None) is not self._space:
+            raise ValueError("Expected a live field or mass in the bound nodal space.")
+        dofs = self._space.dofmap
+        width = dofs.index_map_bs
+        values = function.x.array if isinstance(function, fem.Function) else getattr(function, "mass", None)
+        if (not isinstance(values, np.ndarray) or np.ma.isMaskedArray(values)
+                or values.dtype.kind not in "fci" or values.shape != (dofs.index_map.size_local*width,)):
+            raise ValueError("Expected one unmasked scalar per local degree of freedom.")
+        return values.reshape(-1, width)[self._blocks]
+
+    def constrained(self, *supports):
+        """Mark prescribed components in the same order as values(), not MPC slaves."""
+        import numpy as np
+        from .kernel.dofs import owned_dirichlet_dofs
+
+        bcs = [getattr(item, "bc", item) for item in supports]
+        if any(not isinstance(bc, fem.DirichletBC)
+               or not self._space._cpp_object.contains(bc.function_space) for bc in bcs):
+            raise ValueError("Use Dirichlet supports from the bound nodal space.")
+        dofs = self._space.dofmap
+        mask = np.zeros(dofs.index_map.size_local * dofs.index_map_bs, dtype=bool)
+        mask[owned_dirichlet_dofs(bcs)] = True
+        return mask.reshape(-1, dofs.index_map_bs)[self._blocks]
 
 
 def locate_input_nodes(space, input_node_indices):

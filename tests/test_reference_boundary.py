@@ -147,6 +147,33 @@ def test_input_node_map_reuses_live_motion_without_aliasing_or_losing_repetition
     np.testing.assert_array_equal(nodes.values(u), np.full((4, 2), 5.))
 
 
+def test_ordered_diagonal_and_prescribed_components_use_the_same_node_map():
+    from dataclasses import replace
+    from agentfem import constraints, fields, operators, spaces
+
+    xy = np.array([[0., 0.], [2., 0.], [2., 1.], [0., 1.]])
+    domain = mesh_api.from_arrays(coordinates=xy, cells=np.array([[0, 1, 2], [2, 3, 0]]),
+                                  cell_type="triangle", comm=MPI.COMM_SELF)
+    u = fields.displacement(domain)
+    mass = operators.LumpedMassOperator.assemble(u.space, density=3.)
+    nodes = spaces.InputNodeMap(u.space, [2, 3, 1, 0, 3])
+    # Each of the unit-area triangles contributes one to each nodal diagonal.
+    expected = np.array([[2., 2.], [1., 1.], [1., 1.], [2., 2.], [1., 1.]])
+    np.testing.assert_allclose(nodes.values(mass), expected, rtol=0., atol=2.e-15)
+    top = constraints.component_dirichlet(u.space, 1, lambda x: np.isclose(x[1], 1.))
+    left = constraints.component_dirichlet(u.space, 0, lambda x: np.isclose(x[0], 0.))
+    np.testing.assert_array_equal(nodes.constrained(top, left, top),
+                                  [[0, 1], [1, 1], [0, 0], [1, 0], [1, 1]])
+    assert not nodes.constrained().any()
+    with pytest.raises(ValueError, match="per local"):
+        nodes.values(replace(mass, mass=mass.mass[:-1]))
+    with pytest.raises(ValueError, match="bound nodal"):
+        nodes.values(replace(mass, function_space=u.space.clone()))
+    other = constraints.component_dirichlet(u.space.clone(), 0, lambda x: np.isclose(x[0], 0.))
+    with pytest.raises(ValueError, match="bound nodal"):
+        nodes.constrained(other)
+
+
 def test_input_node_map_refuses_unrelated_numbering_and_partial_fields():
     from agentfem import fields, spaces
 
