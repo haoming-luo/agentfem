@@ -159,6 +159,30 @@ def _heat_step(*, checkpoint=None, steps: int = 4, unit_system=None):
     )
 
 
+def test_heat_ledger_restores_only_once_after_loading(tmp_path, monkeypatch):
+    live = _heat_step()
+    monitor = type(live.history_monitor)
+    original = monitor.restore
+    restored = []
+
+    def record_restore(self, row):
+        restored.append(row["time"])
+        return original(self, row)
+
+    monkeypatch.setattr(monitor, "restore", record_restore)
+    live.run(until_step=2)
+    checkpoint = live.save_checkpoint(tmp_path / "paused")
+    live.run()
+    assert restored == []
+
+    resumed = _heat_step()
+    resumed.load_checkpoint(checkpoint)
+    resumed.run(until_step=3)
+    resumed.run()
+    assert restored == [2 * live.dt]
+    assert resumed.history_records == live.history_records
+
+
 @pytest.mark.parametrize('kind', ['explicit', 'implicit', 'heat'])
 def test_output_segment_reset_and_declared_units_leave_solution_unchanged(tmp_path, kind):
     from agentfem import units

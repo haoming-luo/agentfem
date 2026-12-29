@@ -462,6 +462,9 @@ def test_explicit_history_transaction_is_detached_and_cuda_cannot_fall_back(monk
     assert b.snapshot() == disk
     monkeypatch.setenv("AGENTFEM_J2_DEVICE", "cuda")
     monkeypatch.setitem(sys.modules, "torch", None)
-    with pytest.raises(RuntimeError, match="PyTorch"):
+    # Device selection rejects MPI before importing a single-rank backend.
+    error, message = ((RuntimeError, "PyTorch") if MPI.COMM_WORLD.size == 1
+                      else (ValueError, "CUDA J2 requires one rank"))
+    with pytest.raises(error, match=message):
         b.evaluate(u, .02)
     assert b.trial is None and b.snapshot() == disk
