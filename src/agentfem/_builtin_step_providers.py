@@ -1546,7 +1546,7 @@ def _accept_implicit_dynamics(model, request: StepRequest) -> bool:
     from .constitutive import hyperelasticity
 
     complete_system = all(
-        request.options.get(item) is not None for item in ("M", "K", "F")
+        request.options.get(item) is not None for item in ("M", "K")
     )
     selected_material = _selected_material(model, request)
     return (

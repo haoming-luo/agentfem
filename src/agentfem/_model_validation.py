@@ -137,7 +137,9 @@ def validate_model(model, *, target=None, step_options=None):
     analysis = None if study is None else getattr(study, "analysis", None)
     required_operators = {
         "modal": ("K", "M"),
-        "second_order_dynamics": ("K", "M", "F"),
+        # For free vibration M and K define the complete system. The applied
+        # load can also be supplied by the model after this preflight.
+        "second_order_dynamics": ("K", "M"),
     }.get(analysis, ("K", "F"))
     # The linear shell stiffness already owns its section law. Registered
     # loads supply F after preflight; the provider checks their work pairs.

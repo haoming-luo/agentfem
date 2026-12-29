@@ -11,9 +11,11 @@ from . import input_effects
 from .provenance import collective_call
 
 
-def _check_data(state, supports):
+def _check_data(state, supports, *, supplied=False):
     u, v = state.u.value, state.v.value
     valid = np.isfinite(u.x.array).all() and np.isfinite(v.x.array).all()
+    if supplied:
+        valid &= np.isfinite(state.a.value.x.array).all()
     if supports:
         prescribed = u.x.array.copy()
         for bc in supports:
@@ -21,8 +23,53 @@ def _check_data(state, supports):
             indices, _ = bc.dof_indices()
             valid &= np.allclose(u.x.array[indices], prescribed[indices], rtol=0, atol=1e-13)
             valid &= np.allclose(v.x.array[indices], 0., rtol=0, atol=1e-13)
+            if supplied:
+                valid &= np.allclose(state.a.value.x.array[indices], 0., rtol=0, atol=1e-13)
     if not valid:
-        raise ValueError("Expected finite initial data matching fixed supports with zero support velocity.")
+        raise ValueError("Expected finite initial data matching fixed supports with zero support "
+                         "velocity and acceleration.")
+
+
+@dataclass(frozen=True)
+class InitialBalance:
+    """Initial data for a linear mechanical or general second-order system."""
+
+    mass: object
+    stiffness: object
+    damping: object
+    force: object
+    supports: tuple
+    prescribed_motion: bool = False
+
+    def apply(self, step):
+        """Solve M a0 = F(0) - C v0 - K u0 on free rows before frame zero."""
+        from .problems import _effective_problem
+
+        state = step.state
+        comm = state.u.value.function_space.mesh.comm
+        if self.prescribed_motion:
+            # An explicit state includes its initial acceleration.
+            collective_call(lambda: _check_data(state, self.supports, supplied=True),
+                            comm=comm, label="Second-order initial data")
+            return
+
+        with load_trial(step, 0.):
+            collective_call(lambda: _check_data(state, self.supports),
+                            comm=comm, label="Second-order initial data")
+            state.u.value.x.scatter_forward()
+            state.v.value.x.scatter_forward()
+            terms = [(self.mass.expression, 1., 0., None)]
+            if self.damping is not None:
+                terms.append((self.damping.expression, 0., 1., state.v.value))
+            terms.append((self.stiffness.expression, 0., 1., state.u.value))
+            try:
+                _effective_problem(
+                    terms, self.force, state.a_next.value, step.problem.bcs,
+                    step.problem.solver_options,
+                ).solve()
+                state.a.assign(state.a_next)
+            finally:
+                state.rollback()
 
 
 def initialize(system, state, velocity, supports):
@@ -63,6 +110,17 @@ def _coefficients(*operators):
     return values
 
 
+@contextmanager
+def _restore_inputs_on_error(arrays, fixed=()):
+    snapshots = [(data, data.copy()) for data in arrays]
+    try:
+        yield
+    except BaseException:
+        for data, previous in (*fixed, *snapshots):
+            data[...] = previous
+        raise
+
+
 @dataclass(frozen=True, kw_only=True)
 class _FixedLoad(input_effects.TimeInputUpdate):
     """Keep the actual load at the accepted station until the trial succeeds."""
@@ -71,14 +129,9 @@ class _FixedLoad(input_effects.TimeInputUpdate):
 
     @contextmanager
     def trial(self, t):
-        saved = [(data, data.copy()) for data in self.loads]
-        try:
+        with _restore_inputs_on_error(self.loads, self.fixed):
             super().__call__(t)
             yield
-        except BaseException:
-            for data, old in (*self.fixed, *saved):
-                data[...] = old
-            raise
 
     def __call__(self, t):
         # Initial state and checkpoint restoration have no corrector.
@@ -87,13 +140,34 @@ class _FixedLoad(input_effects.TimeInputUpdate):
 
 
 @contextmanager
-def load_trial(update, t):
+def load_trial(step, t):
+    """Keep all ranks on the same side of the next dynamic assembly."""
+    update = step.update_load
     if isinstance(update, _FixedLoad):
         with update.trial(t):
             yield
-    else:
-        if update is not None:
-            update(t)
+        return
+    if update is None:
+        yield
+        return
+
+    state, model = step.state, step._initial_balance
+    arrays = {}
+    if model is not None:
+        arrays = _coefficients(model.force)
+        if getattr(update, "changes_operator", True):
+            arrays.update(_coefficients(model.mass, model.damping, model.stiffness))
+
+    def apply():
+        update(t)
+        if model is not None and model.supports:
+            _check_data(state, model.supports)
+        if any(not np.isfinite(data).all() for data in arrays.values()):
+            raise ValueError("Expected finite dynamic coefficients.")
+
+    with _restore_inputs_on_error(arrays.values()):
+        collective_call(apply, comm=state.u.value.function_space.mesh.comm,
+                        label="Dynamic time input")
         yield
 
 

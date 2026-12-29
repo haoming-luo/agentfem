@@ -587,6 +587,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             "acceleration",
             "accepted time/history ledger",
         )
+    _initial_balance: object | None = field(default=None, init=False, repr=False)
     _selected_operator_policy: str = field(default="", init=False, repr=False)
     _operator_policy_reason: str = field(default="", init=False, repr=False)
     _prepared_problem: object | None = field(default=None, init=False, repr=False)
@@ -705,6 +706,8 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         self.last_output_start_time = (
             None if output is None else float(self.completed_steps) * float(self.dt)
         )
+        if self.completed_steps == 0 and self._initial_balance is not None:
+            self._initial_balance.apply(self)
         _emit_transient_started(reporter, self)
         _record_transient_history(self, self.completed_steps * self.dt)
         if output is None:
@@ -804,7 +807,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         from ._second_order import load_trial
 
         evaluation_time = (1.0 - p.alpha_f) * time_value + p.alpha_f * (time_value - dt)
-        with load_trial(self.update_load, evaluation_time):
+        with load_trial(self, evaluation_time):
             try:
                 self._check_scheme()
                 self._solve_problem()

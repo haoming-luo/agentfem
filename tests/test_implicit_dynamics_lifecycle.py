@@ -197,7 +197,8 @@ def test_auto_refreshes_for_an_untyped_callback():
     assert lifecycle["matrix_assembly_count"] == 3
     assert lifecycle["time_inputs"]["changes_operator"] is True
     assert lifecycle["time_inputs"]["updates"][0]["declaration"] == "conservative"
-    assert len(evaluations) == 3
+    # Initial equilibrium samples F(0) before the three corrector solves.
+    assert evaluations == pytest.approx([0., step.dt, 2 * step.dt, 3 * step.dt])
 
 
 def test_declared_rhs_callback_keeps_fixed_operator_reuse():

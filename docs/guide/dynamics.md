@@ -20,6 +20,20 @@ loads, fields, and results.
 | Central difference | Explicit | Wave propagation and short transient events |
 | Direct harmonic | Real-block complex | Steady-state response of linear solids and generalized-Maxwell materials |
 
+## At release
+
+For linear implicit dynamics, `model.step` uses the field's initial
+displacement. Without an explicit dynamics state it computes acceleration
+from `M a(0) = F(0) − C v(0) − K u(0)` on the free degrees of freedom.
+A force present at release and one ramped up over the first step give
+different velocities. A free release needs no dummy zero load.
+
+Define the load at time zero as well as subsequent evaluation times.
+For a supplied dynamics state, set displacement, velocity **and**
+acceleration. The step keeps this acceleration. Fixed supports require
+compatible displacement, zero velocity and zero acceleration. Resuming
+an accepted increment keeps the saved motion.
+
 ## End at a physical time
 
 For a linear solid with a supported lumped mass, use

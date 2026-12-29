@@ -711,17 +711,24 @@ def implicit_dynamics(
         raise ValueError(
             "Implicit dynamics method must be 'newmark' or 'generalized_alpha'."
         )
+    from ._second_order import InitialBalance
+
+    mass = model.mass(target) if M is None else M
+    stiffness = model.stiffness(target) if K is None else K
+    # Free vibration requires no artificial zero load form.
+    force = model.external_force(target) if F is None and model.loads else F
+    supports = problems._collect_bcs(constraints=selected_constraints)
     step = problems.implicit_dynamics(
         state=selected_state,
-        mass=model.mass(target) if M is None else M,
+        mass=mass,
         damping=C,
-        stiffness=model.stiffness(target) if K is None else K,
-        force=model.external_force(target) if F is None else F,
+        stiffness=stiffness,
+        force=force,
         dt=dt,
         steps=steps,
         parameters=parameters,
         study=model.study,
-        constraints=selected_constraints,
+        bcs=supports,
         solver_options=solver_options,
         update_load=model._time_update_callback(update_load),
         progress=progress,
@@ -731,6 +738,9 @@ def implicit_dynamics(
         print_every=print_every,
         operator_policy=operator_policy,
         name=name,
+    )
+    step._initial_balance = InitialBalance(
+        mass, stiffness, C, force, tuple(supports), prescribed_motion=state is not None,
     )
     return model.add_step(step)
 

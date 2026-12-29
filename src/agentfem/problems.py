@@ -1418,7 +1418,7 @@ def second_order_transient_run(
     Quadratic energies assume symmetric mass and stiffness.
     """
     from .state import second_order_state
-    from ._second_order import initialize, fixed_load_update
+    from ._second_order import InitialBalance, initialize, fixed_load_update
 
     if (not np.isfinite(dt) or dt <= 0 or isinstance(steps, bool)
             or not isinstance(steps, (int, np.integer)) or steps <= 0):
@@ -1438,16 +1438,7 @@ def second_order_transient_run(
         solver_options=solver_options, progress=progress, save_every=save_every,
         checkpoint_policy=checkpoint_policy, name=name,
     )
-    if update is not None:
-        update(0.)
-    terms = [(system.M.expression, 1., 0., None)]
-    if system.C is not None:
-        terms.append((system.C.expression, 0., 1., state.v.value))
-    terms.append((system.K.expression, 0., 1., value))
-    _effective_problem(
-        terms, system.F, state.a.value, step.problem.bcs, solver_options
-    ).solve()
-    state.rollback()
+    InitialBalance(system.M, system.K, system.C, system.F, tuple(supports)).apply(step)
     return step
 
 

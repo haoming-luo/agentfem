@@ -280,7 +280,18 @@ _CORE_SOURCE_TEST_MAP = {
         "tests/test_common_workflows.py",
         "tests/test_p1_platform.py",
     ),
+    "src/agentfem/_second_order.py": (
+        "tests/test_initial_motion_balance.py",
+        "tests/test_second_order_weak_forms.py",
+        "tests/test_implicit_dynamics_lifecycle.py",
+    ),
+    "src/agentfem/_step_builders_dynamics.py": (
+        "tests/test_initial_motion_balance.py",
+        "tests/test_implicit_dynamics_lifecycle.py",
+        "tests/test_dynamics.py",
+    ),
     "src/agentfem/_transient_problems.py": (
+        "tests/test_initial_motion_balance.py",
         "tests/test_histories.py",
         "tests/test_common_workflows.py",
         "tests/test_first_order_operator_lifecycle.py",
@@ -682,7 +693,11 @@ _CORE_SOURCE_MPI_TEST_MAP = {
         "tests/test_parallel_affine.py",
         "tests/test_parallel_inelastic.py",
     ),
+    "tests/test_initial_motion_balance.py": ("tests/test_initial_motion_balance.py",),
+    "src/agentfem/_second_order.py": ("tests/test_initial_motion_balance.py",),
+    "src/agentfem/_step_builders_dynamics.py": ("tests/test_initial_motion_balance.py",),
     "src/agentfem/_transient_problems.py": (
+        "tests/test_initial_motion_balance.py",
         "tests/test_first_order_operator_lifecycle.py",
         "tests/test_parallel_transient.py",
     ),
