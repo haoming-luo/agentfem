@@ -98,3 +98,43 @@ def test_affine_rank_decision(decision):
         step.response.first_piola_stress.owned_values, reference.response.first_piola_stress.owned_values,
         rtol=0, atol=2.e-5,
     )
+
+
+def test_mpi_direction_consumes_only_the_last_trial_and_releases_on_failure(monkeypatch):
+    from agentfem import _affine_equilibrium as equilibrium, solvers
+
+    step, _, _ = _step(comm, two_phase=True)
+    step.incrementation = steps.at(0.5, 1.0)
+    step.solve(until=0.5)
+    accepted = step.solution.x.array.copy()
+    captured, consumed = [], []
+    assemble = equilibrium._distributed_trial
+    correct = equilibrium._distributed_newton_direction
+    solve = solvers.solve_matrix_system
+
+    def record_trial(*args):
+        assert not captured or captured[-1].residual is None
+        item = assemble(*args)
+        captured.append(item)
+        return item
+
+    def record_rhs(rhs, *args):
+        assert rhs is captured[-1].residual
+        consumed.append(len(captured))
+        return correct(rhs, *args)
+
+    def fail_linear(*args, **kwargs):
+        raise RuntimeError("injected collective KSP failure")
+
+    monkeypatch.setattr(equilibrium, "_distributed_trial", record_trial)
+    monkeypatch.setattr(equilibrium, "_distributed_newton_direction", record_rhs)
+    monkeypatch.setattr(solvers, "solve_matrix_system", fail_linear)
+    with pytest.raises(RuntimeError, match="injected collective"):
+        step.solve()
+    assert consumed == [1] and captured[0].residual is None
+    np.testing.assert_array_equal(step.solution.x.array, accepted)
+    monkeypatch.setattr(solvers, "solve_matrix_system", solve)
+    step.solve()
+    assert len(consumed) > 1 and len(set(consumed)) == len(consumed)
+    assert all(item.residual is None for item in captured)
+    assert step.accepted_load_factor == 1.0
