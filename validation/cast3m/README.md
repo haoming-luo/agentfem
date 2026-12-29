@@ -70,6 +70,30 @@ together. Media-only entries are counted separately. This is a static
 screen: unpack and run against the identified wheel before delivery.
 Report physical acceptance and migration differences separately.
 
+### Replay the downloads with one installed wheel
+
+Use a clean environment with the wheel already installed. In the software
+checkout, unset PYTHONPATH. Use a separate, absent directory for each run.
+The projects run outside this checkout. Run only reviewed projects: the
+audit is not an isolation mechanism for executing untrusted Python.
+
+```bash
+python -m tools.check_cast3m_downloads SITE/benchmarks WHEEL NEW_DIRECTORY --jobs 2
+python -m validation.cast3m.compare_downloads PREVIOUS_DIRECTORY NEW_DIRECTORY
+```
+
+First verify the installed files against the wheel, then open each ZIP, check,
+run with `--require-verified` and verify the saved identity and evidence.
+The second command uses an earlier complete receipt with the same projects.
+It also accepts table-only cases, checks the declared criteria and output
+structure, compares saved fields and numerical tables, and lists iteration
+residual differences separately. Compare signed modes without silently
+flipping their orientation. Passing a migration check does not demonstrate
+agreement with an external solver.
+
+See the [review sequence and installed evidence](evidence/2026-12-29-joint/README.md)
+and [DYNA8 frequency selection](diagnostics/dyna8/README.md).
+
 ## Add a batch
 
 1. Pin the input and identify the physical family. Record analysis route,

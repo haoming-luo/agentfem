@@ -101,6 +101,45 @@ alias. Keep small functions that express a physical decision. No single
 benchmark switch should choose the solver, constants and answer together.
 A line count is a review signal, never an acceptance criterion.
 
+### Read a project in engineering order
+
+A reviewer should be able to sketch the domain and predict the sign of a
+reaction before running the file. Locate these decisions in the project:
+
+1. **Region and discretization.** Use `mesh.polyline` for an ordered open
+   member; use explicit connectivity for a branch or a seam. In
+   `mesh.graded_axis`, state the spans, divisions and which ends to refine.
+   Do not replace duplicated crack faces with one coordinate-based node.
+2. **Control and history.** For a small end rotation on an edge centred
+   at y = 0, `model.prescribe(u, on=end, component="x", profile=lambda x: theta * x[1])`
+   leaves the transverse component free. Positive theta here prescribes
+   positive axial displacement above the centre. The profile takes
+   coordinates shaped (dimension, owned nodes); the step supplies the
+   loading fraction. A callable `value` is a time history, not this profile.
+   A total axial force times the first nodal displacement is not the work
+   of a nonuniform displacement.
+3. **Measurement.** `X, U = results.nodal_values(u)` returns corresponding
+   owned rows, not global node IDs. `basis.nodal_values(field)` selects the
+   corresponding full serial modal rows. For integration points use
+   `Xg, S = results.sample_quadrature(stress, degree=2, flat=True)` with
+   the actual model's rule. `results.stress_components(S, "XX", "XY")`
+   extracts tensor shear, not doubled engineering shear. State any stress
+   transformation explicitly; never label smoothed values as raw ones.
+4. **Evidence.** Store the measurement once. Use
+   `result.check_quantity("force", expected=F0, absolute_tolerance=tol, reference=source)`
+   for a named value, or a direct verification claim for a different
+   comparison. Keep the independent reference and its range of validity
+   in view. Check that a conditional gate actually sampled the intended
+   regime. Use `result.add_table` for one writer and finite numeric columns;
+   retain a labelled writer for text and collective output for distributed fields.
+
+For example, a prescribed travel of 0.101 over a 0.100 clearance compresses
+the block by only 0.001 before penalty compliance. Increasing **travel** by
+1% predicts 2.01 times the reaction in the linear contact regime, not a 1%
+increase. Keep the nominal target fixed for that perturbation. A converged
+run must still fail the nominal comparison. This is an independent test of
+the active load path, not permission to rescale the reference.
+
 ### Model choices belong in the case; reusable operators belong in the library
 
 A reader should be able to change a support, a load or an observation by

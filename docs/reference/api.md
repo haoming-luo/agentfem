@@ -103,6 +103,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `nodal_selection(**kwargs)` | Select unique physical nodes by source labels or exact coordinates. |
 | function | `split_tetrahedral_seam(*args, **kwargs)` | Split a complete matching Tet4/Tet10 interface without a finite gap. |
 | function | `mapped_grid(*, axes, mapping = None, cell_type = 'hexahedron', geometry_degree = 1, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Map a structured parameter grid into a 2D/3D physical domain. |
+| function | `polyline(coordinates, *, comm = MPI.COMM_WORLD)` | Connect consecutive XY or XYZ stations with straight interval cells. |
 | function | `rectangular_surface(lower, upper, cells, *, diagonal = '00-11', comm = MPI.COMM_WORLD)` | Triangulate an XY rectangle at constant Z, normal +Z. |
 | function | `triangle_grid_connectivity(shape, *, diagonal = '00-11')` | Connect a structured vertex array [i,j] in its NumPy (C) order. |
 | function | `quarter_cylinder_grid(*, core_width, sectors, radii, heights, geometry_degree = 1, comm = MPI.COMM_WORLD)` | Solid first-quadrant cylinder with a square core and concentric hexahedra. |
@@ -113,6 +114,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `quadratic_nodes(coordinates, corners)` | Elevate VTK corner blocks to quadratic nodes, sharing IDs on common edges. |
 | function | `reentrant_honeycomb(*, angle = -30.0, ligament = 1.0, vertical = 1.5, thickness = 0.12, repeats = (1, 1), mesh_size = 0.06, comm = MPI.COMM_WORLD, connected_specimen = False)` | Mesh a rectangular cut of a periodic rounded-joint honeycomb. |
 | function | `generate_graded_gmsh(*, point_tags, size_min, size_max, distance_max, distance_min = 0.0, dimension = 2)` | Generate a mesh graded by distance to synchronized CAD point tags. |
+| function | `graded_axis(stations, divisions, *, bias, power = 2.0)` | Construct an increasing coordinate axis with explicit breaks and spacing. |
 | class | `CellCompatibility` | One meshio-style source cell mapped to an AgentFEM solver topology. |
 | class | `TopologyCapability` | One narrowly scoped, evidence-bearing runtime topology capability. |
 | class | `TopologyCompatibility` | Runtime solver-topology support independent of source element names. |
@@ -612,8 +614,10 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `ElementNodeField` | Cell-local DG1 or DG2 field. Each node retains one value per incident cell. |
 | function | `sample_cell_vertices(expression, *, at, cells = None, reduction = 'unique', expected_cells = None, atol = 1e-10, extrapolate_degree = None)` | Sample incident cell traces at one physical mesh vertex (serial). |
 | function | `sample_cell_points(expression, *, reference_points, cells = None)` | Evaluate a live UFL quantity at reference coordinates on owned cells. |
-| function | `sample_quadrature(expression, *, degree, cells = None)` | Physical positions and unsmoothed values at default Basix integration points. |
+| function | `sample_quadrature(expression, *, degree, cells = None, flat = False)` | Physical positions and unsmoothed values at default Basix integration points. |
+| function | `nodal_values(field)` | Copy owned coordinates and values as (nodes, dimension) and (nodes, components). |
 | function | `component(field, selector, *, study = None)` | Take a named component of a live field, UFL expression or quadrature state. |
+| function | `stress_components(stress, *labels, study = None)` | Extract ordered true tensor components from sampled symmetric stresses. |
 | function | `export_deformed_paths(displacement, path, *, paths, count, reference_axes, current_axes)` | Write ordered material paths to CSV, one block per polyline. |
 | function | `contact_resultant(result, *, name)` | Read one named, complete contact dual in its reported sign convention. |
 | function | `record_contact(result, step, names, *, work_unit, key = 'contact_resultants')` | Record accepted tool forces, moments about the origin and accumulated work. |
