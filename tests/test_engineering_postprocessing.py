@@ -44,6 +44,19 @@ def test_common_field_moments_and_nonfinite_rejection():
             operation(field)
 
 
+def test_moments_reject_incomplete_communicator():
+    domain = mesh.rectangle((0., 0.), (1., 1.), (4, 4), comm=MPI.COMM_WORLD)
+    T = scalar_field(domain, offset=1.)
+    duplicate = domain.comm.Dup()
+    try:
+        assert results.integral(T, comm=duplicate) == pytest.approx(2.5)
+    finally:
+        duplicate.Free()
+    partial = MPI.COMM_SELF if domain.comm.size > 1 else MPI.COMM_NULL
+    with pytest.raises(ValueError, match="mesh communicator"):
+        results.average(T, comm=partial)
+
+
 def test_polyline_distance_and_values():
     domain = mesh.rectangle((0., 0.), (2., 1.), (4, 4), comm=MPI.COMM_WORLD)
     function = scalar_field(domain)

@@ -383,7 +383,8 @@ def field_extrema(
     cell values and the reported location is the cell interpolation point. For
     a vector field ``magnitude=True`` reports nodal vector norms. Tensor
     component extrema retain the compact legacy result and do not claim one
-    unambiguous physical location.
+    unambiguous physical location. For a subfield, global DOF numbers
+    refer to its collapsed space, not the mixed parent.
     """
 
     selected_field = (
@@ -391,7 +392,7 @@ def field_extrema(
         if hasattr(field, "field") and getattr(field, "field") is not None
         else field
     )
-    function = field_api.unwrap(selected_field)
+    function = field_api._standalone(field_api.unwrap(selected_field))
     values = np.asarray(dofs.owned_array(function), dtype=float)
     shape = tuple(getattr(function, "ufl_shape", ()))
     if magnitude:
@@ -514,7 +515,7 @@ def reaction_resultant(
 
     if not hasattr(problem, "reaction_field"):
         raise TypeError("reaction_resultant requires a problem with reaction_field().")
-    reaction = problem.reaction_field(name=name)
+    reaction = field_api._standalone(problem.reaction_field(name=name))
     values = np.asarray(dofs.owned_array(reaction))
     shape = tuple(getattr(reaction, "ufl_shape", ()))
     comm = reaction.function_space.mesh.comm
@@ -801,7 +802,7 @@ def static_force_balance(
     external, load_magnitude = (_external_force_evidence(problem) if nodal_loads is None
                                 else _external_force_evidence(problem, nodal_loads=nodal_loads))
     strong_reaction = np.asarray(reaction_resultant(problem))
-    reaction_field = problem.reaction_field()
+    reaction_field = field_api._standalone(problem.reaction_field())
     reaction_magnitude = float(reaction_field.function_space.mesh.comm.allreduce(
         float(np.sum(np.abs(dofs.owned_array(reaction_field)))), op=MPI.SUM,
     ))
@@ -1175,9 +1176,13 @@ def _moments(expression, measure, comm, *, weight=None):
         measure = measure.reconstruct(domain=domain)
     shape = field.ufl_shape
     terms = [field[i] * measure for i in np.ndindex(shape)] if shape else [field * measure]
+    mesh_comm = ufl.domain.extract_unique_domain(terms[0]).ufl_cargo().comm
     if comm is None:
-        domain = ufl.domain.extract_unique_domain(terms[0])
-        comm = domain.ufl_cargo().comm
+        comm = mesh_comm
+    elif isinstance(comm, MPI.Comm) and (
+        not comm or MPI.Comm.Compare(mesh_comm, comm) not in (MPI.IDENT, MPI.CONGRUENT)
+    ):
+        raise ValueError("Integration communicator must match the mesh communicator.")
     if weight is not None:
         terms.append(ufl.as_ufl(weight) * measure)
     local = np.array([_local_integral(term) for term in terms], dtype=float)

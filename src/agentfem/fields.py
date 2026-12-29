@@ -18,7 +18,7 @@ from dolfinx import fem
 from mpi4py import MPI
 
 from . import spaces
-from ._mpi_collectives import object_allreduce
+from ._mpi_collectives import object_allgather, object_allreduce
 from .kernel import dofs
 from ._prescribed_fields import PrescribedField, prescribed
 
@@ -102,10 +102,7 @@ class Field:
         return _binary_field_op(other, self, np.divide, "div")
 
     def __neg__(self):
-        result = empty_like(self, name=f"neg_{self.function.name}")
-        result.x.array[:] = -self.x.array
-        result.x.scatter_forward()
-        return result
+        return _binary_field_op(self, -1, np.multiply, "neg")
 
     def assign(self, source) -> None:
         """Assign another compatible field, DOLFINx function, or scalar."""
@@ -115,8 +112,9 @@ class Field:
     def copy(self, *, name: str | None = None) -> "Field":
         """Return a numerical copy of this field."""
 
-        result = empty_like(self, name=name or self.function.name)
-        dofs.copy_function(result.function, self.function)
+        function = _standalone(self.function)
+        result = empty_like(function, name=name or self.function.name)
+        dofs.copy_function(result.function, function)
         return result
 
     def summary(self) -> dict[str, object]:
@@ -163,14 +161,12 @@ class UnknownField:
     def assign_from(self, other) -> None:
         """Copy values from another unknown field or DOLFINx function."""
 
-        source = other.value if hasattr(other, "value") else other
-        self.value.x.array[:] = source.x.array
-        self.value.x.scatter_forward()
+        _assign(self.value, unwrap(other), allow_equivalent=True)
 
     def max_value(self) -> float:
         """Return the distributed maximum value of the field."""
 
-        values = self.value.x.array
+        values = dofs.owned_array(_standalone(self.value))
         # A rank with no entries must still participate, even for all-negative fields.
         local = float(np.max(values)) if values.size else -np.inf
         return object_allreduce(self.value.function_space.mesh.comm, local, op=MPI.MAX)
@@ -178,7 +174,7 @@ class UnknownField:
     def max_abs(self) -> float:
         """Return the distributed maximum absolute value of the field."""
 
-        values = self.value.x.array
+        values = dofs.owned_array(_standalone(self.value))
         local = float(np.max(np.abs(values))) if values.size else 0.0
         return object_allreduce(self.value.function_space.mesh.comm, local, op=MPI.MAX)
 
@@ -639,6 +635,22 @@ def unwrap(field_or_function):
     return field_or_function
 
 
+def _standalone(function):
+    """A subfunction shares its parent vector, including unrelated fields."""
+    return function.collapse() if function.function_space.component() else function
+
+
+def _owned_indices(function):
+    """Select owned scalar coefficients in parent numbering, even for a vector block."""
+    space = function.function_space
+    count = dofs.owned_size(function)
+    if not space.component():
+        return slice(count)
+    _, parent = space.collapse()
+    indices = np.asarray(parent).ravel()
+    return indices[indices < count]
+
+
 def empty_like(field_or_function, *, name: str | None = None) -> Field:
     """Create a zero-valued field with the same function space."""
 
@@ -680,16 +692,43 @@ def compute(expression, *, name: str | None = None) -> Field:
 
 
 def assign(target, source) -> None:
-    """Assign a scalar, compatible field, or DOLFINx function into ``target``."""
+    """Assign a scalar, compatible field, or DOLFINx function into ``target``.
 
-    target_function = unwrap(target)
-    if np.isscalar(source):
-        target_function.x.array[:] = source
-        target_function.x.scatter_forward()
+    A subfield can be copied to or from the same element on the same mesh.
+    This copies just the chosen component, not the surrounding mixed state.
+    """
+
+    _assign(unwrap(target), unwrap(source), allow_equivalent=False)
+
+
+def _assign(target, source, *, allow_equivalent):
+    space = target.function_space
+    scalar = np.isscalar(source)
+    other = None if scalar else source.function_space
+    compatible = scalar or (space.mesh is other.mesh and space.ufl_element() == other.ufl_element())
+    if space.mesh.comm.size > 1:
+        # A collapse and a ghost exchange are collective. No rank may start
+        # either (or change any values) while a peer rejects a different view.
+        layout = (tuple(space.component()), None if scalar else tuple(other.component()),
+                  compatible, space is other)
+        if len(set(object_allgather(space.mesh.comm, layout))) != 1:
+            raise ValueError("Field assignment must select compatible components across MPI ranks.")
+    if scalar:
+        target.x.array[_owned_indices(target)] = source
+        target.x.scatter_forward()
         return
-    source_function = unwrap(source)
-    require_same_space(target_function, source_function)
-    dofs.copy_function(target_function, source_function)
+    if not (space.component() or other.component()):
+        if space is other:
+            dofs.copy_function(target, source)
+            return
+        if not allow_equivalent:
+            require_same_space(target, source)
+    if not compatible:
+        raise ValueError("Field copies require the same mesh and finite element.")
+    # Equal elements need not have equal DOF order. DOLFINx pairs cell-local
+    # coefficients. Detach a source view first, including for sibling copies.
+    target.interpolate(_standalone(source))
+    target.x.scatter_forward()
 
 
 def dot(left, right) -> float:
@@ -703,7 +742,8 @@ def dot(left, right) -> float:
     require_same_space(left, right)
     left_function = unwrap(left)
     right_function = unwrap(right)
-    local = float(np.dot(dofs.owned_array(left_function), dofs.owned_array(right_function)))
+    selected = _owned_indices(left_function)
+    local = float(np.dot(left_function.x.array[selected], right_function.x.array[selected]))
     return object_allreduce(left_function.function_space.mesh.comm, local, op=MPI.SUM)
 
 
@@ -711,8 +751,9 @@ def weighted_dot(left, weights, right=None) -> float:
     """Return ``left^T diag(weights) right`` for compatible fields.
 
     ``weights`` is normally a lumped mass/capacity/stiffness-like diagonal
-    vector assembled on the same function space. If ``right`` is omitted, this
-    returns ``left^T diag(weights) left``.
+    vector assembled on the same function space. For subfield views supply
+    the parent diagonal; use a collapsed field for a standalone diagonal.
+    If ``right`` is omitted, this returns ``left^T diag(weights) left``.
     """
 
     if right is None:
@@ -720,15 +761,19 @@ def weighted_dot(left, weights, right=None) -> float:
     require_same_space(left, right)
     left_function = unwrap(left)
     right_function = unwrap(right)
-    left_values = dofs.owned_array(left_function)
-    right_values = dofs.owned_array(right_function)
-    owned_weights = np.asarray(weights)[: len(left_values)]
-    if len(owned_weights) != len(left_values):
+    comm = left_function.function_space.mesh.comm
+    diagonal = np.asarray(weights)
+    valid = diagonal.ndim == 1 and len(diagonal) >= dofs.owned_size(left_function)
+    if comm.size > 1:
+        valid = all(object_allgather(comm, valid))
+    if not valid:
         raise ValueError(
-            "weighted_dot requires weights with at least the local owned dof length."
+            "weighted_dot requires a vector covering the local owned parent DOFs."
         )
-    local = float(np.sum(owned_weights * left_values * right_values))
-    return object_allreduce(left_function.function_space.mesh.comm, local, op=MPI.SUM)
+    selected = _owned_indices(left_function)
+    local = float(np.sum(diagonal[selected] * left_function.x.array[selected]
+                         * right_function.x.array[selected]))
+    return object_allreduce(comm, local, op=MPI.SUM)
 
 
 def norm(field, *, weight=None) -> float:
@@ -766,21 +811,18 @@ def _binary_field_op(left, right, op, op_name: str) -> Field:
     if not left_is_field and not right_is_field:
         raise TypeError("At least one operand must be a field.")
 
-    template = left if left_is_field else right
-    result = empty_like(template, name=f"{op_name}_{unwrap(template).name}")
-
-    if left_is_field:
-        left_values = unwrap(left).x.array
-    else:
-        left_values = left
-    if right_is_field:
-        right_values = unwrap(right).x.array
-    else:
-        right_values = right
-
     if left_is_field and right_is_field:
         require_same_space(left, right)
 
+    template = unwrap(left if left_is_field else right)
+    space = template.function_space
+    indices = slice(None)
+    if space.component():
+        space, parent = space.collapse()
+        indices = np.asarray(parent).ravel()
+    result = Field(fem.Function(space, name=f"{op_name}_{template.name}"))
+    left_values = unwrap(left).x.array[indices] if left_is_field else left
+    right_values = unwrap(right).x.array[indices] if right_is_field else right
     result.x.array[:] = op(left_values, right_values)
     result.x.scatter_forward()
     return result
