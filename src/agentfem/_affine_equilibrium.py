@@ -17,7 +17,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class AffineEquilibrium:
-    reduced_values: np.ndarray
+    reduced_values: np.ndarray | None  # MPI writes the distributed field directly.
     converged: bool
     iterations: int
     initial_norm: float

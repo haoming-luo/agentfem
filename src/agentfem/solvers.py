@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from math import isfinite
@@ -18,7 +19,8 @@ from mpi4py import MPI
 from dolfinx import fem
 
 from . import steps as step_controls
-from ._affine_equilibrium import solve_serial_affine_equilibrium
+from ._affine_equilibrium import AffineEquilibrium, solve_serial_affine_equilibrium
+from ._mpi_collectives import object_allgather, object_allreduce
 from .events import SolveEvent
 
 if TYPE_CHECKING:
@@ -1776,8 +1778,8 @@ def _restore_affine_increment(
     function.x.array[:] = nodal_state
     function.x.scatter_forward()
     _restore_affine_accepted_state(transaction, transaction_state)
-    accepted_history[:] = accepted_history_state
-    attempted_history[:] = attempted_history_state
+    del accepted_history[accepted_history_state:]
+    del attempted_history[attempted_history_state:]
     if on_acceptance_failure is not None:
         on_acceptance_failure()
 
@@ -1789,7 +1791,7 @@ def _run_affine_acceptance_stage(
     callback,
     args=(),
     kwargs=None,
-) -> None:
+):
     """Run one post-convergence stage with rank-consistent failure semantics.
 
     Accepted-boundary callbacks may write output, update histories, or create a
@@ -1807,17 +1809,54 @@ def _run_affine_acceptance_stage(
     comm = function.function_space.mesh.comm
     local_error = None
     try:
-        callback(*args, **({} if kwargs is None else kwargs))
+        value = callback(*args, **({} if kwargs is None else kwargs))
     except BaseException as exc:
         if comm.size == 1:
             raise
         local_error = f"{type(exc).__name__}: {exc}"
-    errors = comm.allgather(local_error)
+    if comm.size == 1:
+        return value
+    errors = object_allgather(comm, local_error)
     if any(error is not None for error in errors):
         rank = next(index for index, error in enumerate(errors) if error is not None)
         raise RuntimeError(
             f"Rank {rank}: affine accepted-boundary {stage} failed: {errors[rank]}"
         )
+    return value
+
+
+def _affine_progress(function, reporter):
+    """A reporter may exist on just the root. Coordinate before the next assembly."""
+    comm = function.function_space.mesh.comm
+    if comm.size == 1 or not object_allreduce(comm, reporter is not None, op=MPI.LOR):
+        return reporter
+
+    def report(event):
+        _run_affine_acceptance_stage(
+            function, stage="progress callback", callback=_emit, args=(reporter, event),
+        )
+
+    return report
+
+
+def _collective_decision(comm, accepted, message):
+    """All ranks reject together. Only a rejection needs any object exchange."""
+    if comm.size == 1:
+        return accepted, message
+    first = np.array(comm.size if accepted else comm.rank, dtype=np.int32)
+    comm.Allreduce(MPI.IN_PLACE, first, op=MPI.MIN)
+    if first == comm.size:
+        return True, message
+    details = object_allgather(comm, message if not accepted else None)
+    return False, details[int(first)]
+
+
+def _evaluate_acceptance(callback, checks):
+    checks.update(callback())
+    accepted = bool(checks.get("accepted", True))
+    return accepted, "" if accepted else str(
+        checks.get("message", "increment failed its physical acceptance check")
+    )
 
 
 def solve_affine_nonlinear_path(
@@ -1946,7 +1985,9 @@ def solve_affine_nonlinear_path(
         if hasattr(constraint, "initial_reduced_values")
         else np.asarray(space.tabulate_dof_coordinates(), dtype=float)
     )
-    if space.mesh.comm.size > 1:
+    comm = space.mesh.comm
+    distributed = comm.size > 1
+    if distributed:
         if equilibrium_procedure is not None:
             raise NotImplementedError(
                 "Custom affine equilibrium Procedures are serial-only."
@@ -1956,27 +1997,28 @@ def solve_affine_nonlinear_path(
                 "AFM-IMPLICIT-CONTACT-MPI: external affine Operators require "
                 "distributed owner/ghost residual and tangent assembly."
             )
-        return _solve_distributed_affine_nonlinear_path(
-            residual,
-            jacobian,
-            function,
-            constraint,
-            control=control,
-            required_factors=required_factors,
-            options=selected,
-            on_increment=on_increment,
-            on_accepted_boundary=on_accepted_boundary,
-            on_acceptance_failure=on_acceptance_failure,
-            acceptance_check=acceptance_check,
-            state_transaction=state_transaction,
-            stop_factor=selected_stop,
-            accepted_history=history,
-            attempted_history=attempt_history,
-            next_increment_size=next_increment_size,
-            reporter=reporter,
-            step_name=step_name,
-            step_number=step_number,
+        reduction = constraint.distributed_reduction()
+        dolfinx_mpc = None
+        if reduction.transformation is None:
+            import dolfinx_mpc as _dolfinx_mpc
+
+            dolfinx_mpc = _dolfinx_mpc
+        correction = (
+            None if reduction.transformation is not None else reduction.correction()
         )
+        if correction is not None:
+            reduction.validate_prefix_layout(correction)
+        if accepted_factor <= 1.0e-12:
+            function.x.array[:] = 0.0
+            function.x.scatter_forward()
+        elif float(constraint.mismatch(accepted_factor)) > max(
+            1.0e-10,
+            10.0 * float(getattr(constraint, "tolerance", 1.0e-12)),
+        ):
+            raise ValueError(
+                "Restored distributed affine displacement violates its equation state."
+            )
+    reporter = _affine_progress(function, reporter)
     previous_reduced: np.ndarray | None = None
     previous_affine: np.ndarray | None = None
     total_attempts = len(attempt_history)
@@ -1986,7 +2028,7 @@ def solve_affine_nonlinear_path(
         if isinstance(control, step_controls.AutomaticIncrementation)
         else _next_fixed_affine_factor(control, accepted_factor)
     )
-    if accepted_factor > 1.0e-12:
+    if not distributed and accepted_factor > 1.0e-12:
         start_reduction = constraint.reduction(accepted_factor)
         start_F = constraint.deformation_gradient_at(accepted_factor)
         previous_affine = constraint.initial_reduced_values(
@@ -2014,6 +2056,7 @@ def solve_affine_nonlinear_path(
             step_name,
             step_number=step_number,
             incrementation=control.summary()["kind"],
+            message="distributed affine solve with dolfinx_mpc" if distributed else "",
         ),
     )
 
@@ -2061,61 +2104,71 @@ def solve_affine_nonlinear_path(
             ),
         )
         if on_trial_start is not None:
-            on_trial_start()
+            _run_affine_acceptance_stage(function, stage="trial start", callback=on_trial_start)
         rollback = function.x.array.copy()
         accepted_transaction_state = _snapshot_affine_accepted_state(state_transaction)
-        accepted_history_state = list(history)
-        attempted_history_state = list(attempt_history)
+        # These two private logs are append-only. External callbacks only see tuples.
+        accepted_history_state = len(history)
+        attempted_history_state = len(attempt_history)
         # One rollback boundary covers reconstruction, equilibrium, acceptance
         # checks and publication. Only the frozen solve needs the PETSc matrix.
         trial_start = accepted_factor
         try:
-            _set_affine_operator_factor(operators, factor)
-            reduction = constraint.reduction(factor)
-            current_F = constraint.deformation_gradient_at(factor)
-            if hasattr(constraint, "initial_reduced_values"):
-                current_affine = constraint.initial_reduced_values(
-                    reduction,
-                    current_F,
+            if distributed:
+                equilibrium = _distributed_affine_equilibrium(
+                    residual, jacobian, function, constraint, reduction, correction, dolfinx_mpc,
+                    options=selected, state_transaction=state_transaction,
+                    accepted_factor=accepted_factor, factor=factor, reporter=reporter,
+                    step_name=step_name, step_number=step_number,
+                    increment_number=increment_number, attempt_number=attempt_number,
                 )
             else:
-                current_affine = reduction.initial_reduced_values(
-                    coordinates,
-                    current_F,
-                    block_size=block_size,
-                )
-            if previous_reduced is None:
-                reduced_values = current_affine.copy()
-            else:
-                if previous_reduced.size != reduction.reduced_size:
-                    raise RuntimeError(
-                        "Affine reduction topology changed between load increments."
+                _set_affine_operator_factor(operators, factor)
+                reduction = constraint.reduction(factor)
+                current_F = constraint.deformation_gradient_at(factor)
+                if hasattr(constraint, "initial_reduced_values"):
+                    current_affine = constraint.initial_reduced_values(
+                        reduction,
+                        current_F,
                     )
-                reduced_values = previous_reduced + current_affine - previous_affine
-            _assign_reconstructed(function, reduction, reduced_values)
-            T = reduction.matrix(function.function_space.mesh.comm)
-            try:
-                solve_equilibrium = (
-                    solve_serial_affine_equilibrium if equilibrium_procedure is None
-                    else equilibrium_procedure.solve
-                )
-                equilibrium = solve_equilibrium(
-                    residual, jacobian, function, reduction, T, reduced_values,
-                    options=selected, operators=operators,
-                    transaction=state_transaction, start_factor=accepted_factor,
-                    target_factor=factor, reporter=reporter, step_name=step_name,
-                    step_number=step_number, increment_number=increment_number,
-                    attempt_number=attempt_number,
-                )
-            except BaseException as original:
+                else:
+                    current_affine = reduction.initial_reduced_values(
+                        coordinates,
+                        current_F,
+                        block_size=block_size,
+                    )
+                if previous_reduced is None:
+                    reduced_values = current_affine.copy()
+                else:
+                    if previous_reduced.size != reduction.reduced_size:
+                        raise RuntimeError(
+                            "Affine reduction topology changed between load increments."
+                        )
+                    reduced_values = previous_reduced + current_affine - previous_affine
+                _assign_reconstructed(function, reduction, reduced_values)
+                T = reduction.matrix(function.function_space.mesh.comm)
                 try:
+                    solve_equilibrium = (
+                        solve_serial_affine_equilibrium if equilibrium_procedure is None
+                        else equilibrium_procedure.solve
+                    )
+                    equilibrium = solve_equilibrium(
+                        residual, jacobian, function, reduction, T, reduced_values,
+                        options=selected, operators=operators,
+                        transaction=state_transaction, start_factor=accepted_factor,
+                        target_factor=factor, reporter=reporter, step_name=step_name,
+                        step_number=step_number, increment_number=increment_number,
+                        attempt_number=attempt_number,
+                    )
+                except BaseException as original:
+                    try:
+                        T.destroy()
+                    except Exception as cleanup:
+                        original.add_note(f"Failed to release affine transformation: {cleanup}")
+                    raise
+                else:
                     T.destroy()
-                except Exception as cleanup:
-                    original.add_note(f"Failed to release affine transformation: {cleanup}")
-                raise
-            else:
-                T.destroy()
-            reduced_values = equilibrium.reduced_values
+                reduced_values = equilibrium.reduced_values
             initial_norm = equilibrium.initial_norm
             current_norm = equilibrium.residual_norm
             threshold = equilibrium.threshold
@@ -2129,15 +2182,16 @@ def solve_affine_nonlinear_path(
             checks = dict(equilibrium.procedure_checks)
             acceptance_message = constitutive_message
             if converged and acceptance_check is not None:
-                checks.update(acceptance_check())
-                if not bool(checks.get("accepted", True)):
+                valid, reason = _run_affine_acceptance_stage(
+                    function, stage="physical check", callback=_evaluate_acceptance,
+                    args=(acceptance_check, checks),
+                )
+                valid, reason = _collective_decision(comm, valid, reason)
+                if not valid:
                     converged = False
-                    acceptance_message = str(
-                        checks.get(
-                            "message",
-                            "increment failed its physical acceptance check",
-                        )
-                    )
+                    acceptance_message = reason
+                    if distributed:
+                        checks.update(accepted=False, message=reason)
             mismatch = float(constraint.mismatch(factor))
             increment_info = AffineLoadIncrementInfo(
                 load_factor=factor,
@@ -2154,7 +2208,7 @@ def solve_affine_nonlinear_path(
                 message=acceptance_message,
                 checks=checks,
                 total_seconds=float(
-                    function.function_space.mesh.comm.allreduce(
+                    object_allreduce(comm,
                         time.perf_counter() - increment_started,
                         op=MPI.MAX,
                     )
@@ -2170,8 +2224,9 @@ def solve_affine_nonlinear_path(
                     start_factor=accepted_factor,
                     target_factor=factor,
                 )
-                previous_reduced = reduced_values.copy()
-                previous_affine = current_affine.copy()
+                if not distributed:
+                    previous_reduced = reduced_values.copy()
+                    previous_affine = current_affine.copy()
                 history.append(increment_info)
                 accepted_size = factor - accepted_factor
                 accepted_factor = factor
@@ -2207,12 +2262,7 @@ def solve_affine_nonlinear_path(
                         "linear_iterations": float(increment_info.linear_iterations),
                     },
                 )
-                _run_affine_acceptance_stage(
-                    function,
-                    stage="progress callback",
-                    callback=_emit,
-                    args=(reporter, converged_event),
-                )
+                _emit(reporter, converged_event)
                 if on_accepted_boundary is not None:
                     _run_affine_acceptance_stage(
                         function,
@@ -2384,248 +2434,64 @@ def _notify_affine_accepted_boundary(
     )
 
 
-def _solve_distributed_affine_nonlinear_path(
-    residual,
-    jacobian,
-    function,
-    constraint,
-    *,
-    control,
-    required_factors,
-    options,
-    on_increment,
-    on_accepted_boundary,
-    on_acceptance_failure,
-    acceptance_check,
-    state_transaction,
-    stop_factor,
-    accepted_history,
-    attempted_history,
-    next_increment_size,
-    reporter,
-    step_name,
-    step_number,
+def _distributed_affine_equilibrium(
+    residual, jacobian, function, constraint, reduction, correction, dolfinx_mpc, *,
+    options, state_transaction, accepted_factor, factor, reporter, step_name,
+    step_number, increment_number, attempt_number,
 ):
-    """Distributed Newton path using homogeneous ``dolfinx_mpc`` corrections."""
+    """One frozen MPI trial. Scheduling and acceptance belong to the common path."""
+    comm = function.function_space.mesh.comm
 
-    reduction = constraint.distributed_reduction()
-    dolfinx_mpc = None
-    if reduction.transformation is None:
-        import dolfinx_mpc as _dolfinx_mpc
+    def refresh():
+        if state_transaction is None:
+            return True, ""
+        valid, message = _try_refresh_affine_trial_state(
+            state_transaction, start_factor=accepted_factor, target_factor=factor
+        )
+        # No peer may enter assembly when a local material update has failed.
+        return _collective_decision(comm, valid, message)
 
-        dolfinx_mpc = _dolfinx_mpc
-    correction = (
-        None if reduction.transformation is not None else reduction.correction()
+    assemblies = 0
+
+    constraint.apply_affine_increment(accepted_factor, factor)
+    trial_valid, constitutive_message = refresh()
+
+    accepted_steps: list[float] = []
+    linear_solve_iterations: list[int] = []
+    linear_solve_reasons: list[int] = []
+    initial_norm = (
+        _distributed_reduced_residual_norm(
+            residual,
+            reduction,
+            dolfinx_mpc,
+        )
+        if trial_valid
+        else float("inf")
     )
-    if correction is not None:
-        reduction.validate_prefix_layout(correction)
-    history = list(accepted_history)
-    attempt_history = list(attempted_history)
-    accepted_factor = (
-        float(history[-1].load_factor)
-        if history
-        else float(getattr(state_transaction, "accepted_factor", 0.0))
+    assemblies += int(trial_valid)
+    current_norm = initial_norm
+    threshold = (
+        options.atol + options.rtol * initial_norm
+        if np.isfinite(initial_norm)
+        else options.atol
     )
-    total_attempts = len(attempt_history)
-    cutbacks = 0
-    proposed_size = (
-        (control.initial if next_increment_size is None else float(next_increment_size))
-        if isinstance(control, step_controls.AutomaticIncrementation)
-        else _next_fixed_affine_factor(control, accepted_factor)
-    )
-    if accepted_factor <= 1.0e-12:
-        function.x.array[:] = 0.0
-        function.x.scatter_forward()
-    elif float(constraint.mismatch(accepted_factor)) > max(
-        1.0e-10,
-        10.0 * float(getattr(constraint, "tolerance", 1.0e-12)),
-    ):
-        raise ValueError(
-            "Restored distributed affine displacement violates its equation state."
+    converged = np.isfinite(current_norm) and current_norm <= threshold
+    iteration = 0
+    while not converged and iteration < options.max_it:
+        if not np.isfinite(current_norm):
+            break
+        iteration += 1
+        direction, linear_info = _distributed_newton_direction(
+            residual,
+            jacobian,
+            correction,
+            reduction,
+            dolfinx_mpc,
+            options,
         )
-    _emit(
-        reporter,
-        SolveEvent(
-            "step_resumed" if accepted_factor > 1.0e-12 else "step_started",
-            step_name,
-            step_number=step_number,
-            incrementation=control.summary()["kind"],
-            message="distributed affine solve with dolfinx_mpc",
-        ),
-    )
-
-    while accepted_factor < stop_factor - 1.0e-12:
-        increment_started = time.perf_counter()
-        increment_number = len(history) + 1
-        if isinstance(control, step_controls.AutomaticIncrementation):
-            if len(history) >= control.max_increments:
-                message = (
-                    f"maximum accepted increments ({control.max_increments}) "
-                    "reached before load factor 1.0"
-                )
-                return _failed_affine_path(
-                    function,
-                    history,
-                    attempt_history,
-                    control,
-                    options,
-                    reporter,
-                    step_name,
-                    step_number,
-                    increment_number,
-                    total_attempts,
-                    accepted_factor,
-                    message,
-                )
-            factor = min(stop_factor, accepted_factor + proposed_size)
-            next_output = _next_output_factor(required_factors, accepted_factor)
-            if next_output is not None:
-                factor = min(factor, next_output)
-        else:
-            factor = _next_fixed_affine_factor(control, accepted_factor)
-
-        attempt_number = cutbacks + 1
-        total_attempts += 1
-        _emit(
-            reporter,
-            SolveEvent(
-                "increment_started",
-                step_name,
-                step_number=step_number,
-                increment=increment_number,
-                attempt=attempt_number,
-                start_factor=accepted_factor,
-                target_factor=factor,
-            ),
-        )
-        rollback = function.x.array.copy()
-        accepted_transaction_state = _snapshot_affine_accepted_state(state_transaction)
-        accepted_history_state = list(history)
-        attempted_history_state = list(attempt_history)
-        constraint.apply_affine_increment(accepted_factor, factor)
-        trial_valid, constitutive_message = _try_refresh_affine_trial_state(
-            state_transaction,
-            start_factor=accepted_factor,
-            target_factor=factor,
-        )
-
-        accepted_steps: list[float] = []
-        linear_solve_iterations: list[int] = []
-        linear_solve_reasons: list[int] = []
-        initial_norm = (
-            _distributed_reduced_residual_norm(
-                residual,
-                reduction,
-                dolfinx_mpc,
-            )
-            if trial_valid
-            else float("inf")
-        )
-        current_norm = initial_norm
-        threshold = (
-            options.atol + options.rtol * initial_norm
-            if np.isfinite(initial_norm)
-            else options.atol
-        )
-        converged = np.isfinite(current_norm) and current_norm <= threshold
-        iteration = 0
-        while not converged and iteration < options.max_it:
-            if not np.isfinite(current_norm):
-                break
-            iteration += 1
-            direction, linear_info = _distributed_newton_direction(
-                residual,
-                jacobian,
-                correction,
-                reduction,
-                dolfinx_mpc,
-                options,
-            )
-            linear_solve_iterations.append(int(linear_info.iterations))
-            linear_solve_reasons.append(int(linear_info.converged_reason))
-            if direction is None:
-                _emit(
-                    reporter,
-                    SolveEvent(
-                        "iteration",
-                        step_name,
-                        step_number=step_number,
-                        increment=increment_number,
-                        attempt=attempt_number,
-                        start_factor=accepted_factor,
-                        target_factor=factor,
-                        iteration=iteration,
-                        residual_norm=current_norm,
-                        step_length=0.0,
-                        message=(
-                            "linear correction failed: "
-                            f"KSP reason {linear_info.converged_reason}"
-                        ),
-                    ),
-                )
-                break
-            base = function.x.array.copy()
-            alpha = 1.0
-            accepted = False
-            trial_failure_message = ""
-            while alpha + 1.0e-15 >= options.line_search_minimum:
-                function.x.array[:] = base + alpha * direction
-                function.x.scatter_forward()
-                trial_valid, trial_message = _try_refresh_affine_trial_state(
-                    state_transaction,
-                    start_factor=accepted_factor,
-                    target_factor=factor,
-                )
-                if trial_valid:
-                    trial_norm = _distributed_reduced_residual_norm(
-                        residual,
-                        reduction,
-                        dolfinx_mpc,
-                    )
-                else:
-                    trial_norm = float("inf")
-                    trial_failure_message = trial_message
-                if np.isfinite(trial_norm) and (
-                    options.line_search == "basic"
-                    or trial_norm <= options.atol
-                    or trial_norm <= current_norm * (1.0 - 1.0e-4 * alpha)
-                ):
-                    current_norm = trial_norm
-                    accepted_steps.append(alpha)
-                    accepted = True
-                    break
-                if options.line_search == "basic":
-                    break
-                alpha *= options.line_search_reduction
-            if not accepted:
-                function.x.array[:] = base
-                function.x.scatter_forward()
-                restored, restore_message = _try_refresh_affine_trial_state(
-                    state_transaction,
-                    start_factor=accepted_factor,
-                    target_factor=factor,
-                )
-                if not restored:
-                    trial_failure_message = restore_message
-                if trial_failure_message:
-                    constitutive_message = trial_failure_message
-                _emit(
-                    reporter,
-                    SolveEvent(
-                        "iteration",
-                        step_name,
-                        step_number=step_number,
-                        increment=increment_number,
-                        attempt=attempt_number,
-                        start_factor=accepted_factor,
-                        target_factor=factor,
-                        iteration=iteration,
-                        residual_norm=current_norm,
-                        step_length=0.0,
-                        message=trial_failure_message,
-                    ),
-                )
-                break
+        linear_solve_iterations.append(int(linear_info.iterations))
+        linear_solve_reasons.append(int(linear_info.converged_reason))
+        if direction is None:
             _emit(
                 reporter,
                 SolveEvent(
@@ -2638,186 +2504,73 @@ def _solve_distributed_affine_nonlinear_path(
                     target_factor=factor,
                     iteration=iteration,
                     residual_norm=current_norm,
-                    step_length=accepted_steps[-1],
+                    step_length=0.0,
+                    message=(
+                        "linear correction failed: "
+                        f"KSP reason {linear_info.converged_reason}"
+                    ),
                 ),
             )
-            converged = current_norm <= threshold
-
-        checks = {}
-        acceptance_message = constitutive_message
-        if converged and acceptance_check is not None:
-            checks = dict(acceptance_check())
-            if not bool(checks.get("accepted", True)):
-                converged = False
-                acceptance_message = str(
-                    checks.get(
-                        "message",
-                        "increment failed its physical acceptance check",
-                    )
+            break
+        base = function.x.array.copy()
+        alpha = 1.0
+        accepted = False
+        trial_failure_message = ""
+        while alpha + 1.0e-15 >= options.line_search_minimum:
+            function.x.array[:] = base + alpha * direction
+            function.x.scatter_forward()
+            trial_valid, trial_message = refresh()
+            if trial_valid:
+                assemblies += 1
+                trial_norm = _distributed_reduced_residual_norm(
+                    residual,
+                    reduction,
+                    dolfinx_mpc,
                 )
-        mismatch = float(constraint.mismatch(factor))
-        increment_info = AffineLoadIncrementInfo(
-            load_factor=factor,
-            converged=converged,
-            iterations=iteration,
-            initial_residual_norm=initial_norm,
-            residual_norm=current_norm,
-            accepted_step_lengths=tuple(accepted_steps),
-            reduced_dofs=reduction.reduced_size,
-            equation_mismatch=mismatch,
-            increment=increment_number,
-            attempt=attempt_number,
-            start_load_factor=accepted_factor,
-            message=acceptance_message,
-            checks=checks,
-            total_seconds=float(
-                function.function_space.mesh.comm.allreduce(
-                    time.perf_counter() - increment_started,
-                    op=MPI.MAX,
-                )
-            ),
-            linear_solve_calls=len(linear_solve_reasons),
-            linear_iterations=sum(linear_solve_iterations),
-            linear_converged_reasons=tuple(linear_solve_reasons),
-        )
-        attempt_history.append(increment_info)
-        if converged:
-            try:
-                _commit_affine_trial_state(
-                    state_transaction,
-                    start_factor=accepted_factor,
-                    target_factor=factor,
-                )
-                history.append(increment_info)
-                accepted_size = factor - accepted_factor
-                accepted_factor = factor
-                cutbacks = 0
-                if isinstance(control, step_controls.AutomaticIncrementation):
-                    proposed_size = control.after_convergence(
-                        accepted_size,
-                        iteration,
-                    )
-                if on_increment is not None:
-                    _run_affine_acceptance_stage(
-                        function,
-                        stage="output/observer callback",
-                        callback=on_increment,
-                        args=(len(history), factor, function, increment_info),
-                    )
-                converged_event = SolveEvent(
-                    "increment_converged",
+            else:
+                trial_norm = float("inf")
+                trial_failure_message = trial_message
+            if np.isfinite(trial_norm) and (
+                options.line_search == "basic"
+                or trial_norm <= options.atol
+                or trial_norm <= current_norm * (1.0 - 1.0e-4 * alpha)
+            ):
+                current_norm = trial_norm
+                accepted_steps.append(alpha)
+                accepted = True
+                break
+            if options.line_search == "basic":
+                break
+            alpha *= options.line_search_reduction
+        if not accepted:
+            function.x.array[:] = base
+            function.x.scatter_forward()
+            restored, restore_message = refresh()
+            if not restored:
+                trial_failure_message = restore_message
+            if trial_failure_message:
+                constitutive_message = trial_failure_message
+            _emit(
+                reporter,
+                SolveEvent(
+                    "iteration",
                     step_name,
                     step_number=step_number,
                     increment=increment_number,
                     attempt=attempt_number,
-                    start_factor=increment_info.start_load_factor,
+                    start_factor=accepted_factor,
                     target_factor=factor,
                     iteration=iteration,
                     residual_norm=current_norm,
-                    metrics={
-                        "total_seconds": increment_info.total_seconds,
-                        "linear_solve_calls": float(increment_info.linear_solve_calls),
-                        "linear_iterations": float(increment_info.linear_iterations),
-                    },
-                )
-                _run_affine_acceptance_stage(
-                    function,
-                    stage="progress callback",
-                    callback=_emit,
-                    args=(reporter, converged_event),
-                )
-                if on_accepted_boundary is not None:
-                    _run_affine_acceptance_stage(
-                        function,
-                        stage="lifecycle/checkpoint callback",
-                        callback=_notify_affine_accepted_boundary,
-                        args=(
-                            on_accepted_boundary,
-                            function,
-                            history,
-                            attempt_history,
-                            control,
-                            proposed_size,
-                            factor,
-                        ),
-                    )
-            except BaseException:
-                _restore_affine_increment(
-                    function=function,
-                    nodal_state=rollback,
-                    transaction=state_transaction,
-                    transaction_state=accepted_transaction_state,
-                    accepted_history=history,
-                    accepted_history_state=accepted_history_state,
-                    attempted_history=attempt_history,
-                    attempted_history_state=attempted_history_state,
-                    on_acceptance_failure=on_acceptance_failure,
-                )
-                raise
-            continue
-
-        function.x.array[:] = rollback
-        function.x.scatter_forward()
-        _rollback_affine_trial_state(
-            state_transaction,
-            accepted_factor=accepted_factor,
-        )
-        if isinstance(control, step_controls.FixedIncrementation):
-            message = (
-                f"fixed increment failed at load factor {factor:.6g}: "
-                f"residual={_residual_text(current_norm)}, "
-                f"threshold={threshold:.6e}"
-                + ("; " + acceptance_message if acceptance_message else "")
+                    step_length=0.0,
+                    message=trial_failure_message,
+                ),
             )
-            return _failed_affine_path(
-                function,
-                history,
-                attempt_history,
-                control,
-                options,
-                reporter,
-                step_name,
-                step_number,
-                increment_number,
-                total_attempts,
-                factor,
-                message,
-                iteration=iteration,
-                residual_norm=current_norm,
-            )
-
-        cutbacks += 1
-        next_size = control.after_failure(factor - accepted_factor)
-        if cutbacks > control.max_cutbacks or next_size < control.minimum - 1.0e-15:
-            reason = (
-                f"maximum cutbacks ({control.max_cutbacks}) exceeded"
-                if cutbacks > control.max_cutbacks
-                else f"required increment {next_size:.3g} is below minimum {control.minimum:.3g}"
-            )
-            message = (
-                f"automatic increment failed near load factor {factor:.6g}: {reason}"
-            )
-            return _failed_affine_path(
-                function,
-                history,
-                attempt_history,
-                control,
-                options,
-                reporter,
-                step_name,
-                step_number,
-                increment_number,
-                total_attempts,
-                factor,
-                message,
-                iteration=iteration,
-                residual_norm=current_norm,
-            )
-        proposed_size = max(control.minimum, next_size)
+            break
         _emit(
             reporter,
             SolveEvent(
-                "increment_cutback",
+                "iteration",
                 step_name,
                 step_number=step_number,
                 increment=increment_number,
@@ -2826,34 +2579,16 @@ def _solve_distributed_affine_nonlinear_path(
                 target_factor=factor,
                 iteration=iteration,
                 residual_norm=current_norm,
-                next_increment=proposed_size,
-                message=acceptance_message,
+                step_length=accepted_steps[-1],
             ),
         )
-
-    function.x.scatter_forward()
-    _emit(
-        reporter,
-        SolveEvent(
-            "step_completed" if stop_factor >= 1.0 - 1.0e-12 else "step_paused",
-            step_name,
-            step_number=step_number,
-            increment=len(history),
-            attempt=total_attempts,
-            target_factor=stop_factor,
-        ),
-    )
-    return function, AffineLoadPathInfo(
-        tuple(history),
-        tuple(attempt_history),
-        control,
-        stop_factor,
-        (
-            proposed_size
-            if isinstance(control, step_controls.AutomaticIncrementation)
-            and stop_factor < 1.0 - 1.0e-12
-            else None
-        ),
+        converged = current_norm <= threshold
+    return AffineEquilibrium(
+        reduced_values=None, converged=converged, iterations=iteration,
+        initial_norm=initial_norm, residual_norm=current_norm, threshold=threshold,
+        step_lengths=tuple(accepted_steps), linear_iterations=tuple(linear_solve_iterations),
+        linear_reasons=tuple(linear_solve_reasons), message=constitutive_message,
+        residual_assemblies=assemblies, reused_assemblies=0,
     )
 
 
@@ -3061,17 +2796,16 @@ def _validate_fixed_affine_resume(
 
 
 def _next_fixed_affine_factor(control, accepted_factor: float) -> float:
-    for value in control.load_factors:
-        if float(value) > float(accepted_factor) + 1.0e-12:
-            return float(value)
-    raise RuntimeError("Fixed affine load path has no remaining increment.")
+    factor = _next_output_factor(control.load_factors, accepted_factor)
+    if factor is None:
+        raise RuntimeError("Fixed affine load path has no remaining increment.")
+    return factor
 
 
 def _next_output_factor(values, current: float) -> float | None:
-    for value in values:
-        if value > current + 1.0e-12:
-            return value
-    return None
+    """Factors were validated as strictly increasing before assembly."""
+    index = bisect_right(values, current + 1.0e-12)
+    return values[index] if index < len(values) else None
 
 
 def _emit(reporter, event: SolveEvent) -> None:

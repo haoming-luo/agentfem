@@ -8,10 +8,39 @@ import ufl
 from dolfinx import fem, mesh
 from mpi4py import MPI
 
-from agentfem import solvers
+from agentfem import solvers, steps
 from agentfem._affine_equilibrium import solve_serial_affine_equilibrium
 from agentfem.constraints.affine import AffineReduction
 from periodic_cube_fixture import periodic_unit_cube
+
+
+def test_affine_station_lookup_skips_only_within_the_restart_tolerance():
+    current = 0.5
+    limit = current + 1.e-12
+    following = np.nextafter(limit, 1.)
+    path = steps.at(0.25, current, limit, following, 1.)
+    assert solvers._next_fixed_affine_factor(path, current) == following
+    assert solvers._next_output_factor(path.load_factors, current) == following
+    assert solvers._next_output_factor((), current) is None
+    assert solvers._next_output_factor(path.load_factors, 1.) is None
+    with pytest.raises(RuntimeError, match="no remaining increment"):
+        solvers._next_fixed_affine_factor(path, 1.)
+
+
+def test_affine_lookup_does_not_rescan_long_paths():
+    class Stations:
+        reads = 0
+
+        def __len__(self):
+            return 8192
+
+        def __getitem__(self, index):
+            self.reads += 1
+            return (index + 1) / len(self)
+
+    stations = Stations()
+    assert solvers._next_output_factor(stations, 0.75) == 0.75 + 1 / len(stations)
+    assert stations.reads <= 16
 
 
 @pytest.mark.parametrize("line_search", ["basic", None, "backtracking"])
