@@ -109,7 +109,10 @@ def projected_buckling(target, *, stiffness, geometric, basis, modes=1, normaliz
     backward error ||(K + lambda KG)c|| / (||K||_F ||c||).
     """
     from . import fields, operators
-    from .dynamics import _positive_integer, solve_dense_modes
+    from ._modal import _checked_residuals, _relative_residuals
+    from .dynamics import (
+        ModalSolveInfo, _dense_eigh, _positive_integer, _positive_modes, _recover_positive_pencil,
+    )
 
     count = _positive_integer(modes, name="modes")
     ref = fields.unwrap(target)
@@ -164,16 +167,28 @@ def projected_buckling(target, *, stiffness, geometric, basis, modes=1, normaliz
     scale = np.linalg.norm(KG) / max(np.linalg.norm(K), np.finfo(float).tiny)
     if not np.isfinite(scale) or scale <= 0:
         raise ValueError("No geometric stiffness on the selected subspace.")
+    # The geometric form need not be invertible. K is the metric.
+    B = -KG / scale
     try:
-        solution = solve_dense_modes(-KG / scale, K)
+        roots, vectors = _dense_eigh(B, K)
     except np.linalg.LinAlgError as exc:
         raise ValueError("Projected elastic stiffness must be positive definite.") from exc
-    except ValueError as exc:
-        raise ValueError("No positive buckling factor on the selected subspace.") from exc
-    if solution.mode_count < count:
+    positive = _positive_modes(B, roots, vectors)
+    selected = np.flatnonzero(positive)[::-1][:count]
+    if not selected.size:
+        raise ValueError("No positive buckling factor on the selected subspace.")
+    if selected.size < count:
         raise ValueError("Too few positive buckling factors on the selected subspace.")
-    factors = 1.0 / (scale * solution.eigenvalues[::-1][:count])
-    C = solution.modes[:, ::-1][:, :count].copy()
+    C = vectors[:, selected]
+    # A null geometric direction is an infinite load, not a requested mode.
+    # Verify the selected reciprocal roots AND the original pencil below.
+    limit = ModalSolveInfo.residual_tolerance
+    if positive.all():
+        raw = _relative_residuals(B @ C, (K @ C) * roots[selected])
+        if np.isfinite(raw).all() and np.any(raw > limit):
+            roots, C = _recover_positive_pencil(B, K, selected)
+    _checked_residuals(B @ C, (K @ C) * roots[selected], limit=limit)
+    factors = 1.0 / (scale * roots[selected])
     for c in C.T:
         anchor = np.argmax(np.abs(c)) if normalize_at is None else normalize_at
         if abs(c[anchor]) <= 1.0e-12 * np.max(abs(c)):

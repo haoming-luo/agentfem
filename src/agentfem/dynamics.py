@@ -619,6 +619,37 @@ def _dense_eigh(stiffness, mass):
         return eigenvalues, np.linalg.solve(chol.T, reduced)
 
 
+def _positive_modes(stiffness, eigenvalues, vectors):
+    """Reject rigid modes without imposing a global energy floor."""
+    # Compare each modal energy with its own cancellation scale. A stiff,
+    # unrelated degree of freedom must not erase a soft positive mode.
+    positive = eigenvalues > 0
+    small = positive & (eigenvalues <= np.max(np.abs(eigenvalues)) * 1.0e-12)
+    if np.any(small):
+        amplitudes = np.abs(vectors[:, small])
+        scale = np.sum(amplitudes * (np.abs(stiffness) @ amplitudes), axis=0)
+        positive[small] = eigenvalues[small] > scale * 1.0e-12
+    return positive
+
+
+def _recover_positive_pencil(stiffness, mass, selected):
+    """Recover poorly resolved roots by swapping two positive definite forms."""
+    # eigh requires a Cholesky factorization of the second argument. A
+    # numerically positive null mode alone does not establish definiteness.
+    try:
+        inverse, basis = _dense_eigh(mass, stiffness)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("Cannot recover the residual with a singular or indefinite pencil.") from exc
+    if not np.all(np.isfinite(inverse) & (inverse > 0)):
+        raise ValueError("Expected finite positive reciprocal eigenvalues.")
+    spectrum = 1. / inverse[::-1]
+    vectors = basis[:, ::-1][:, selected] * np.sqrt(spectrum[selected])
+    gram = vectors.T @ mass @ vectors
+    if not np.allclose(gram, np.eye(len(gram)), rtol=0, atol=ModalSolveInfo.residual_tolerance):
+        raise ValueError("Reciprocal modes are not mass orthonormal.")
+    return spectrum, vectors
+
+
 def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasis:
     """Solve a small dense symmetric generalized eigenproblem.
 
@@ -641,14 +672,7 @@ def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasi
     if not _symmetric(stiffness) or not _symmetric(mass):
         raise ValueError("Dense modal reference requires symmetric stiffness and mass.")
     eigenvalues, vectors = _dense_eigh(stiffness, mass)
-    # Compare each modal energy with its own cancellation scale. A stiff,
-    # unrelated degree of freedom must not erase a soft positive mode.
-    positive = eigenvalues > 0
-    small = positive & (eigenvalues <= np.max(np.abs(eigenvalues)) * 1.0e-12)
-    if np.any(small):
-        amplitudes = np.abs(vectors[:, small])
-        scale = np.sum(amplitudes * (np.abs(stiffness) @ amplitudes), axis=0)
-        positive[small] = eigenvalues[small] > scale * 1.0e-12
+    positive = _positive_modes(stiffness, eigenvalues, vectors)
     eigenvalues = eigenvalues[positive]
     vectors = vectors[:, positive]
     cluster_tolerance = 1.0e-8
@@ -674,17 +698,11 @@ def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasi
         # An SPD pencil has the same eigenvectors in reverse order for M x = μ K x.
         # Its largest roots resolve low bending modes hidden by very stiff modes.
         # Never use the reciprocal problem to drop rigid or negative modes.
-        inv, basis = _dense_eigh(mass, stiffness)
-        if not np.all(np.isfinite(inv) & (inv > 0)):
-            raise ValueError("Expected finite positive reciprocal eigenvalues.")
-        spectrum = 1. / inv[::-1]
+        spectrum, vectors = _recover_positive_pencil(stiffness, mass, slice(len(eigenvalues)))
         selection_complete = selected_clusters_are_complete(
             spectrum, range(len(eigenvalues)), relative_tolerance=cluster_tolerance
         )
         eigenvalues = spectrum[:len(eigenvalues)]
-        vectors = basis[:, ::-1][:, :len(eigenvalues)] * np.sqrt(eigenvalues)
-        if not np.allclose(vectors.T @ mass @ vectors, np.eye(len(eigenvalues)), rtol=0, atol=limit):
-            raise ValueError("Reciprocal modes are not mass orthonormal.")
     vectors, anchors = _orient_dense_modes(vectors)
     residuals = _checked_residuals(stiffness @ vectors, (mass @ vectors) * eigenvalues, limit=limit)
     return ModalBasis(

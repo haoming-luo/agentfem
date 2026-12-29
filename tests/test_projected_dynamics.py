@@ -39,6 +39,64 @@ def test_indefinite_ritz_load_change_of_basis_and_scaling():
     np.testing.assert_allclose(pair.load_factors, [3.0, 6.0])
 
 
+def test_buckling_two_positive_load_scales_retain_both_verified_roots():
+    u = space()
+    # det(K + lambda KG) = 15/16 - (1+q) lambda + q lambda².
+    q = 1.e-12
+    K = operators.from_ufl(
+        (ufl.inner(u.trial, u.test)
+         + .25 * (u.trial[1] * u.test[0] + u.trial[0] * u.test[1])) * ufl.dx,
+        name="coupled",
+    )
+    ans = dynamics.projected_buckling(
+        u, stiffness=K, geometric=pencil(u, -1., -q), basis=np.eye(2), modes=2
+    )
+    large = (1. + q + np.sqrt((1. + q)**2 - 4.*q*15./16.)) / (2.*q)
+    np.testing.assert_allclose(ans.load_factors, [(15./16.) / (q*large), large], rtol=1.e-12)
+    assert max(ans.residual_norms) < 1.e-12
+
+
+def test_rank_one_geometric_load_checks_only_requested_roots(monkeypatch):
+    # The absent load direction is a zero reciprocal root. Emulate LAPACK
+    # reporting it slightly positive, while its eigenvector is still exact.
+    u = space()
+    solve = dynamics._dense_eigh
+    calls = []
+
+    def rounded(a, b):
+        calls.append(1)
+        roots, vectors = solve(a, b)
+        roots[0] = np.finfo(float).eps
+        return roots, vectors
+
+    monkeypatch.setattr(dynamics, "_dense_eigh", rounded)
+    args = dict(stiffness=pencil(u, 6., 9.), geometric=pencil(u, -2., 0.), basis=np.eye(2))
+    answer = dynamics.projected_buckling(u, **args)
+    assert len(calls) == 1
+    assert answer.load_factors[0] == pytest.approx(3.)
+    assert answer.residual_norms[0] < 1.e-13
+    with pytest.raises(ValueError, match="residual|Too few"):
+        dynamics.projected_buckling(u, **args, modes=2)
+    with pytest.raises(ValueError, match="positive definite"):
+        dynamics.projected_buckling(u, **{**args, "stiffness": pencil(u, 6., -1.)})
+
+
+def test_projected_buckling_rejects_bad_included_root(monkeypatch):
+    u = space()
+    solve = dynamics._dense_eigh
+
+    def inaccurate(a, b):
+        values, vectors = solve(a, b)
+        values[-1] *= 1.01
+        return values, vectors
+
+    monkeypatch.setattr(dynamics, "_dense_eigh", inaccurate)
+    with pytest.raises(ValueError, match="invalid relative residual"):
+        dynamics.projected_buckling(
+            u, stiffness=pencil(u, 6., 9.), geometric=pencil(u, -2., 0.), basis=np.eye(2)
+        )
+
+
 def test_invalid_ritz_spaces_and_tensile_pencil():
     u = space()
     for basis, force, msg in (
