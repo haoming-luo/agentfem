@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.sparse import coo_matrix
 
-from ..backends._serial_factor import factorize
+from ..backends._serial_factor import SingularSystem, factorize
 from ._common import _real
 
 
@@ -105,12 +105,19 @@ def _balance(points, cells, geometry, block, conditions, source, velocity):
         transport = coo_matrix((weights, indices), shape=(n, len(mid))).tocsr()
         neighbors = coo_matrix((np.ones(ids.size), indices), shape=transport.shape).tocsr()
         matrix += transport @ neighbors.T
+    # A signed exchange law can cancel an entire row in the Schur
+    # complement. A one-row LU has no other pivot to compare against.
+    prescribed, _, offset, exchange = conditions
+    if np.any(exchange < 0):
+        original = np.abs(block).sum(axis=(1, 2, 3))
+        remaining = np.asarray(abs(matrix).sum(axis=1)).ravel()
+        if np.any(remaining <= np.finfo(float).eps * block.shape[1] * original):
+            raise SingularSystem("Singular heat balance after Robin trace elimination.")
     factor = factorize(matrix)
     values = factor.solve(rhs)
     trace = np.zeros(faces.shape)
     for face, slot, c, base, E in recovery:
         trace[face, slot] = base + E @ values[c]
-    prescribed, _, offset, exchange = conditions
     defect = -offset[:, None] - exchange[:, None] * trace
     heat = np.zeros(ids.shape)
     for i, j in enumerate(incident):

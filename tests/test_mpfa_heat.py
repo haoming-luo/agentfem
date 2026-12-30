@@ -152,6 +152,31 @@ def test_unanchored_component_rejected(split):
         solve_mpfa(p, c, conductivity=1.0, source=0.0, boundary=boundary)
 
 
+@pytest.mark.parametrize(
+    "width,k", [(0.1, 1.0), (0.3, 0.3), (1.0, 1.0e-8), (1.0, 1.0e8)]
+)
+def test_robin_cancellation_and_valid_negative_exchange(width, k):
+    # T=1+ax. At x=L, -ka = -alpha*k/L*(1+aL) has no solution for alpha=1.
+    points = np.array([[0, 0], [width, 0], [width, 1], [0, 1]])
+
+    def solve(alpha):
+        def boundary(x, n):
+            left, right = n[:, 0] < 0, n[:, 0] > 0
+            return (
+                np.where(left, "temperature", np.where(right, "robin", "flux")),
+                left.astype(float),
+                np.where(right, -alpha * k / width, 0.0),
+            )
+
+        return solve_mpfa(
+            points, [[0, 1, 2, 3]], conductivity=k, source=0.0, boundary=boundary
+        )
+
+    np.testing.assert_allclose(solve(0.5).values, [1.5], rtol=0, atol=2e-13)
+    with pytest.raises(ValueError, match="(?i)singular"):
+        solve(1.0)
+
+
 def test_signed_robin_anchor_and_invalid_inputs():
     p, c = quads()
     r = solve_mpfa(p, c, conductivity=1.0, source=0.0, boundary=lambda x, n: ("robin", 3.0, 1.5))

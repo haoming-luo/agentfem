@@ -98,11 +98,10 @@ def _topology(x, cells):
     return xc, volumes, faces, ids, xf, normal, area, a, b, incidence
 
 
-def _reconstruction(x, cells, centers, faces, xf, normal, exterior, kind, data, fixed):
+def _reconstruction(x, cells, centers, faces, xf, normal, exterior, kind, data, fixed, vertex_cells):
     # CLIM prescribes vertices directly. DIAMANT fits the others from
     # centres, using an extended ring at the boundary. DIAMAN2 fits both
     # centres and boundary data, with distance-weighted normal derivatives.
-    by_vertex = bool(fixed) and not np.any(kind == "temperature")
     incident = defaultdict(list)
     boundary = defaultdict(list)
     neighbors = defaultdict(set)
@@ -112,7 +111,7 @@ def _reconstruction(x, cells, centers, faces, xf, normal, exterior, kind, data, 
     for f in exterior:
         for i in faces[f]:
             boundary[i].append(f)
-    if by_vertex:
+    if fixed:
         for vertices in faces:
             for i in vertices:
                 if i in boundary:
@@ -123,6 +122,7 @@ def _reconstruction(x, cells, centers, faces, xf, normal, exterior, kind, data, 
         if i in fixed:
             constant[i] = fixed[i]
             continue
+        by_vertex = vertex_cells[direct[0]]
         patch = direct
         if by_vertex and i in boundary:
             # Take the whole one-ring rather than stopping at the first
@@ -206,7 +206,8 @@ def solve_diamond(points, cells, *, conductivity, source, boundary, vertex_tempe
     -k grad T.n or 'temperature' for T. Alternatively use 'vertex' with
     zero placeholder on faces touching a node in vertex_temperatures
     (a mapping from global vertex index to temperature). No prescribed
-    flux is then imposed on that face. Source is scalar, cell array or
+    flux is then imposed on that face. Use just one temperature mode
+    per connected component. Source is scalar, cell array or
     a function of cell centres. outward_heat is integrated per cell face.
     """
     x, cells = _real(points), np.asarray(cells)
@@ -235,11 +236,17 @@ def solve_diamond(points, cells, *, conductivity, source, boundary, vertex_tempe
         if np.any(component[cells] != labels[:, None]):
             raise ValueError("Disconnected cell components must not share reconstruction vertices.")
     imposed = kind == "temperature"
-    if len(np.unique(labels[a[attached | imposed]])) != count:
+    vertex_parts = np.bincount(labels[a[attached]], minlength=count) > 0
+    face_parts = np.bincount(labels[a[imposed]], minlength=count) > 0
+    if np.any(vertex_parts & face_parts):
+        raise ValueError("Use either vertex or face temperatures on each connected component.")
+    if not np.all(vertex_parts | face_parts):
         raise ValueError("Each component requires a prescribed temperature.")
     specified_flux = kind == "flux"
     data[specified_flux] /= k
-    node_map, offset = _reconstruction(x, cells, xc, faces, xf, normal, exterior, kind, data, fixed)
+    node_map, offset = _reconstruction(
+        x, cells, xc, faces, xf, normal, exterior, kind, data, fixed, vertex_parts[labels]
+    )
 
     flux, known = _face_flux(
         x, xc, xf, faces, normal, area, a, b, k, node_map, offset, specified_flux, data
