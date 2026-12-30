@@ -2344,7 +2344,7 @@ register_step_provider(
         accepts=_accept_modal,
         lower=_lower_modal,
         priority=110,
-        description="Lower K/M operators to a constrained SLEPc modal solve.",
+        description="Lower K/M operators to a constrained generalized Hermitian modal solve.",
         procedure="standard/generalized_hermitian_eigenproblem",
         option_contract=_option_contract(
             "M",

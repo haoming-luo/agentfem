@@ -63,9 +63,24 @@ def test_unanchored_and_warped_mesh_rejected():
         )
 
 
+def test_unconnected_triangles_cannot_exchange_temperature_at_a_point():
+    p = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [0.0, -1.0]]
+    with pytest.raises(ValueError, match="must not share"):
+        solve_diamond(
+            p,
+            [[0, 1, 2], [0, 3, 4]],
+            conductivity=1.0,
+            source=0.0,
+            boundary=lambda x, n: ("temperature", np.where(x[:, 0] + x[:, 1] > 0, 1.0, 9.0)),
+        )
+
+
 def test_full_refinement_sequences():
     cases = verify.run()
     assert len(cases) == 5 and all(row["passed"] for row in cases.values())
+    # A very bad intermediate mesh can inflate a fitted convergence order.
+    for row in cases.values():
+        assert np.all(np.diff([level["error"] for level in row["levels"]]) < 0.0)
 
 
 def test_continuous_projection_not_point_regression():

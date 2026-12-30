@@ -11,7 +11,6 @@ import json
 from itertools import permutations
 
 import numpy as np
-from scipy.spatial import Delaunay
 
 from agentfem.finite_volume import solve_symmetric as solve
 from validation.portability.volume_order import pomi_order
@@ -39,7 +38,42 @@ def square():
     ]
     inner = np.linspace(0.0, 1.0, round(np.mean(counts)) + 1)[1:-1]
     points = np.vstack((*edges, np.array(np.meshgrid(inner, inner)).reshape(2, -1).T))
-    return points, Delaunay(points).simplices
+    # Freeze the first Qhull triangulation. Cocircular vertices have two
+    # valid diagonals and the choice differed between macOS and Linux.
+    return points, np.array(
+        [
+            [3, 16, 2],
+            [16, 1, 2],
+            [1, 14, 0],
+            [22, 4, 5],
+            [14, 13, 0],
+            [13, 14, 12],
+            [16, 15, 1],
+            [15, 14, 1],
+            [6, 22, 5],
+            [4, 19, 3],
+            [19, 16, 3],
+            [22, 19, 4],
+            [10, 8, 9],
+            [10, 20, 8],
+            [14, 17, 12],
+            [17, 11, 12],
+            [11, 17, 20],
+            [10, 11, 20],
+            [21, 6, 7],
+            [6, 21, 22],
+            [19, 15, 16],
+            [15, 19, 18],
+            [21, 19, 22],
+            [19, 21, 18],
+            [8, 20, 7],
+            [20, 21, 7],
+            [17, 15, 18],
+            [15, 17, 14],
+            [21, 17, 18],
+            [20, 17, 21],
+        ]
+    )
 
 
 def box(n):

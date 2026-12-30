@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 
-"""FEniCSx/SLEPc execution backend for structural modal analysis.
+"""FEniCSx execution backend for structural modal analysis.
 
 This module owns distributed matrix reduction, eigensolver configuration, and
 the lifetime of PETSc/SLEPc resources.  The public mechanics procedure remains
@@ -72,6 +72,14 @@ def solve_modal_eigenproblem(
     returns or raises.  DOLFINx fields in the returned result own only copied
     modal coefficients and therefore remain live after backend teardown.
     """
+
+    from dolfinx import has_petsc
+
+    if not has_petsc:
+        return _serial_modes(
+            target, stiffness, mass, modes, bcs, target_frequency,
+            tolerance, maximum_iterations,
+        )
 
     from petsc4py import PETSc
     SLEPc = require(
@@ -266,6 +274,69 @@ def solve_modal_eigenproblem(
                 "Modal backend resource teardown failed collectively; "
                 + "; ".join(failures)
             )
+
+
+def _serial_modes(target, stiffness, mass, modes, bcs, target_frequency,
+                  tolerance, maximum_iterations):
+    """Shift-invert a sparse constrained pencil; reuse the common Step selection."""
+    from scipy.sparse.linalg import LinearOperator, eigsh, norm
+    from ._serial_factor import EquilibratedLU
+    from .._modal import _relative_residuals
+
+    V = getattr(target, "value", target).function_space
+    if V.mesh.comm.size != 1:
+        raise ValueError("The SciPy modal backend requires exactly one rank.")
+    free, global_dofs, fixed = _free_dof_layout(V, bcs)
+    n = len(free)
+    if n <= modes:
+        raise ValueError(f"Modal analysis has {n} free dofs but requests {modes} modes.")
+    rtol = max(100.0 * np.finfo(float).eps, min(1.e-8, 10.0 * tolerance))
+
+    def reduced(operator, name):
+        arguments = operator.expression.arguments()
+        if len(arguments) != 2 or any(a.ufl_function_space() != V for a in arguments):
+            raise ValueError(f"Modal {name} must act on the target space.")
+        matrix = operator.assemble_matrix(bcs=None)[free][:, free].tocsr()
+        scale = float(norm(matrix, np.inf))
+        if not np.isfinite(scale) or np.iscomplexobj(matrix.data):
+            raise ValueError(f"Modal {name} must be finite and real.")
+        limit = rtol * scale
+        if norm(matrix - matrix.T, np.inf) > limit:
+            raise ValueError(f"Modal {name} operator must be symmetric.")
+        return matrix, limit
+
+    K, ktol = reduced(stiffness, "stiffness")
+    M, mtol = reduced(mass, "mass")
+    shift = 0.0 if target_frequency is None else (2 * np.pi * target_frequency)**2
+    # Mixed displacement/rotation units can spoil an unscaled shift solve.
+    pencil = K - shift*M
+    inverse = None
+    if np.all(pencil.diagonal() != 0.0):
+        inverse = LinearOperator(K.shape, matvec=EquilibratedLU(pencil).solve, dtype=float)
+    values, vectors = eigsh(
+        K, M=M, k=min(n-1, modes+8), sigma=shift, which="LM", OPinv=inverse,
+        v0=np.random.default_rng(0).normal(size=n), tol=tolerance, maxiter=maximum_iterations,
+    )
+    masses = np.sum(vectors * (M @ vectors), axis=0)
+    if not np.all(np.isfinite(masses) & (masses > 0)):
+        raise ValueError("Modal eigenvectors require finite positive generalized mass.")
+    vectors /= np.sqrt(masses)
+    candidates = []
+    residuals = _relative_residuals(K @ vectors, (M @ vectors)*values)
+    for j, value in enumerate(values):
+        mode = _materialize_mode_field(
+            V, free_local=free, local_values=vectors[:, j], name=f"ModalCandidate_{j+1}",
+        )
+        anchor = orient_mode_deterministically(mode, free, global_dofs)
+        vectors[:, j] = mode.x.array[free]
+        candidates.append(ModalBackendCandidate(float(value), float(residuals[j]), mode, anchor))
+    return ModalBackendResult(
+        candidates=tuple(candidates), converged_eigenpairs=len(candidates),
+        constrained_dofs=len(fixed), free_dofs=n, eigensolver="scipy.sparse.linalg.eigsh",
+        mass_gram=vectors.T @ (M @ vectors), stiffness_gram=vectors.T @ (K @ vectors),
+        operator_symmetry_relative_tolerance=rtol,
+        stiffness_symmetry_absolute_tolerance=ktol, mass_symmetry_absolute_tolerance=mtol,
+    )
 
 
 def _operator_gram_matrices(stiffness, mass, modes):

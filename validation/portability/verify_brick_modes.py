@@ -56,15 +56,25 @@ def measure(mode):
     full = ufl.dx(degree=4)
     stiffness = operators.elastic_stiffness(motion, steel, study=study, measure=full)
 
-    def modes(count, density):
+    def modes(count, density, **options):
         mass = operators.mass_operator(motion, density=density, measure=full)
-        return model.step(target=motion, K=stiffness, M=mass, modes=count)
+        return model.step(target=motion, K=stiffness, M=mass, modes=count, **options)
 
     basis = dynamics.search_modes(modes(9, steel.density), method="lanczos", frequencies_hz=0.)
     hz = basis.frequencies
     # Same geometry and stiffness: quadrupling density must halve every frequency.
     heavy = dynamics.search_modes(modes(9, 4*steel.density), method="lanczos", frequencies_hz=0.)
     np.testing.assert_allclose(2*heavy.frequencies, hz, rtol=1.e-9, atol=0.)
+
+    # Check the ordinary modal Step separately from band extraction.
+    # It uses the same pencil and must not depend on the dense search limit.
+    shifted = {}
+    for target in (None, 68.):
+        result = modes(2, steel.density, target_frequency=target).solve_result()
+        response = np.asarray(result.quantity("frequencies"))
+        nearest = np.argsort(abs(hz**2 - (target or 0.)**2))[:2]
+        np.testing.assert_allclose(response, np.sort(hz[nearest]), rtol=1.e-9, atol=0.)
+        shifted[str(target)] = response.tolist()
 
     bands = []
     pair = modes(2, steel.density)
@@ -90,7 +100,7 @@ def measure(mode):
     targets = np.array(_THEORY)
     errors = abs(selected - targets) / targets
     row = dict(version=__version__, platform=sys.platform, assembly=mode, spectrum_hz=hz.tolist(),
-               tip_families=families, bands_hz=bands, selected_hz=selected.tolist(),
+               tip_families=families, bands_hz=bands, selected_hz=selected.tolist(), shifted_hz=shifted,
                max_residual=float(max(basis.residual_norms)), theory_hz=targets.tolist(),
                relative_errors=errors.tolist(), theory_passed=(errors < .01).tolist())
     _validate(row)
@@ -110,6 +120,11 @@ def _validate(row):
     hz = row["spectrum_hz"]
     if not matches(hz, _SOLID, 1.e-9):
         raise AssertionError("Spectrum differs from the independent solid modes")
+    if "shifted_hz" in row:  # Earlier reports predate the sparse modal step.
+        for target in (None, 68.):
+            pair = sorted(_SOLID, key=lambda f: abs(f*f - (target or 0.)**2))[:2]
+            if not matches(row["shifted_hz"][str(target)], sorted(pair), 1.e-9):
+                raise AssertionError("Wrong shifted modes")
     if "tip_families" in row and row["tip_families"] != _FAMILIES:
         raise AssertionError("Unexpected tip modes")
     if not finite(row["max_residual"]) or not 0 <= row["max_residual"] <= 1.e-7:

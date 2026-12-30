@@ -99,48 +99,102 @@ def _topology(x, cells):
 
 
 def _reconstruction(x, cells, centers, faces, xf, normal, exterior, kind, data, fixed):
-    # Local affine fit: centre samples, face temperatures and normal derivatives.
-    # Map only the intercept to cell unknowns; never solve for global node DOFs.
+    # CLIM prescribes vertices directly. DIAMANT fits the others from
+    # centres, using an extended ring at the boundary. DIAMAN2 fits both
+    # centres and boundary data, with distance-weighted normal derivatives.
+    by_vertex = bool(fixed) and not np.any(kind == "temperature")
     incident = defaultdict(list)
     boundary = defaultdict(list)
+    neighbors = defaultdict(set)
     for c, vertices in enumerate(cells):
         for i in vertices:
             incident[i].append(c)
     for f in exterior:
         for i in faces[f]:
             boundary[i].append(f)
+    if by_vertex:
+        for vertices in faces:
+            for i in vertices:
+                if i in boundary:
+                    neighbors[i].update(vertices)
     row, col, coeff = [], [], []
     constant = np.zeros(len(x))
-    for i, adjacent in incident.items():
+    for i, direct in incident.items():
         if i in fixed:
             constant[i] = fixed[i]
             continue
-        dx = centers[adjacent] - x[i]
+        patch = direct
+        if by_vertex and i in boundary:
+            # Take the whole one-ring rather than stopping at the first
+            # full-rank subset. Nearly collinear centres give unbounded
+            # extrapolation weights despite nominal rank.
+            patch = sorted({c for j in neighbors[i] for c in incident[j]})
+        dx = centers[patch] - x[i]
         scale = np.linalg.norm(dx, axis=1).mean()
         design = np.column_stack((np.ones(len(dx)), dx / scale))
         constraints, values = [], []
-        for f in boundary[i]:
-            if kind[f] == "temperature":
-                constraints.append(np.r_[1.0, (xf[f] - x[i]) / scale])
-                values.append(data[f])
-            elif kind[f] == "flux":
-                # Compare increments over the actual vertex-to-face length,
-                # not a common cell length on this possibly graded patch.
-                distance = np.linalg.norm(xf[f] - x[i])
-                constraints.append(np.r_[0.0, normal[f] * (distance / scale)])
-                values.append(-data[f] * distance)
+        if not by_vertex:
+            for f in boundary[i]:
+                if kind[f] == "temperature":
+                    constraints.append(np.r_[1.0, (xf[f] - x[i]) / scale])
+                    values.append(data[f])
+                elif kind[f] == "flux":
+                    # RLENCO:288-301,354-359 uses the individual vertex
+                    # to face distance on both sides, not a cell diameter.
+                    length = np.linalg.norm(xf[f] - x[i])
+                    constraints.append(np.r_[0.0, normal[f] * length / scale])
+                    values.append(-data[f] * length)
         if constraints:
             design = np.vstack((design, constraints))
         target = np.eye(1, design.shape[1]).ravel()
-        weights = np.linalg.lstsq(design.T, target, rcond=None)[0]
-        if not np.allclose(design.T @ weights, target, atol=1.0e-11, rtol=0.0):
+        weights, _, rank, _ = np.linalg.lstsq(design.T, target, rcond=None)
+        if rank < design.shape[1] or not np.allclose(
+            design.T @ weights, target, atol=1.0e-11, rtol=0.0
+        ):
             raise ValueError("Vertex reconstruction lacks independent data.")
-        n = len(adjacent)
+        n = len(patch)
         row.extend([i] * n)
-        col.extend(adjacent)
+        col.extend(patch)
         coeff.extend(weights[:n])
         constant[i] = weights[n:] @ values
     return coo_matrix((coeff, (row, col)), shape=(len(x), len(cells))).tocsr(), constant
+
+
+def _face_flux(x, xc, xf, faces, normal, area, a, b, k, node_map, offset, specified_flux, data):
+    """RLECA1/RLENCF: affine fit through vertices and all adjacent centres."""
+    width = faces.shape[1]
+    weights = np.zeros((len(faces), width + 2))
+    for shared in (True, False):
+        idx = np.flatnonzero(((b >= 0) == shared) & ~specified_flux)
+        if not len(idx):
+            continue
+        patch = [x[faces[idx]], xc[a[idx], None]]
+        if shared:
+            patch.append(xc[b[idx], None])
+        dx = np.concatenate(patch, axis=1) - xf[idx, None]
+        scale = np.linalg.norm(dx, axis=2).max(axis=1)
+        design = np.concatenate((np.ones((*dx.shape[:2], 1)), dx / scale[:, None, None]), axis=2)
+        inverse = np.linalg.pinv(design)
+        derivative = np.einsum("fi,fij->fj", normal[idx], inverse[:, 1:, :])
+        weights[idx, : dx.shape[1]] = -(k * area[idx] / scale)[:, None] * derivative
+    rows = np.arange(len(faces))
+    stencil = coo_matrix(
+        (weights[:, :width].ravel(), (np.repeat(rows, width), faces.ravel())),
+        shape=(len(faces), len(x)),
+    ).tocsr()
+    flux = (
+        coo_matrix(
+            (
+                np.r_[weights[:, -2], weights[b >= 0, -1]],
+                (np.r_[rows, rows[b >= 0]], np.r_[a, b[b >= 0]]),
+            ),
+            shape=(len(faces), len(xc)),
+        ).tocsr()
+        + stencil @ node_map
+    )
+    known = stencil @ offset
+    known[specified_flux] = k * area[specified_flux] * data[specified_flux]
+    return flux, known
 
 
 def solve_diamond(points, cells, *, conductivity, source, boundary, vertex_temperatures=None):
@@ -175,6 +229,11 @@ def solve_diamond(points, cells, *, conductivity, source, boundary, vertex_tempe
         if not isinstance(node, (int, np.integer)) or node not in faces[attached] or _real(t).ndim:
             raise ValueError("Expected a scalar temperature on an attached vertex.")
     count, labels = connected_components(incidence @ incidence.T, directed=False)
+    if count > 1:
+        component = np.full(len(x), -1)
+        component[cells] = labels[:, None]
+        if np.any(component[cells] != labels[:, None]):
+            raise ValueError("Disconnected cell components must not share reconstruction vertices.")
     imposed = kind == "temperature"
     if len(np.unique(labels[a[attached | imposed]])) != count:
         raise ValueError("Each component requires a prescribed temperature.")
@@ -182,33 +241,9 @@ def solve_diamond(points, cells, *, conductivity, source, boundary, vertex_tempe
     data[specified_flux] /= k
     node_map, offset = _reconstruction(x, cells, xc, faces, xf, normal, exterior, kind, data, fixed)
 
-    # Difference along the line of centres, minus its tangential part.
-    # Each face gets ONE affine outward flux. The signed incidence
-    # scatters this same flux with opposite signs to its two neighbours.
-    delta = xf - xc[a]
-    shared = b >= 0
-    delta[shared] = xc[b[shared]] - xc[a[shared]]
-    distance = np.einsum("ij,ij->i", normal, delta)
-    tangential = delta - distance[:, None] * normal
-    scale = k * area / distance
-    scale[specified_flux] = 0.0
-    # Invert only the face tangent plane: the discarded normal direction
-    # otherwise amplifies round-off in centroids far from the origin.
-    offsets = x[faces] - xf[:, None]
-    gram = offsets.transpose(0, 2, 1) @ offsets
-    gram += np.trace(gram, axis1=1, axis2=2)[:, None, None] * normal[:, :, None] * normal[:, None]
-    weights = np.einsum("fij,fj->fi", offsets, np.linalg.solve(gram, tangential[..., None])[..., 0])
-    weights -= weights.mean(axis=1, keepdims=True)
-    weights[attached] -= 1.0 / faces.shape[1]
-    rows = np.arange(len(faces))
-    stencil = coo_matrix(
-        ((weights * scale[:, None]).ravel(), (np.repeat(rows, faces.shape[1]), faces.ravel())),
-        shape=(len(faces), len(x)),
-    ).tocsr()
-    flux = incidence.T.multiply(scale[:, None]) + stencil @ node_map
-    known = stencil @ offset
-    known[imposed] -= scale[imposed] * data[imposed]
-    known[specified_flux] = k * area[specified_flux] * data[specified_flux]
+    flux, known = _face_flux(
+        x, xc, xf, faces, normal, area, a, b, k, node_map, offset, specified_flux, data
+    )
     load = _real(source(xc) if callable(source) else source)
     generation = -volumes * np.broadcast_to(load, volumes.shape)
     factor = factorize(incidence @ flux)
