@@ -124,8 +124,11 @@ def _reconstruction(x, cells, centers, faces, xf, normal, exterior, kind, data, 
                 constraints.append(np.r_[1.0, (xf[f] - x[i]) / scale])
                 values.append(data[f])
             elif kind[f] == "flux":
-                constraints.append(np.r_[0.0, normal[f]])
-                values.append(-data[f] * scale)
+                # Compare increments over the actual vertex-to-face length,
+                # not a common cell length on this possibly graded patch.
+                distance = np.linalg.norm(xf[f] - x[i])
+                constraints.append(np.r_[0.0, normal[f] * (distance / scale)])
+                values.append(-data[f] * distance)
         if constraints:
             design = np.vstack((design, constraints))
         target = np.eye(1, design.shape[1]).ravel()
