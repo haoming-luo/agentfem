@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Bind the catalog before changing geometry, material and thermal data."""
 
+from itertools import count
+
 import basix
 import dolfinx
 from mpi4py import MPI
@@ -16,7 +18,8 @@ from validation.portability import build_forms
 
 def _install(monkeypatch, tmp_path, physics, cell):
     monkeypatch.setattr(dolfinx, "has_petsc", False)
-    batch = {form.signature(): form for form in build_forms.kernels(physics, (cell,), 1)}
+    normalized = (pack.signature(form)[0] for form in build_forms.kernels(physics, (cell,), 1))
+    batch = {form.signature(): form for form in normalized}
     module, names = _form_builder._compile(batch, dolfinx.jit.get_options({"cache_dir": tmp_path}))
     bindings = {key: (module, getattr(module.lib, name)) for key, name in zip(batch, names, strict=True)}
     monkeypatch.setattr(pack, "_load", bindings.__getitem__)
@@ -61,3 +64,41 @@ def test_vertical_skin_live_exchange_and_flux(monkeypatch, tmp_path, cell, area)
         np.testing.assert_allclose(matrix @ np.full(len(points), ambient), rhs, rtol=1.e-12)
         applied = operators.source_vector(flux, T).assemble_vector()
         assert applied.sum() == pytest.approx(area*flux, rel=1.e-12)
+
+
+def test_constant_id_rollover_preserves_kernel_and_live_argument_order(monkeypatch, tmp_path):
+    from dolfinx import fem
+
+    domain = build_forms.volume_domain("triangle")
+    V = fem.functionspace(domain, ("Lagrange", 1))
+    v = ufl.TestFunction(V)
+
+    def load(first):
+        monkeypatch.setattr(ufl.Constant, "_counter", count(first))
+        a, b = fem.Constant(domain, 2.), fem.Constant(domain, 3.)
+        return (a*b + a)*v*ufl.dx, a, b
+
+    points = np.array([[.2, .3]])
+    u = fem.Function(V)
+    def keys(first):
+        _, a, b = load(first)
+        expression = a*b + a + ufl.SpatialCoordinate(domain)[0]
+        jac = ufl.derivative((a*b*u + a)*v*ufl.dx, u)
+        normalized, _ = pack.signature(jac)
+        assert len(normalized.constants()) == 2
+        return pack.expression_key(expression, points), normalized.signature()
+
+    assert keys(1) == keys(9) == keys(99) == keys(999)
+    template, _ = pack.signature(load(9)[0])
+    key = template.signature()
+    module, (symbol,) = _form_builder._compile({key: template}, dolfinx.jit.get_options({"cache_dir": tmp_path}))
+    monkeypatch.setattr(pack, "_load", {key: (module, getattr(module.lib, symbol))}.__getitem__)
+    for first in (1, 9, 99, 999):
+        form, a, b = load(first)
+        bound, actual = pack.bind(form, V)
+        assert actual == key
+        assert fem.assemble_vector(bound).array.sum() == pytest.approx(4.)
+        a.value = 5.
+        assert fem.assemble_vector(bound).array.sum() == pytest.approx(10.)
+        b.value = -2.
+        assert fem.assemble_vector(bound).array.sum() == pytest.approx(-2.5)

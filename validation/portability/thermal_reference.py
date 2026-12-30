@@ -69,11 +69,15 @@ def volume(x, rule_name="full"):
     return K, f
 
 
-def surface():
+def surface(*, surf=False):
     H = np.zeros((28,28))
-    q = [18,19,20,21]
-    H[np.ix_(q,q)] = 1.5*np.kron([[2,1],[1,2]], [[2,1],[1,2]])/36
-    for tri in ([23,20,21],[23,20,22]):
+    triangles = [[23,20,21], [23,20,22]]
+    if surf:
+        triangles.extend([[18,19,20], [19,20,21]])
+    else:
+        q = [18,19,20,21]
+        H[np.ix_(q,q)] = 1.5*np.kron([[2,1],[1,2]], [[2,1],[1,2]])/36
+    for tri in triangles:
         H[np.ix_(tri,tri)] += .75*(1.+np.eye(3))/12
     return H
 
@@ -87,23 +91,28 @@ def solve(K, f, D):
 
 
 
-def probe(x, rule_name):
+def probe(x, rule_name, *, surf=False):
     """Solve once with shared vertices and once with an affine common trace.
 
-    The last three constraints rely on parallelogram faces and these node
+    The constraints rely on parallelogram faces and these node
     orders. This is a diagnostic, not a tie algorithm for arbitrary meshes.
     """
     K, f = volume(x, rule_name)
-    H = surface()
+    H = surface(surf=surf)
     row = H.sum(1)
-    D = np.zeros((3, len(x)))
-    for k, nodes in enumerate([[8,9,10,11], [14,15,16,17], [14,15,20,21]]):
-        D[k, nodes] = [1, -1, -1, 1]
+    # The triangular convection surface adds a fourth mismatched trace.
+    faces = [[8,9,10,11], [14,15,16,17], [14,15,20,21]]
+    if surf:
+        faces.append([18,19,20,21])
+    ties = np.zeros((len(faces), len(x)))
+    for k, nodes in enumerate(faces):
+        ties[k, nodes] = [1, -1, -1, 1]
     for name, A, b, gradient in (
         ("convection", K+15*H, 3000*row, 15.),
-        ("flux", K, 20*row, .2),
+        ("flux", K, 20*surface().sum(1), .2),
         ("source", K, f, None),
     ):
+        D = ties if name == "convection" else ties[:3]
         u, power = solve(A, b, D[:0])
         tied, reaction = solve(A, b, D)
         report = dict(F4_C=float(u[20]), power_W=power, affine_F4_C=float(tied[20]),

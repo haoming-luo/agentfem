@@ -31,7 +31,7 @@ likewise uses six Gauss points, not just the centroid.
 | Corrected plus common affine traces, diagnostic only | 100.000000 | 4500.000 | <1e−9 |
 
 The [input](https://github.com/cast3m/cast3m/blob/66c53ced90cd00ae9cda59f99693a7b8d7daca39/dgibi/ther3.dgibi#L101-L217)
-meshes its top with SURF. We use the documented explicit top facets
+meshes its top with SURF. The preceding controls use the documented explicit top facets
 (one quad and two triangles). The five-point row reconstructs only the
 [PYR5 rule](https://github.com/cast3m/cast3m/blob/66c53ced90cd00ae9cda59f99693a7b8d7daca39/sources/tpyr5a.eso#L38-L85);
 it is not a complete reproduction of Cast3M meshing or quadrature.
@@ -47,6 +47,38 @@ the residual of the exact linear field. The separate matching-mesh control
 passes too. Neither control changes the verdict on the original mesh.
 All three F4 readings pass the original 1.2% limit. The nodal source delivers
 17.25 W, versus 12 W when restricted to whole cells.
+
+### SURF reconstruction, not a native Cast3M run
+
+Pinned 2019 source paths below are relative to `sources/`. The ordered
+segments (`fuseli`, `avtrsf`) give A-B-E-C-D-F. Corner cutting
+(`transf:94–139,362–411`) predicts FAB, FBE, FEC, FCD on both ends;
+the quality 0.533 exceeds the 0.4 flip threshold in `amelio`. No interior
+point is inferred. Only the six prescribed bottom temperatures matter.
+At the top, convection uses MOD2. FLUX uses the MOD1 envelope filtered
+by supported nodes (`flumas:78–148`, `extrel:527–603`), not the MOD2
+triangles. In perimeter order the convection area weights are
+(0.25, 0.5, 0.5, 0.5, 0.25, 1) m²; flux loads are
+(7.5, 7.5, 12.5, 10, 5, 17.5) W.
+
+For `ther3.surf` in `verify_mixed_patches.py`, F4 is 100.780805, 11.202947 and 10.258993 °C, all within
+1.2%. The convection skin adds a fourth mismatched trace. Convection power
+is 4488.752 W, maximum profile error 2.22050 K. Matching all four traces
+in the independent diagnostic recovers 4500 W and the linear profile.
+The imposed flux profile still fails by 0.013761 K. No checks were removed.
+The other possible diagonal pairs BF/ED, AE/FC and AE/ED give 99.729200,
+99.221606 and **97.926028** °C respectively. The last fails. Do not select
+a triangulation by comparing its temperatures to the target.
+
+The 17.25 W ordinary nodal source is not necessarily identical to SOUR.
+In `chalvs:120–133`, `chame1:201–203` and `chame3:130–139`, the input
+is evaluated on the thermal Gauss support. `chama3:98–144` appears to
+multiply the local consistent matrix by these values indexed by local
+node (capped at the number of samples). Reconstructing this **separate**
+hypothesis in MANU order gives 12 + 3 + 2.177382 = 17.177382 W.
+With the five-point pyramid rule this would give F4 = 10.256108 °C.
+Neither this reconstruction nor the deck's full-height 10.36 °C reference
+is a reason to change the general heat-source operator.
 
 ## Dynamics: compare the same poles before changing the eigensolver
 
@@ -92,6 +124,27 @@ to +324.561 kPa; it does not resolve the failure. Actual DALL node ordering
 is not asserted. Separately, pressure-projection P1/P1 and Taylor–Hood
 P2/P1 controls give peak nodal mean stresses −98.885 and −99.970 kPa
 at 0.4999. They are not substitutions for the original T3 check.
+
+### Alternating columns: a second installed control
+
+The 2019 DALL construction (`prdall → dallos → blocos → q4crgr →
+q4crsp → changs`) indicates alternating columns, starting with the
+lower-left to upper-right diagonal. For ten columns each row repeats.
+Verified 121 nodes and 200 triangles per run using the saved connectivity.
+This is a reconstruction, not a mesh exported by Cast3M.
+
+| Alternating grid | Corner μm (error) | Signed peak kPa (error) | Strict result |
+| --- | ---: | ---: | --- |
+| Original 0.485 | 10.976026 (26.09%) | −84.2321 (15.77%) | Both pass |
+| Extra 0.4999 | 2.813769 (81.24%) | +324.5606 (424.56%) | Both fail |
+
+For this affine linear plane-strain triangle only, the ICT3 volumetric
+B-bar correction is zero: the constant gradient equals its element mean
+(`rigi2`, `sigma1`, `bbcal2`, `bmatst`, `bbar`, branch 691).
+Changing diagonal orientation changes locking and oscillations, not the
+target. These additional surface and alternating-grid controls were
+replayed on installed macOS and Linux wheels. The Mac no-JIT run is not
+a Windows run. The Windows evidence below predates these controls.
 
 ## What ran on each system
 

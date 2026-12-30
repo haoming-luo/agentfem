@@ -39,7 +39,42 @@ def identity():
     }
 
 
+def _stable_ids(expr):
+    """Keep form and point-evaluation keys independent of global UFL counters."""
+    from ufl.algorithms.map_integrands import map_integrand_dags
+    from ufl.variable import Label
+
+    if isinstance(expr, ufl.Form):
+        constants = expr.constants()
+        replacements = {}
+    else:
+        constants = ufl.algorithms.analysis.extract_constants(expr)
+        # FFCx expression signatures do not renumber differentiation labels.
+        labels = ufl.algorithms.analysis.extract_type(expr, Label)
+        replacements = {v: Label(i) for i, v in enumerate(sorted(labels, key=lambda v: v.count()))}
+
+    # UFL sorts Constant terminals by repr before signature renumbering:
+    # c_10 precedes c_9. Equal-width IDs preserve the numerical argument
+    # order without advancing the global counter or expanding derivatives.
+    if len(constants) > 1 and len(str(constants[0].count())) != len(str(constants[-1].count())):
+        start = 10 ** len(str(constants[-1].count()))
+        replacements.update({c: ufl.Constant(c.ufl_domain(), shape=c.ufl_shape, count=start+i)
+                             for i, c in enumerate(constants)})
+    if not replacements:
+        return expr
+
+    def rename(node, *args):
+        if isinstance(node, (ufl.Constant, Label)):
+            return replacements.get(node, node)
+        if all(a is b for a, b in zip(args, node.ufl_operands)):
+            return node
+        return node._ufl_expr_reconstruct_(*args)
+
+    return map_integrand_dags(rename, expr)
+
+
 def signature(expr):
+    expr = _stable_ids(expr)
     # The numeric tag is runtime data. Keep dx(1) distinct from dx: the latter
     # always traverses every owned cell, even if given a region at binding.
     selected = [i for i in expr.integrals()
@@ -237,23 +272,7 @@ def expression_key(expr, points):
     if x.ndim != 2 or not np.isfinite(x).all():
         raise UnsupportedForm("Expected finite reference cell points.")
     tag = f"{x.shape}:{hashlib.sha256(x.tobytes()).hexdigest()}"
-    # Unlike Form.signature(), FFCx expression keys do not renumber
-    # differentiation labels. The global counter changes with model order.
-    # Rename labels only for lookup; keep distinct variables distinct.
-    from ufl.variable import Label
-    labels = ufl.algorithms.analysis.extract_type(expr, Label)
-    if labels:
-        from ufl.corealg.map_dag import map_expr_dag
-        local = {label: Label(i) for i, label in enumerate(sorted(labels, key=lambda v: v.count()))}
-
-        def canonical(node, *operands):
-            if isinstance(node, Label):
-                return local[node]
-            if all(a is b for a, b in zip(node.ufl_operands, operands)):
-                return node
-            return node._ufl_expr_reconstruct_(*operands)
-
-        expr = map_expr_dag(canonical, expr)
+    expr = _stable_ids(expr)
     return "expression:" + compute_signature([(expr, np.empty((0, 0)))], tag)
 
 
@@ -335,9 +354,9 @@ def bind(expr, space):
            for c in coefficients):
         raise UnsupportedForm("Expected fields on the integration mesh.")
     regions = {} if region is None else _integration_domains(region, space)
-    constants = {c: c for c in normalized.constants()}
+    constants = dict(zip(normalized.constants(), expr.constants(), strict=True))
     if (any(c.x.array.dtype != np.float64 for c in coefficients)
-            or any(c.value.dtype != np.float64 for c in constants)):
+            or any(c.value.dtype != np.float64 for c in constants.values())):
         raise UnsupportedForm("Expected float64 coefficients and constants.")
     compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
     form = fem.create_form(

@@ -16,7 +16,7 @@ agentfem run --require-verified -- --input ther4
 | [Pinned Cast3M input](https://github.com/cast3m/cast3m/tree/66c53ced90cd00ae9cda59f99693a7b8d7daca39/dgibi) | Geometry, observation | Original max relative error in °C |
 | --- | --- | --- |
 | ther1 (71–148, 195–238) | TRI3 + QUA4, D2 | ≤5% |
-| ther3 (101–179, 212–314) | PYR5 + PRI6 + TET4 + CUB8, F4 at (0,1.5,6); explicit top traces instead of SURF | ≤1.2% |
+| ther3 (101–314) | PYR5 + PRI6 + TET4 + CUB8, F4 at (0,1.5,6); volume faces or inferred SURF convection skin | ≤1.2% |
 | ther4 (101–220, 229–331) | F4 at (0,2,6); regular Q2 control, **not** the original PY13/PR15/TE10/CU20 mesh | ≤1.5% |
 
 The base is 10 °C; k = 100 W/(m K). Insulated sides give top temperatures
@@ -46,6 +46,29 @@ The Q2 layer uses the upper node shape t(2t−1), t=(z−2)/2.
 For matching traces, testing with z/k gives mean top rise = first moment
 divided by k times cross-sectional area. For the cell control the rise is
 q(6²−4²)/(2k), only 0.2 K in the solids, so the original top check fails.
+
+## Reconstructing the ther3 surface
+
+From the repository root, with the installed PETSc build, run:
+
+```bash
+python -E -s validation/portability/verify_mixed_patches.py petsc mixed_patches.json
+```
+
+Compare `ther3.surf` (2019 source reconstruction) with `ther3.full`
+(the original project using volume faces for both loads). In perimeter
+order A B E C D F the two surfaces are inferred to contain FAB, FBE, FEC
+and FCD. All six bottom nodes are fixed at 10 °C. The top convection model
+uses these four TRI3s. Prescribed flux is applied to the **volume** model:
+its supported Q4 and two TRI3s receive 60 W in total. At F4 the two
+tributary areas differ (1 vs 0.875 m²). The verifier reuses the original
+flux and source solutions. Neither comparison uses `--split`.
+
+This reconstructs the surface, not an archived Cast3M result. The 17.25 W
+check is for standard nodal interpolation, not a claim about a particular
+Cast3M executable. See the [source and field checks](../diagnostics/installed-discrepancies.md).
+Both unsplit configurations fail the same three extra checks. The verifier
+expects those discrepancies; its success does not qualify the cases.
 
 ## Independent checks and controls
 

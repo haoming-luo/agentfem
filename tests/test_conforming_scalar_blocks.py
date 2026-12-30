@@ -83,3 +83,22 @@ def test_only_matching_traces_recover_linear_temperature_on_hybrid_solid():
             assert gap > 1.e-3
         _, _, _, power, _ = mixed("ther3", "source", 20., 2., True, split)
         assert power == pytest.approx(17.25, abs=1.e-9)
+
+
+def test_ther3_separate_convection_skin_keeps_flux_on_volume_faces():
+    from validation.cast3m.conduction.case import solid
+    from validation.portability.thermal_reference import probe, surface
+
+    # In perimeter order A B E C D F, F carries more of the Robin load
+    # when the south quad is replaced by a pair of surface triangles.
+    ids = [18, 19, 21, 23, 22, 20]
+    convection = [.25, .5, .5, .5, .25, 1.]
+    flux = [.375, .375, .625, .5, .25, .875]
+    np.testing.assert_allclose(surface(surf=True).sum(1)[ids], convection, atol=1.e-14, rtol=0.)
+    np.testing.assert_allclose(surface().sum(1)[ids], flux, atol=1.e-14, rtol=0.)
+    points, _, _, _ = solid(False)
+    rows = {load: row for load, _, row in probe(points, "full", surf=True)}
+    for load, power in [("convection", 4500.), ("flux", 60.)]:
+        assert rows[load]["max_profile_K"] > 1.e-3
+        assert rows[load]["affine_max_profile_K"] < 1.e-9
+        assert rows[load]["affine_power_W"] == pytest.approx(power, rel=0., abs=1.e-9)
