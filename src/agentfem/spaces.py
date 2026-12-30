@@ -47,6 +47,14 @@ class InputNodeMap:
         A scalar has one column. A vector mass has one entry per component,
         not one physical mass per component to be added together.
         """
+        return self.dof_values(field).reshape(-1, self._space.dofmap.index_map_bs)[self._blocks]
+
+    def dof_values(self, field):
+        """Read-only live flat view in solver order for a bound element operator.
+
+        Unlike values(), this always includes the complete local space. Use
+        values() for plotting by input-node identity. Do not retain across steps.
+        """
         import numpy as np
         from .fields import unwrap
 
@@ -59,7 +67,8 @@ class InputNodeMap:
         if (not isinstance(values, np.ndarray) or np.ma.isMaskedArray(values)
                 or values.dtype.kind not in "fci" or values.shape != (dofs.index_map.size_local*width,)):
             raise ValueError("Expected one unmasked scalar per local degree of freedom.")
-        return values.reshape(-1, width)[self._blocks]
+        # A NumPy view of mutable storage can otherwise re-enable writes.
+        return np.asarray(memoryview(values).toreadonly())
 
     def constrained(self, *supports):
         """Mark prescribed components in the same order as values(), not MPC slaves."""

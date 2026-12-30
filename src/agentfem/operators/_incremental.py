@@ -6,6 +6,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from .._resident_field_records import _freeze
+from .._observations import _require_unmasked
+
 
 class IncrementalResidual:
     """Serial, matrix-free internal + boundary - applied force.
@@ -48,6 +51,15 @@ class IncrementalResidual:
         self._time = 0.0
         self._pending = None
 
+    def samples_for(self, boundary):
+        """Read the last accepted samples of one unambiguously bound boundary."""
+        matches = [i for i, item in enumerate(self.boundaries) if item is boundary]
+        if len(matches) != 1:
+            raise ValueError("Expected a boundary registered exactly once.")
+        if not self.boundary_values or self.boundary_values[matches[0]] is None:
+            raise RuntimeError("No committed samples for this boundary.")
+        return self.boundary_values[matches[0]].view()
+
     def validate_binding(self, state, model, checkpoint):
         assumption = getattr(self.internal, "required_assumption", None)
         if assumption is not None and model.study.assumption != assumption:
@@ -78,7 +90,12 @@ class IncrementalResidual:
                 or np.shares_memory(force, self._previous)
             ):
                 raise ValueError("Element force must be an independent nodal vector.")
-            samples = tuple(b.add_to_vector(force, trial) for b in self.boundaries)
+            # Snapshot each return before another contribution can reuse its scratch.
+            samples = []
+            for boundary in self.boundaries:
+                sample = boundary.add_to_vector(force, trial)
+                _require_unmasked(sample, label="boundary samples", dense_only=True)
+                samples.append(None if sample is None else _freeze(sample))
             if self.external is not None:
                 applied = np.asarray(self.external(self._time))
                 if applied.shape != force.shape:
@@ -86,9 +103,7 @@ class IncrementalResidual:
                 force -= applied
             if not np.isfinite(force).all():
                 raise FloatingPointError("Non-finite explicit residual.")
-            self._pending = tuple(
-                None if s is None else np.array(s, copy=True) for s in samples
-            )
+            self._pending = tuple(samples)
             return force
         except BaseException:
             self.rollback()

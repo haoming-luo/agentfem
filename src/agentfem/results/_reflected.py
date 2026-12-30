@@ -89,6 +89,21 @@ class ReflectedP1View:
         field.x.scatter_forward()
         return field
 
+    def tensor_component(self, values, *, component, name, scale=1.):
+        """Reflect one polar 2D tensor component (both bases reflected), in cell order."""
+        data = _real(values, (self._cells, 2, 2), "planar tensors")
+        try:
+            i, j = component
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Use a pair of zero-based planar tensor indices.") from exc
+        if any(not isinstance(k, Integral) or isinstance(k, bool) or k not in (0, 1)
+               for k in (i, j)):
+            raise ValueError("Use a pair of zero-based planar tensor indices.")
+        if not isinstance(scale, Real) or isinstance(scale, bool) or not np.isfinite(scale):
+            raise ValueError("Expected a finite scale for the component.")
+        parity = -1 if (i == self._axis) != (j == self._axis) else 1
+        return self.cell_scalar(data[:, i, j] * scale, name=name, parity=parity)
+
     def cell_scalar(self, values, *, name, parity=1):
         """Reflect a DG0 component in input-cell order: +1 even, -1 odd (e.g. XY shear)."""
         if (not isinstance(parity, Real) or isinstance(parity, bool)

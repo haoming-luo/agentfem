@@ -286,6 +286,91 @@ class VerificationClaim:
         }
 
 
+@dataclass(frozen=True, init=False)
+class ReferenceScope:
+    """Bind several independent comparisons to one frozen input configuration.
+
+    Construct before solving. Declare domain choices and, optionally, named
+    arrays in a stable physical order. Array digests use the existing scientific
+    manifest; labels and sampling options are the caller's responsibility.
+    This checks only declared inputs. It never derives a target from results.
+    """
+
+    source: str
+    domain: str
+    expected_fingerprint: str
+    fingerprint: str
+    _inputs: str = field(repr=False)
+    _arrays: str = field(repr=False)
+
+    def __init__(self, *, source: str, domain: str, expected_fingerprint: str,
+                 inputs: Mapping[str, object], arrays: Mapping[str, object] | None = None):
+        import json
+        import re
+        from .provenance import _declared_input_identity, scientific_input_manifest
+
+        if any(not isinstance(s, str) or not s.strip() for s in (source, domain)):
+            raise ValueError("Name the independent reference and its validity domain.")
+        if (not isinstance(expected_fingerprint, str)
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", expected_fingerprint)):
+            raise ValueError("Supply a frozen sha256 input fingerprint.")
+        arrays = {} if arrays is None else arrays
+        if not isinstance(inputs, Mapping) or not isinstance(arrays, Mapping):
+            raise TypeError("Use named inputs and arrays.")
+        if any(not isinstance(k, str) or not k.strip() for k in (*inputs, *arrays)):
+            raise ValueError("Use nonempty string labels for inputs and arrays.")
+        if "arrays" in inputs or not (inputs or arrays):
+            raise ValueError("Declare nonempty inputs and reserve 'arrays' for array evidence.")
+        values = dict(inputs)
+        for name, array in arrays.items():
+            if (not isinstance(array, np.ndarray) or np.ma.isMaskedArray(array)
+                    or array.dtype.kind not in "biufc" or not array.size
+                    or not np.all(np.isfinite(array))):
+                raise ValueError(f"{name}: expected a finite, nonempty numerical array.")
+        record = scientific_input_manifest(arrays) if arrays else None
+        if record:
+            values["arrays"] = record["fingerprint"]
+        settings = scientific_input_manifest(values, require_nonempty=True)
+        fingerprint = _declared_input_identity(settings)
+        if fingerprint is None:
+            raise ValueError(f"Incomplete or opaque reference inputs: {settings['missing']}.")
+        object.__setattr__(self, "source", source)
+        object.__setattr__(self, "domain", domain)
+        object.__setattr__(self, "expected_fingerprint", expected_fingerprint)
+        object.__setattr__(self, "fingerprint", fingerprint)
+        # A frozen outer dataclass alone would leave nested dictionaries mutable.
+        # Expose detached JSON records suitable for SimulationResult metadata.
+        object.__setattr__(self, "_inputs", json.dumps(settings["record"], sort_keys=True))
+        object.__setattr__(self, "_arrays", json.dumps(record["record"] if record else {}, sort_keys=True))
+
+    @property
+    def inputs(self):
+        """Snapshot of the declared inputs, including the optional array-set digest."""
+        import json
+        return json.loads(self._inputs)
+
+    @property
+    def arrays(self):
+        """Per-array dtype, shape and digest; no live arrays are retained."""
+        import json
+        return json.loads(self._arrays)
+
+    @property
+    def applicable(self):
+        return self.fingerprint == self.expected_fingerprint
+
+    def compare(self, *, name, observable, actual, expected, absolute_tolerance=0.,
+                relative_tolerance=0., strict=False):
+        """Keep changed inputs and missing measurements explicitly inconclusive."""
+        return VerificationClaim.compare(
+            name=name, observable=observable, actual=[] if actual is None else actual,
+            expected=expected, reference=self.source, validity_domain=self.domain,
+            applicable=self.applicable, absolute_tolerance=absolute_tolerance,
+            relative_tolerance=relative_tolerance, strict=strict,
+            evidence={"inputs": self.fingerprint, "required_inputs": self.expected_fingerprint},
+        )
+
+
 @dataclass(frozen=True)
 class VerificationReport:
     """Trust decision derived from execution state and scientific claims."""
@@ -1351,6 +1436,7 @@ __all__ = [
     "ConvergenceStudy",
     "QualityPolicy",
     "QualityPreset",
+    "ReferenceScope",
     "TrustLevel",
     "VerificationClaim",
     "VerificationReport",

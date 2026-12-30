@@ -12,6 +12,7 @@ import numpy as np
 from .boundary_models.contact_trace import ContactTrace
 from .boundary_models.rigid import _readonly_array
 from .interfaces import _finite_array
+from ._observations import _require_unmasked
 
 
 def _positive(value, name):
@@ -193,6 +194,7 @@ class SegmentArrival:
         self._threshold = _positive(threshold, "threshold")
         self._first = np.full(len(self.stations)-1, -1, dtype=np.int64)
         self._step = -1
+        self._complete = True
         self._trial = None
 
     @property
@@ -222,6 +224,9 @@ class SegmentArrival:
         if (isinstance(step, (bool, np.bool_)) or not isinstance(step, (int, np.integer))
                 or not self._step < int(step) <= np.iinfo(np.int64).max):
             raise ValueError("Require a nonnegative step strictly after the accepted step.")
+        _require_unmasked(values, label="segment measurements", dense_only=True)
+        if np.asarray(values).dtype.kind not in "iuf":
+            raise ValueError("Segment measurements must be real and unmasked.")
         v = _finite_array(values, name="segment measurements")
         if v.ndim not in (1, 2) or not v.size or len(v) != len(self._first):
             raise ValueError("Expected one value or a row of point values per segment.")
@@ -232,7 +237,10 @@ class SegmentArrival:
         """Accept the staged observations, without ever erasing an earlier arrival."""
         if self._trial is None:
             raise RuntimeError("No valid segment trial to commit.")
-        self._step, hit = self._trial
+        step, hit = self._trial
+        # Initial observations are optional. Never fill missing accepted increments.
+        self._complete &= step <= max(1, self._step + 1)
+        self._step = step
         self._first[hit] = self._step
         self._trial = None
 
@@ -244,3 +252,23 @@ class SegmentArrival:
         """Record a sampled field at an already accepted step."""
         self.begin(values, step=step)
         self.commit()
+
+    def connected_history(self, times, *, name="connected", unit=None, time_unit="s"):
+        """Recover the continuous prefix at each accepted time, independent of file stride.
+
+        Index zero is the initial state. Supply the full clock indexed by the
+        recorded step numbers. A disconnected hit joins only when the gap closes.
+        """
+        from .results.core import HistoryResult
+
+        _require_unmasked(times, label="accepted times", dense_only=True)
+        if np.asarray(times).dtype.kind not in "iuf":
+            raise ValueError("Accepted times must be real and unmasked.")
+        t = _finite_array(times, name="accepted times")
+        if (not self._complete or self._step < 0 or t.shape != (self._step + 1,)
+                or self._trial is not None):
+            raise ValueError("Use the complete clock through the last committed observation.")
+        arrivals = np.maximum.accumulate(np.where(self._first < 0, len(t), self._first))
+        count = np.searchsorted(arrivals, np.arange(len(t)), side="right")
+        return HistoryResult(name=name, abscissa=t, values=self.stations[count],
+                             unit=unit, abscissa_unit=time_unit)
