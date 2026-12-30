@@ -33,6 +33,40 @@ def _serial_only(monkeypatch, items=()):
     monkeypatch.setattr(dolfinx.jit, "ffcx_jit", lambda *a, **kw: pytest.fail("runtime JIT"))
 
 
+def test_nodal_brick_on_another_basix_build(monkeypatch):
+    """Require full work equivalence, not just an accepted element ID."""
+    from agentfem import elements
+    from agentfem.backends import _serial_linear as serial
+    from validation.portability.build_forms import hex20_elasticity_forms
+
+    grid = mesh.create_unit_cube(MPI.COMM_SELF, 2, 1, 1, cell_type=mesh.CellType.hexahedron)
+    grid.geometry.x[:, 0] += .15*grid.geometry.x[:, 1]*grid.geometry.x[:, 2]
+    K, M, Km, Mm = hex20_elasticity_forms(grid, 2)
+    reference = [fem.assemble_matrix(fem.form(t)).to_dense() for t in (K, M)]
+    _serial_only(monkeypatch, (Km, Mm))
+
+    def bind(form, space):
+        if space.ufl_element() == elements.hex20_displacement_element():
+            raise pack.ElementMismatch("Simulated consumer-side change of Basix ID")
+        return pack.bind(form, space)
+
+    monkeypatch.setattr(serial, "bind", bind)
+    for form, expected in zip((K, M), reference, strict=True):
+        actual = serial.assembled_matrix(form).toarray()
+        np.testing.assert_allclose(actual, expected, rtol=1.e-12, atol=1.e-13)
+    # No catch-all: a corrupt binary and a field-dependent form must fail.
+    V = K.arguments()[0].ufl_function_space()
+    unsupported = ufl.inner(fem.Function(V), ufl.TestFunction(V))*ufl.dx
+    with pytest.raises(pack.ElementMismatch):
+        serial.assembled_load(unsupported)
+
+    def invalid(*args):
+        raise RuntimeError("corrupt binary")
+    monkeypatch.setattr(serial, "bind", invalid)
+    with pytest.raises(RuntimeError, match="corrupt binary"):
+        serial.assembled_matrix(K)
+
+
 def test_marked_volume_integrals_bind_selected_cells_not_the_entire_mesh(monkeypatch):
     from agentfem.backends._serial_linear import assembled_load, assembled_matrix
 

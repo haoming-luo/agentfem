@@ -29,13 +29,13 @@ from agentfem.results.projection import _projection_forms, _small_strain_express
 if __package__:
     from . import structural_forms as _structure
     from .finite_history_forms import finite_history_forms
-    from .affine_trace_forms import affine_trace_forms
+    from .affine_trace_forms import affine_trace_forms, affine_traction
     from .thermal_block_forms import thermal_skin_forms, thermal_volume_forms, volume_domain
     from .finite_strain_forms import finite_strain_forms as _finite_strain
 else:
     import structural_forms as _structure
     from finite_history_forms import finite_history_forms
-    from affine_trace_forms import affine_trace_forms
+    from affine_trace_forms import affine_trace_forms, affine_traction
     from thermal_block_forms import thermal_skin_forms, thermal_volume_forms, volume_domain
     from finite_strain_forms import finite_strain_forms as _finite_strain
 
@@ -83,7 +83,13 @@ def elasticity_forms(domain, degree):
         if domain.topology.cell_name() == "triangle":
             pair = fields.displacement_pressure(domain, pressure_family="CG",
                                                 displacement_degree=degree, pressure_degree=1)
-            yield operators.mixed_elastic_stiffness(pair, material, study=plane).expression
+            # The serial assembler binds one integral at a time. The P1/P1
+            # pressure projection contains two different quadrature rules.
+            stiffness = operators.mixed_elastic_stiffness(pair, material, study=plane)
+            yield stiffness.expression  # direct operator compilation still binds the whole form
+            if len(stiffness.expression.integrals()) > 1:
+                yield from (ufl.Form([i]) for i in stiffness.expression.integrals())
+            yield affine_traction(domain, pair.displacement.test)
             yield forms.boundary_load_form(load, pair.displacement.test, ufl.ds(1))
             yield forms.body_load_form(load, pair.displacement.test)
         if degree == 2:
@@ -252,12 +258,14 @@ def tet15_elasticity_forms(domain, degree):
 
 def hex20_elasticity_forms(domain, degree):
     """Nodal serendipity displacement on trilinear geometry, full tensor rule."""
-    space = fem.functionspace(domain, elements.hex20_displacement_element())
-    u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+    from agentfem.elements._quad8 import hex20_moments
     material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
     dx = ufl.dx(degree=2*degree)
-    yield stiffness_operator(u, v, material, study=studies.static_solid(dimension=3), measure=dx).expression
-    yield forms.mass_form(fem.Constant(domain, 1.), u, v, dx)
+    for element in (elements.hex20_displacement_element(), hex20_moments()):
+        space = fem.functionspace(domain, element)
+        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        yield stiffness_operator(u, v, material, study=studies.static_solid(dimension=3), measure=dx).expression
+        yield forms.mass_form(fem.Constant(domain, 1.), u, v, dx)
 
 
 def curved_solid_forms(domain, degree):

@@ -114,8 +114,8 @@ if ($LASTEXITCODE) { throw 'Installed template failure.' }
 & $python -I "$controls\structural_checks.py" $templates
 if ($LASTEXITCODE) { throw 'Numerical control failed.' }
 
-# One analytical sweep per candidate. The other lanes still exercise every template.
-if ($Candidate -and !$CleanHost -and $Channel -eq 'conda-forge') {
+# Exercise both dependency resolutions on their own consumer CPUs.
+if ($Candidate -and !$CleanHost) {
     & $python -E -s "$controls\verify_stiffness.py" windows "$Root\stiffness.json"
     if ($LASTEXITCODE) { throw 'Native operator verification failed.' }
     foreach ($probe in 'brick_modes', 'mixed_patches') {

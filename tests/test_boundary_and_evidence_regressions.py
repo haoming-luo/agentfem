@@ -33,7 +33,15 @@ def test_near_incompressibility_validation(nu, warning):
     m.fix(u,location=lambda x: np.isclose(x[0],1.),component=1)
     from agentfem.constraints import dirichlet_constraints
     assert len({c.name for c in dirichlet_constraints(m.constraints)})==2
-    assert any(i.code=="AFM-ELASTIC-LOCKING" for i in m.validate(target=u).warnings)==warning
+    from agentfem import operators
+    material = m.materials[0].item
+    for mean in (None, False, True):
+        options = {}
+        if mean is not None:
+            options["K"] = operators.elastic_stiffness(
+                u, material, study=m.study, mean_dilatation=mean)
+        report = m.validate(target=u, step_options=options)
+        assert any(i.code == "AFM-ELASTIC-LOCKING" for i in report.warnings) == (warning and not mean)
 
 
 def test_newton_loads_overlap_and_local_tag_reuse():

@@ -33,6 +33,55 @@ def test_affine_lifting_respects_backend_space_and_existing_constants(monkeypatc
         assert load.form(p1.test).constants() == [load.value]
 
 
+@pytest.mark.parametrize("degree", [1, 2])
+def test_mixed_trace_and_split_integrals_without_jit(monkeypatch, degree):
+    from agentfem import constitutive, models, operators, problems, studies
+    from agentfem.backends._serial_linear import assembled_matrix
+
+    # Compile exactly the mixed inventory, not forms copied from the test.
+    def mixed():
+        for form in kernels("elasticity", ("triangle",), degree):
+            if isinstance(form, ufl.Form) and form.arguments()[0].ufl_shape == (3,):
+                yield pack.signature(form)[0]
+    _serial_only(monkeypatch, mixed())
+    def error(refinement):
+        d = mesh.rectangle((0., 0.), (2., 1.), (4*refinement, 3*refinement), cell_type="triangle", comm=MPI.COMM_SELF)
+        study = studies.static_solid(dimension=2, assumption="plane_strain")
+        model = models.create(mesh=d, study=study)
+        pair = model.field(fields.displacement_pressure(
+            d, displacement_degree=degree, pressure_degree=1, pressure_family="CG"))
+        material = constitutive.isotropic_elastic(young=2.e11, poisson=.4999, density=1.)
+        u = pair.displacement
+        x, y = ufl.SpatialCoordinate(d)
+        # Equilibrated stress with nonconstant tangential tractions and zero trace.
+        for axis, at, t in (("x", 0., (0., -y)), ("x", 2., (-x, y)),
+                            ("y", 0., (0., -x)), ("y", 1., (y, x))):
+            side = mesh.face(d, axis=axis, value=at)
+            model.traction(1.e5*ufl.as_vector(t), on=side)
+            if not at:
+                model.fix(u, on=side, component=1)
+        model.fix(u, location=lambda z: np.all(np.isclose(z[:2], 0.), axis=0), component=0)
+        K = operators.mixed_elastic_stiffness(pair, material, study=study)
+        direct = fem.assemble_matrix(K.compile()).to_dense()
+        split = assembled_matrix(K.expression).toarray()
+        np.testing.assert_allclose(split, direct, rtol=1.e-12, atol=1.e-25)
+        problem = problems.linear_system(K, model.external_force(u), unknown=pair,
+                                         constraints=model.constraints)
+        result = problem.solve_result()
+        assert problem.last_lifecycle_summary["equilibration"] == "symmetric_diagonal"
+        corner = results.sample_points(result.field("U"), np.array([[2., 1.]]))
+        expected = 1.e5 / material.mu
+        if degree == 2:
+            np.testing.assert_allclose(result.field("P").x.array, 0., atol=1.e-6)
+        return abs(corner[0, 1] / expected - 1.)
+
+    coarse = error(1)
+    if degree == 1:
+        assert error(2) < .05 < coarse
+    else:
+        assert coarse < 1.e-10
+
+
 def test_triangle_traction_and_cell_samples_without_jit(monkeypatch):
     def grid(length):
         return mesh.rectangle((0., 0.), (length, 1.), (1, 1),

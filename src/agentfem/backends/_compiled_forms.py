@@ -340,6 +340,10 @@ def has_kernel(expr):
     return _operator_signature(normalized) in entries
 
 
+class ElementMismatch(RuntimeError):
+    """A compiled custom basis differs from the consumer's Basix identity."""
+
+
 def bind(expr, space):
     if space.mesh.comm.size != 1 or space.mesh.geometry.x.dtype != np.float64:
         raise UnsupportedForm("Requires one rank and real float64 geometry.")
@@ -359,10 +363,20 @@ def bind(expr, space):
             or any(c.value.dtype != np.float64 for c in constants.values())):
         raise UnsupportedForm("Expected float64 coefficients and constants.")
     compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
-    form = fem.create_form(
-        compiled, [space] * len(expr.arguments()), space.mesh,
-        regions, coefficients, constants,
-    )
+    try:
+        form = fem.create_form(
+            compiled, [space] * len(expr.arguments()), space.mesh,
+            regions, coefficients, constants,
+        )
+    except RuntimeError as exc:
+        if "Elements are different" in str(exc) and expr.arguments():
+            expected = int(kernel.finite_element_hashes[0])
+            actual = space.element.basix_element.hash()
+            if actual != expected:
+                raise ElementMismatch(
+                    f"AFM-FORM-ELEMENT: {key} expects Basix {expected}, found {actual}."
+                ) from exc
+        raise
     return form, key
 
 

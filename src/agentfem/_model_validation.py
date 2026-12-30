@@ -105,10 +105,13 @@ def validate_model(model, *, target=None, step_options=None):
                     )
                 )
 
+    stiffness = (step_options or {}).get("K")
+    unprojected = (getattr(stiffness, "kind", None) == "elastic_stiffness_operator"
+                     and not getattr(stiffness, "metadata", {}).get("volumetric_strain"))
     if (getattr(study, "analysis", None) == "linear_static"
             and getattr(study, "physics", None) == "solid_mechanics"
             and study.assumption in ("plane_strain", "axisymmetric", "three_dimensional", None)
-            and (not step_options or step_options.get("K") is None)):
+            and (stiffness is None or unprojected)):
         from .materials.properties import ElasticIsotropicProperties
 
         for unknown in (model.fields if target is None else (target,)):

@@ -289,13 +289,21 @@ class LinearSystemProblem:
             return self._prepare_serial(None)
         solution = self._solution()
         if self.mpc_constraint is None:
-            return prepare_linear_problem(
+            prepared = prepare_linear_problem(
                 assembly.make_form(self.system.lhs_form()),
                 assembly.make_form(self.system.rhs_form()),
                 solution,
                 bcs=self.bcs,
                 options=self.solver_options,
             )
+            if (getattr(self.system, "_mixed_units", False)
+                    and self.solver_options in (None, LinearSolverOptions())):
+                try:
+                    prepared._equilibrate()
+                except BaseException:
+                    prepared.close()
+                    raise
+            return prepared
         return prepare_mpc_linear_problem(
             self.system.lhs_form(),
             self.system.rhs_form(),

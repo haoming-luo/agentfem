@@ -60,17 +60,33 @@ def _affine_traction(value, test):
     from dolfinx import has_petsc
     from ufl import classes as c
 
-    if (has_petsc or not isinstance(test, ufl.Argument) or test.ufl_shape != (2,)
+    if (has_petsc or getattr(test, "ufl_shape", None) != (2,)
             or not isinstance(value, ufl.core.expr.Expr) or value.ufl_shape != (2,)
             or value.ufl_free_indices):
         return value
-    space = test.ufl_function_space()
+    # UFL represents a vector subtest as indexed components of the
+    # parent Argument. Only lift the intact leading vector, never a
+    # reordered trace, weighted test or a pressure component.
+    args = ufl.algorithms.analysis.extract_arguments(test)
+    if len(args) != 1:
+        return value
+    arg = args[0]
+    space = arg.ufl_function_space()
     if not isinstance(space, fem.FunctionSpace):
         return value
     domain, element = space.mesh, space.ufl_element()
+    degrees = (1,)
+    if test != arg:
+        parts = element.sub_elements
+        if (len(parts) != 2 or parts[0].reference_value_shape != (2,)
+                or parts[1].reference_value_shape != () or parts[1].family_name != "P"
+                or parts[1].embedded_superdegree != 1 or parts[1].discontinuous
+                or test != ufl.split(arg)[0]):
+            return value
+        element, degrees = parts[0], (1, 2)
     if (domain.geometry.dim != 2 or domain.topology.cell_name() != "triangle"
             or domain.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1
-            or element.family_name != "P" or element.embedded_superdegree != 1
+            or element.family_name != "P" or element.embedded_superdegree not in degrees
             or element.discontinuous):
         return value
 

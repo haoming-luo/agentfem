@@ -28,6 +28,11 @@ def quad8_displacement_element():
     return basix.ufl.blocked_element(quad8_scalar_element(), shape=(2,))
 
 
+def hex20_moments():
+    """The same S2 polynomial space in Basix's standard edge-moment basis."""
+    return basix.ufl.element("serendipity", "hexahedron", 2, shape=(3,))
+
+
 def hex20_displacement_element():
     scalar = _edge_element(basix.CellType.hexahedron)
     return basix.ufl.blocked_element(scalar, shape=(3,))

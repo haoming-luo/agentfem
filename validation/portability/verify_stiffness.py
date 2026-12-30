@@ -142,9 +142,21 @@ def verify(mode):
 
     measurements = {}
     for key, form, x, exact in patches():
+        if mode != "petsc" and key in (*_HEX20_PATCHES, "tet15-stiffness"):
+            from agentfem import forms
+            from agentfem.backends import _compiled_forms as pack
+            space = form.arguments()[0].ufl_function_space()
+            normalized, _ = pack.signature(form)
+            _, kernel = pack._load(forms._operator_signature(normalized))
+            print(key, "Basix builder:", int(kernel.finite_element_hashes[0]),
+                  "consumer:", space.element.basix_element.hash(), flush=True)
         if key in measurements:
             raise ValueError(f"Duplicate patch {key}")
-        value = matrix(form, x) if len(form.arguments()) == 2 else load(form, x)
+        try:
+            value = matrix(form, x) if len(form.arguments()) == 2 else load(form, x)
+        except Exception as exc:
+            exc.add_note(f"Installed {mode} operator: {key}")
+            raise
         np.testing.assert_allclose(value, exact, rtol=1.e-11, atol=1.e-12, err_msg=key)
         measurements[key] = value
     if missing := required_patches() - measurements.keys():

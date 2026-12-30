@@ -750,6 +750,7 @@ class PreparedLinearProblem:
         self._lifting_matrix = None
         self._prescribed = None
         self._boundary_action = None
+        self._scale = None
         self.matrix = self.ksp = None
         self._checked = None
         self._checked_record = None
@@ -846,6 +847,46 @@ class PreparedLinearProblem:
             vector.destroy()
             raise
 
+    def _equilibrate(self):
+        """Balance a finite-compliance system for default LU, retaining physical A."""
+        d = self._scale = self.matrix.getDiagonal(self._scale)
+        d.sqrtabs()
+        if not np.isfinite(d.norm()) or d.min()[1] <= 0.:
+            raise ValueError("Expected a finite nonzero diagonal for equilibration.")
+        d.reciprocal()
+        balanced = self.matrix.copy()
+        try:
+            balanced.diagonalScale(d, d)
+            self.ksp.setOperators(balanced)
+        finally:
+            balanced.destroy()  # KSP retains its own reference.
+
+    def _solve_equilibrated(self, rhs, solution):
+        d = self._scale
+        work = rhs.duplicate()
+        trial = None
+        try:
+            trial = solution.duplicate()
+            work.pointwiseMult(d, rhs)
+            scale = work.norm()
+            self.ksp.solve(work, trial)
+            if self.ksp.getConvergedReason() <= 0:
+                return  # The caller reports the KSP reason; retain the last good field.
+            trial.pointwiseMult(d, trial)
+            self.matrix.mult(trial, work)
+            work.axpy(-1., rhs)
+            norm = rhs.norm()
+            physical = work.norm() / max(norm, np.finfo(float).tiny)
+            work.pointwiseMult(d, work)
+            balanced = work.norm() / max(scale, np.finfo(float).tiny)
+            if not (isfinite(scale) and isfinite(norm) and physical <= 1.e-9 and balanced <= 1.e-9):
+                raise RuntimeError("Mixed solution failed the physical or scaled residual check.")
+            trial.copy(solution)
+        finally:
+            work.destroy()
+            if trial is not None:
+                trial.destroy()
+
     def solve(self):
         """Assemble the current right-hand side and reuse the prepared solve."""
 
@@ -857,7 +898,10 @@ class PreparedLinearProblem:
             # NumPy writes do not advance PETSc state. Invalidate cached norms
             # before a zero-RHS shortcut can retain an old nonzero solution.
             solution_vector.stateIncrease()
-            self.ksp.solve(vector, solution_vector)
+            if self._scale is None:
+                self.ksp.solve(vector, solution_vector)
+            else:
+                self._solve_equilibrated(vector, solution_vector)
             self.solution.x.scatter_forward()
             info = _linear_info(self.ksp)
         finally:
@@ -935,7 +979,10 @@ class PreparedLinearProblem:
                 self.matrix.zeroEntries()
                 fem_petsc.assemble_matrix(self.matrix, self.bilinear_form, bcs=self.bcs)
                 self.matrix.assemble()
-            self.ksp.setOperators(self.matrix)
+            if self._scale is not None:
+                self._equilibrate()
+            else:
+                self.ksp.setOperators(self.matrix)
             if self._checked is not None:
                 self._checked.ksp.setOperators(self.matrix)
         except BaseException as original:
@@ -951,6 +998,7 @@ class PreparedLinearProblem:
 
         return {
             "kind": "prepared_linear_problem",
+            **({"equilibration": "symmetric_diagonal"} if self._scale is not None else {}),
             "matrix_reused": True,
             "matrix_assembly_count": self.matrix_assembly_count,
             "rhs_assembly_count": self.rhs_assembly_count,
@@ -984,8 +1032,9 @@ class PreparedLinearProblem:
             self._lifting_matrix,
             self._prescribed,
             self._boundary_action,
+            self._scale,
         )
-        self._lifting_matrix = self._prescribed = self._boundary_action = None
+        self._lifting_matrix = self._prescribed = self._boundary_action = self._scale = None
         self._checked = None
         for resource in resources:
             if resource is None:

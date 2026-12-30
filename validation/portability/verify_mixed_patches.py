@@ -74,35 +74,51 @@ def heat():
     return reports
 
 
-def plane(nu, *, alternate=False):
+def plane_model(nu, n, *, alternate, degree=None, hydrostatic=True):
     """Plane-strain patch under the traction of an equilibrated stress field."""
-    from agentfem import constitutive, fields, mesh, models, operators, results, studies, units
+    from agentfem import constitutive, fields, mesh, models, studies, units
     import ufl
 
-    n, length, pressure, beta, young = 10, 100., 1e5, .001, 2e11
+    length, pressure, beta, young = 100., 1e5, .001, 2e11
     if alternate:
         line = np.linspace(0., length, n+1)
-        grid = mesh.mapped_grid(axes=(line,line), cell_type="triangle", diagonal="alternate_i")
+        grid = mesh.mapped_grid(axes=(line, line), cell_type="triangle", diagonal="alternate_i")
     else:
         grid = mesh.rectangle((0., 0.), (length, length), (n, n), cell_type="triangle")
     study = studies.static_solid(dimension=2, assumption="plane_strain")
     model = models.create(mesh=grid, study=study, units=units.si())
-    u = model.field(fields.displacement(grid))
+    pair = None
+    if degree is None:
+        u = model.field(fields.displacement(grid))
+    else:
+        pair = model.field(fields.displacement_pressure(
+            grid, displacement_degree=degree, pressure_degree=1, pressure_family="CG"))
+        u = pair.displacement
     steel = model.material(constitutive.isotropic_elastic(young=young, poisson=nu, density=1.))
     x, y = ufl.SpatialCoordinate(grid)
     a = 2 * pressure * beta
+    offset = pressure if hydrostatic else 0.
     for tag, (axis, position, traction) in enumerate([
-        ("y", 0., (0., pressure - a*x)), ("x", length, (-pressure - a*length, a*y)),
-        ("y", length, (a*length, a*x - pressure)), ("x", 0., (pressure, -a*y))
+        ("y", 0., (0., offset - a*x)), ("x", length, (-offset - a*length, a*y)),
+        ("y", length, (a*length, a*x - offset)), ("x", 0., (offset, -a*y))
     ], 1):
         edge = mesh.face(grid, axis=axis, value=position, tag=tag)
         if position == 0.:
             model.fix(u, on=edge, component=1)
         model.traction(ufl.as_vector(traction), on=edge)
     model.fix(u, location=lambda z: np.isclose(z[0], 0.) & np.isclose(z[1], 0.), component=0)
-    model.step(target=u, K=operators.elastic_stiffness(u, steel, study=study)).solve()
+    return model, u, pair, steel, length, pressure, beta
+
+
+def plane(nu, *, alternate=False):
+    from agentfem import operators, results
+    import ufl
+
+    n = 10
+    model, u, _, steel, length, pressure, beta = plane_model(nu, n, alternate=alternate)
+    model.step(target=u, K=operators.elastic_stiffness(u, steel, study=model.study)).solve()
     xy, divergence = results.sample_quadrature(ufl.div(u.value), degree=1)
-    mean = (young / (3*(1 - 2*nu)) * divergence).ravel()
+    mean = (steel.young / (3*(1 - 2*nu)) * divergence).ravel()
 
     # Independent CST solution, aligned by position rather than storage order.
     nodes, cells, displacement, parts, metrics = solve(n, nu, alternate=alternate)
@@ -133,11 +149,75 @@ def plane(nu, *, alternate=False):
                 max_dp_Pa=float(abs(mean[ix]-parts.sum(axis=1)[ref]).max()))
 
 
+def mixed_plane(nu, degree, *, n=10, alternate=True, hydrostatic=True):
+    """Change the interpolation only. Do not re-label this as the ICT3 result."""
+    from agentfem import operators, problems, results
+
+    model, u, pair, steel, length, pressure, beta = plane_model(
+        nu, n, alternate=alternate, degree=degree, hydrostatic=hydrostatic)
+    k = operators.mixed_elastic_stiffness(pair, steel, study=model.study)
+    problem = problems.linear_system(k, model.external_force(u), unknown=pair,
+                                     constraints=model.constraints)
+    result = problem.solve_result()
+    x, displacement = results.nodal_values(result.field("U"))
+    _, pressure_values = results.nodal_values(result.field("P"))
+    # P is continuous piecewise linear. Its extrema are attained at vertices.
+    mean = -pressure_values.ravel()
+    if not np.isfinite(mean).all() or not np.isfinite(displacement).all():
+        raise AssertionError("Nonfinite mixed field")
+    if not hydrostatic:
+        # This quadratic, divergence-free solution satisfies BOTH restraints
+        # at finite nu. No pressure offset, fitted coefficient or pressure pin.
+        r, s = x.T
+        exact = (pressure*beta/steel.mu) * np.column_stack(((s*s-r*r)/2, r*s))
+        np.testing.assert_allclose(displacement, exact, atol=1.e-13, rtol=0.)
+        np.testing.assert_allclose(mean, 0., atol=1.e-4, rtol=0.)
+        return dict(max_du_m=float(abs(displacement-exact).max()),
+                    max_abs_mean_Pa=float(abs(mean).max()))
+    corner, = np.flatnonzero(np.all(np.isclose(x, length), axis=1))
+    uy, peak = float(displacement[corner, 1]), float(mean.max())
+    target = length**2 * pressure * beta / steel.mu
+    errors = [abs(uy / target - 1.), abs(peak / pressure + 1.)]
+    if not (errors[0] < .30 and errors[1] < .20):
+        raise AssertionError((nu, degree, n, errors))
+    return dict(uy_m=uy, peak_Pa=peak, minimum_Pa=float(mean.min()), errors=errors)
+
+
+def mixed_controls():
+    checks = {}
+    for nu in (.485, .4999):
+        checks[str(nu)] = {
+            "P1_P1": mixed_plane(nu, 1),
+            "P2_P1": mixed_plane(nu, 2),
+            "pure_deviatoric": mixed_plane(nu, 2, hydrostatic=False),
+        }
+    # Additional stress tests, not part of the source deck. Keep both
+    # displacement and the signed peak, even when the original checks pass.
+    for nu in (.4999, .499999):
+        sweep = {}
+        for degree in (1, 2):
+            label = f"P{degree}_P1"
+            base = checks.get(str(nu), {}).get(label)
+            rows = {str(n): base if n == 10 and base else mixed_plane(nu, degree, n=n)
+                    for n in (5, 10, 20, 40)}
+            if degree == 1:
+                if np.any(np.diff([r["errors"] for r in rows.values()], axis=0) >= 0):
+                    raise AssertionError("Non-decreasing P1/P1 refinement errors")
+            else:
+                for key in ("uy_m", "peak_Pa"):
+                    np.testing.assert_allclose(rows["20"][key], rows["40"][key],
+                                               rtol=1.e-6, atol=0.)
+            sweep[label] = rows
+        checks.setdefault(str(nu), {})["refinement"] = sweep
+    return checks
+
+
 if __name__ == "__main__":
     mode, output = sys.argv[1:]
     if mode != "petsc":
         guard(mode)
     report = dict(mode=mode, ther3=heat(), testICT3=plane(.485), limitT3=plane(.4999),
                   alternating=dict(testICT3=plane(.485, alternate=True), limitT3=plane(.4999, alternate=True)))
+    report["mixed"] = mixed_controls()
     Path(output).write_text(json.dumps(report, allow_nan=False, indent=2) + "\n", encoding="utf-8")
     print(report["ther3"]["full"], report["testICT3"], report["limitT3"])

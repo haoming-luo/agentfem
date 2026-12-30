@@ -17,6 +17,23 @@ from agentfem.backends._local_lu import solve_columns
 from agentfem.backends._serial_factor import SingularSystem, factorize
 
 
+def test_mixed_unit_equilibration_preserves_null_modes_and_reuses_rhs():
+    from agentfem.backends._serial_factor import EquilibratedLU
+
+    # [(Pa), (m); (m), (m²/Pa)] magnitudes for displacement and pressure.
+    matrix = csr_array([[2.e11, 3.], [3., -1.e-12]])
+    expected = np.array([[1.e-6, -4.e-6], [2.e5, 5.e4]])
+    rhs = matrix @ expected
+    with pytest.raises(SingularSystem):
+        factorize(matrix)
+    factor = EquilibratedLU(matrix)
+    np.testing.assert_allclose(factor.solve(rhs), expected, atol=0., rtol=1.e-13)
+    np.testing.assert_allclose(factor.solve(rhs[:, 1]), expected[:, 1], atol=0., rtol=1.e-13)
+    for singular in ([[1.e11, 1.], [1., 1.e-11]], [[0., 0.], [0., -1.]]):
+        with pytest.raises(SingularSystem):
+            EquilibratedLU(csr_array(singular))
+
+
 def test_unavailable_newton_solver_is_not_replaced(monkeypatch):
     monkeypatch.setitem(sys.modules, "mumps", None)
     for package in ("mumps", "superlu_dist"):

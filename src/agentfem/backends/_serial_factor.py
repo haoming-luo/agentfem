@@ -59,6 +59,22 @@ def residual_norm(vector):
     return float(norm(vector, check_finite=False)) if vector.size else 0.
 
 
+class EquilibratedLU:
+    """Solve D A D y = D b, x = D y for mixed units and a nonzero diagonal."""
+
+    def __init__(self, matrix):
+        diag = np.abs(matrix.diagonal())
+        if not np.isfinite(diag).all() or np.any(diag == 0):
+            raise SingularSystem("Expected a finite nonzero diagonal for equilibration.")
+        self.scale = d = 1. / np.sqrt(diag)
+        # Positive congruence preserves inertia, including rigid body modes.
+        self.factor = factorize(matrix.multiply(d[:, None]).multiply(d))
+
+    def solve(self, rhs):
+        d = self.scale if rhs.ndim == 1 else self.scale[:, None]
+        return d * self.factor.solve(d * rhs)
+
+
 def factorize(matrix, package=None, *, rhs_columns=1):
     """Factor once, including for nonsymmetric tangents and multiple RHS."""
     if package is None:

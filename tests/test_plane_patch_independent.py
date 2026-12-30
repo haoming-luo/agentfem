@@ -19,6 +19,55 @@ def _pair_and_stiffness(domain, degree, young, nu):
     return pair, operators.mixed_elastic_stiffness(pair, material, study=study)
 
 
+@pytest.mark.parametrize("degree", [1, 2])
+def test_mixed_si_units_reuse_and_refresh(degree):
+    import dolfinx
+    if not dolfinx.has_petsc:
+        pytest.skip("PETSc factor lifecycle")
+    from agentfem import solvers
+
+    # SI stresses; the finite pressure compliance is much smaller than
+    # an unscaled default LU pivot tolerance on this mesh.
+    E, nu = 2.e11, .499999
+    d = mesh.rectangle((0., 0.), (1., 1.), (5, 5),
+                       cell_type="triangle", comm=MPI.COMM_SELF)
+    pair, K = _pair_and_stiffness(d, degree, E, nu)
+    u = pair.displacement
+    load = fem.Constant(d, -1.e5)
+    F = operators.from_ufl(load * ufl.dot(u.test, ufl.FacetNormal(d))*ufl.ds, name="F")
+    bcs = [constraints.fixed(u, components=i, on=lambda x, i=i: np.isclose(x[i], 0.))
+           for i in (0, 1)]
+    factor = fem.Constant(d, 1.)
+    problem = problems.linear_system(K * factor, F, unknown=pair, constraints=bcs,
+                                     solver_options=solvers.direct_solver())
+    with problem.prepare() as prepared:
+        for i, p in enumerate((-1.e5, 2.e5, 0., -3.e5)):
+            load.value = p
+            if i == 3:
+                factor.value = 2.
+                prepared.refresh_matrix()
+            problem.solve_prepared(prepared)
+            P = pair.collapsed_pressure()
+            expected = -2*(1+nu)*p/(3.*float(factor.value))
+            np.testing.assert_allclose(P.x.array, expected, rtol=1.e-10, atol=1.e-8)
+            coords, U = results.nodal_values(pair.collapsed_displacement())
+            strain = p*(1+nu)*(1-2*nu)/(E*float(factor.value))
+            np.testing.assert_allclose(U, strain*coords, rtol=1.e-8, atol=1.e-18)
+        assert prepared.summary()["equilibration"] == "symmetric_diagonal"
+        assert prepared.matrix_assembly_count == 2
+        old = pair.value.x.array.copy()
+        # Simulate a stale factor: an accepted KSP reason alone is insufficient.
+        prepared.matrix.scale(2.)
+        load.value = 4.e5
+        with pytest.raises(RuntimeError, match="residual"):
+            problem.solve_prepared(prepared)
+        np.testing.assert_array_equal(pair.value.x.array, old)
+        factor.value = 0.
+        with pytest.raises(ValueError, match="diagonal"):
+            prepared.refresh_matrix()
+        assert prepared.closed
+
+
 def test_quadratic_patch_with_finite_bulk_compliance():
     # Length in m, stresses in MPa. The traction field is self-equilibrated.
     length, young, nu, p, k = 100., 2.e5, .485, .1, .0002

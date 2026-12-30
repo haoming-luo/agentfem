@@ -58,6 +58,11 @@ class LinearSystem:
     def equation(self) -> str:
         return "K x = F"
 
+    @property
+    def _mixed_units(self):
+        """The two diagonal blocks carry different units and finite compliance."""
+        return getattr(self.stiffness, "kind", None) == "mixed_elastic_stiffness"
+
     def lhs_form(self):
         if self.stiffness is None:
             raise ValueError("LinearSystem.lhs_form requires stiffness.")

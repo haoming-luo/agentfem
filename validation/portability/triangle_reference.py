@@ -18,7 +18,7 @@ def solve(n, nu, alternate=False):
     for i in range(n*n):
         j = i//n * (n+1) + i%n
         a,b,c,d = j, j+1, j+n+2, j+n+1
-        t += [(a,b,d),(b,c,d)] if alternate and i%2 else [(a,b,c),(a,c,d)]
+        t += [(a,b,d),(b,c,d)] if alternate and (i % n) % 2 else [(a,b,c),(a,c,d)]
     T = np.array(t)
     dof = (2*T[:,:,None]+np.arange(2)).reshape(-1,6)
     M = np.concatenate([np.ones((*T.shape,1)), X[T]], axis=2)
