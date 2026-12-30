@@ -83,12 +83,7 @@ def elasticity_forms(domain, degree):
         if domain.topology.cell_name() == "triangle":
             pair = fields.displacement_pressure(domain, pressure_family="CG",
                                                 displacement_degree=degree, pressure_degree=1)
-            # The serial assembler binds one integral at a time. The P1/P1
-            # pressure projection contains two different quadrature rules.
-            stiffness = operators.mixed_elastic_stiffness(pair, material, study=plane)
-            yield stiffness.expression  # direct operator compilation still binds the whole form
-            if len(stiffness.expression.integrals()) > 1:
-                yield from (ufl.Form([i]) for i in stiffness.expression.integrals())
+            yield operators.mixed_elastic_stiffness(pair, material, study=plane).expression
             yield affine_traction(domain, pair.displacement.test)
             yield forms.boundary_load_form(load, pair.displacement.test, ufl.ds(1))
             yield forms.body_load_form(load, pair.displacement.test)
@@ -340,6 +335,11 @@ def plan():
             else:
                 normalized, _ = signature(expr)
                 yield scope, forms._operator_signature(normalized), normalized
+                # Direct bindings use the whole form; serial assembly binds each
+                # integral independently, including distinct quadrature rules.
+                if len(expr.integrals()) > 1:
+                    for key, term in _integrals([expr]):
+                        yield scope, key, term
 
 
 def _planned_integrals(extra):
