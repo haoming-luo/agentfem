@@ -12,6 +12,10 @@ They do **not** substitute a Cast3M binary run. No current Cast3M result file wa
 
 ## Heat: two independent errors
 
+The [follow-up](../evidence/2026-12-30-traces/README.md) separates the
+source moment, interface jump and point reading, and checks both modal
+band indices and measured tip motions. No historical result is replaced.
+
 The gradient of `T = x z` on a unit right prism is `(z, 0, x)`. Its squared
 norm integrates to 1/6 + 1/12 = **1/4**. UFL 2026.1 discounted both
 derivatives as if differentiation lowered the degree in both factors.

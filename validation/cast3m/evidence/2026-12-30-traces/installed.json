@@ -1,0 +1,504 @@
+{
+  "revision": "6cf18ce1a487c2a9c0b55dc66324df63f42bcb6c",
+  "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+  "wheel_sha256": "f2eb6de6a7107e9f9eb377eb8d8bd7161517ecfd07b8e3fec2e1fd89a7a7985c",
+  "platform": "macOS arm64 CPython 3.11, DOLFINx 0.11, serial",
+  "probe_sha256": {
+    "mac/mixed_patches.json": "ddecae6d27c413fb7a27f5e0a2b11065ff9102e9f94357ddf8e6ed0e710fa538",
+    "mac/brick_modes.json": "cd98cd2e25989cfb7a9105404bd9be8ee778e9b2ec484a878c1e1594e31ecdde",
+    "emulate/mixed_patches.json": "2f63464674fbc959bfa1cf7ea93c6b8822611870ec60d78f0bae18ceff0db5ad",
+    "emulate/brick_modes.json": "43db5f12be08349538f889b854aefc4ac6495d6c17cee82a1a345a5f941c4a59"
+  },
+  "source": "Cast3M 66c53ced90cd00ae9cda59f99693a7b8d7daca39; not a binary run",
+  "runs": {
+    "absent": {
+      "run": "absent",
+      "args": "--input ther3 --affine --omit-source",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "baf2f29f70916fc2f53c8f354a557c18c562de4ec3b0348bbdb1071888f69d4b",
+      "checks": 14,
+      "failed": [
+        "source_top",
+        "source_power",
+        "source_mean_rise"
+      ],
+      "observations": {
+        "convection_top": 100.00000000000024,
+        "convection_power": 4500.000000000013,
+        "convection_profile_error": 3.126388037344441e-13,
+        "flux_top": 11.200000000000033,
+        "flux_power": 60.000000000001585,
+        "flux_profile_error": 4.085620730620576e-14,
+        "source_top": 10.000000000000028,
+        "source_power": 2.300702838119329e-12,
+        "source_mean_rise": 2.842170943040401e-14
+      }
+    },
+    "affine": {
+      "run": "affine",
+      "args": "--input ther3 --affine",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "a7b963becea9d8ea61c32134c1ef4d03148f4ef9de685f2c167faff6ad16be96",
+      "checks": 14,
+      "failed": [],
+      "observations": {
+        "convection_top": 100.00000000000024,
+        "convection_power": 4500.000000000013,
+        "convection_profile_error": 3.126388037344441e-13,
+        "flux_top": 11.200000000000033,
+        "flux_power": 60.000000000001585,
+        "flux_profile_error": 4.085620730620576e-14,
+        "source_top": 10.258001946918194,
+        "source_power": 17.250000000001894,
+        "source_mean_rise": 0.25916666666669386
+      }
+    },
+    "affineflux": {
+      "run": "affineflux",
+      "args": "--input ther3 --affine --flux 40",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "b10af7c317df2d20b722809a3eb6b3ac735b9b60f746d2f0867d64ffbe08bdc9",
+      "checks": 14,
+      "failed": [],
+      "observations": {
+        "convection_top": 100.00000000000024,
+        "convection_power": 4500.000000000013,
+        "convection_profile_error": 3.126388037344441e-13,
+        "flux_top": 12.400000000000036,
+        "flux_power": 120.00000000000291,
+        "flux_profile_error": 4.618527782440651e-14,
+        "source_top": 10.258001946918194,
+        "source_power": 17.250000000001894,
+        "source_mean_rise": 0.25916666666669386
+      }
+    },
+    "both": {
+      "run": "both",
+      "args": "--input ther3 --split --source cells",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "6c1df41ea9ad169a91fcda10d10311239f1f65b5cb2a555691287d56b492780b",
+      "checks": 13,
+      "failed": [
+        "source_top"
+      ],
+      "observations": {
+        "convection_top": 100.00000000000003,
+        "convection_power": 4500,
+        "convection_profile_error": 1.5631940186722204e-13,
+        "flux_top": 11.200000000000005,
+        "flux_power": 60.00000000000057,
+        "flux_profile_error": 1.2434497875801753e-14,
+        "source_top": 10.199426465903338,
+        "source_power": 12.000000000000664,
+        "source_profile_error": 0.007814332544796798
+      }
+    },
+    "cell3": {
+      "run": "cell3",
+      "args": "--input ther3 --source cells",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "706d65c4ac3a13682039c40295a10529bd0f941e85d97bd9cd4a8e41881d804c",
+      "checks": 13,
+      "failed": [
+        "convection_power",
+        "convection_profile_error",
+        "flux_profile_error",
+        "source_top"
+      ],
+      "observations": {
+        "convection_top": 100.11439335828352,
+        "convection_power": 4494.718999938614,
+        "convection_profile_error": 0.995551346568277,
+        "flux_top": 11.20294726309201,
+        "flux_power": 60.0000000000009,
+        "flux_profile_error": 0.013761047730650233,
+        "source_top": 10.199665979033188,
+        "source_power": 12.000000000001286,
+        "source_profile_error": 0.0075559422764168716
+      }
+    },
+    "cell4": {
+      "run": "cell4",
+      "args": "--input ther4 --source cells",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "b5fba9ec24123f2f1fb1afe34e4761cdffb7f6544d62a739ed85ba505af764ba",
+      "checks": 14,
+      "failed": [
+        "source_top"
+      ],
+      "observations": {
+        "convection_top": 100.00000000000978,
+        "convection_power": 6000.000000001418,
+        "convection_profile_error": 1.1240786079724785e-11,
+        "flux_top": 11.200000000016189,
+        "flux_power": 80.00000000163104,
+        "flux_profile_error": 1.715605435492762e-11,
+        "source_top": 10.200000000016132,
+        "source_power": 16.00000000175092,
+        "source_profile_error": 1.709743457922741e-11
+      }
+    },
+    "cells": {
+      "run": "cells",
+      "args": "--input ther1 --source cells",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "7ea5b8c8b0d002ae2bbb8bbbbb1bba61e2a98971445dadd9f2287e16ba45c264",
+      "checks": 14,
+      "failed": [],
+      "observations": {
+        "convection_top": 99.99999999999991,
+        "convection_power": 4499.999999999993,
+        "convection_profile_error": 9.947598300641403e-14,
+        "flux_top": 11.199999999999994,
+        "flux_power": 59.999999999999375,
+        "flux_profile_error": 7.105427357601002e-15,
+        "source_top": 10.999999999999993,
+        "source_power": 59.999999999999375,
+        "source_profile_error": 7.105427357601002e-15
+      }
+    },
+    "double": {
+      "run": "double",
+      "args": "--input ther1 --flux 40",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "467462eadd0cd4ce25c52414409cf3c797ece0215f25c19de4a90015dd79bff6",
+      "checks": 14,
+      "failed": [],
+      "observations": {
+        "convection_top": 99.99999999999991,
+        "convection_power": 4499.999999999993,
+        "convection_profile_error": 9.947598300641403e-14,
+        "flux_top": 12.399999999999991,
+        "flux_power": 119.99999999999923,
+        "flux_profile_error": 8.881784197001252e-15,
+        "source_top": 11.332011957089541,
+        "source_power": 89.9999999999996,
+        "source_mean_rise": 1.3333333333333286
+      }
+    },
+    "film": {
+      "run": "film",
+      "args": "--input ther1",
+      "script_sha256": "2b253ca0533a9dfc237d1f6b65705468ea130106ced689d23098bcf85458793f",
+      "result_sha256": "518d61480b9d1077c83739f8c93661e9078ecf0be6a7d586933f92e89d1cf68e",
+      "checks": 14,
+      "failed": [],
+      "observations": {
+        "convection_top": 132.1428571428571,
+        "convection_power": 6107.142857142854,
+        "convection_profile_error": 5.684341886080802e-14,
+        "flux_top": 11.199999999999994,
+        "flux_power": 59.999999999999375,
+        "flux_profile_error": 7.105427357601002e-15,
+        "source_top": 11.332011957089541,
+        "source_power": 89.9999999999996,
+        "source_mean_rise": 1.3333333333333286
+      }
+    },
+    "negative": {
+      "run": "negative",
+      "args": "--input ther1 --omit-source",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "4a57d1c521bdfe96fd9ad3258b612102c50d565dad3c37d4f933b61cde74879a",
+      "checks": 14,
+      "failed": [
+        "source_top",
+        "source_power",
+        "source_mean_rise"
+      ],
+      "observations": {
+        "convection_top": 99.99999999999991,
+        "convection_power": 4499.999999999993,
+        "convection_profile_error": 9.947598300641403e-14,
+        "flux_top": 11.199999999999994,
+        "flux_power": 59.999999999999375,
+        "flux_profile_error": 7.105427357601002e-15,
+        "source_top": 9.999999999999993,
+        "source_power": -6.594231333818041e-13,
+        "source_mean_rise": -7.105427357601002e-15
+      }
+    },
+    "split": {
+      "run": "split",
+      "args": "--input ther3 --split",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "f4d4b63c102bad7d72522f93f762034d9a72f0689ce92010112a2a579fa05d86",
+      "checks": 14,
+      "failed": [],
+      "observations": {
+        "convection_top": 100.00000000000003,
+        "convection_power": 4500,
+        "convection_profile_error": 1.5631940186722204e-13,
+        "flux_top": 11.200000000000005,
+        "flux_power": 60.00000000000057,
+        "flux_profile_error": 1.2434497875801753e-14,
+        "source_top": 10.258654789292452,
+        "source_power": 17.25000000000115,
+        "source_mean_rise": 0.25916666666667254
+      }
+    },
+    "ther1": {
+      "run": "ther1",
+      "args": "--input ther1",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "2ebc00130e8446b7c5c288d4ec0c2096acf12ee2a7c4032d7e8ef5104f089c30",
+      "checks": 14,
+      "failed": [],
+      "observations": {
+        "convection_top": 99.99999999999991,
+        "convection_power": 4499.999999999993,
+        "convection_profile_error": 9.947598300641403e-14,
+        "flux_top": 11.199999999999994,
+        "flux_power": 59.999999999999375,
+        "flux_profile_error": 7.105427357601002e-15,
+        "source_top": 11.332011957089541,
+        "source_power": 89.9999999999996,
+        "source_mean_rise": 1.3333333333333286
+      }
+    },
+    "ther3": {
+      "run": "baseline",
+      "args": "--input ther3",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "389c26af65184940687c2b7183bbbc96d1258ddfc443d39401e3532f210d3a0e",
+      "checks": 13,
+      "failed": [
+        "convection_power",
+        "convection_profile_error",
+        "flux_profile_error"
+      ],
+      "observations": {
+        "convection_top": 100.11439335828352,
+        "convection_power": 4494.718999938614,
+        "convection_profile_error": 0.995551346568277,
+        "flux_top": 11.20294726309201,
+        "flux_power": 60.0000000000009,
+        "flux_profile_error": 0.013761047730650233,
+        "source_top": 10.258992740537726,
+        "source_power": 17.250000000000483
+      }
+    },
+    "ther4": {
+      "run": "ther4",
+      "args": "--input ther4",
+      "script_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+      "result_sha256": "05f5ce5b12b537b51729148e566f4e5c0a18d722ce03d4da9a3bae6f33148c4e",
+      "checks": 14,
+      "failed": [],
+      "observations": {
+        "convection_top": 100.00000000000978,
+        "convection_power": 6000.000000001418,
+        "convection_profile_error": 1.1240786079724785e-11,
+        "flux_top": 11.200000000016189,
+        "flux_power": 80.00000000163104,
+        "flux_profile_error": 1.715605435492762e-11,
+        "source_top": 10.226666666682831,
+        "source_power": 18.666666668497218,
+        "source_mean_rise": 0.22666666668283142
+      }
+    }
+  },
+  "ther3": {
+    "baseline_audit": {
+      "convection": {
+        "removal_W": 4494.718999938614,
+        "moment_Wm": 26968.31399963166,
+        "volume_top_C": 100.11735555691978,
+        "skin_C": 100.11735555691978,
+        "jump_K": 0.22297555814739814,
+        "F4_minus_top_K": -0.002962198636254243,
+        "F4_C": 100.11439335828352,
+        "reaction_W": -4494.718999938607
+      },
+      "flux": {
+        "removal_W": 60.0000000000009,
+        "moment_Wm": 360,
+        "volume_top_C": 11.202977634634363,
+        "skin_C": 11.202977634634363,
+        "jump_K": 0.0029776346343553715,
+        "F4_minus_top_K": -0.000030371542353080372,
+        "F4_C": 11.20294726309201,
+        "reaction_W": -59.99999999999409
+      },
+      "source": {
+        "removal_W": 17.250000000000483,
+        "moment_Wm": 77.75,
+        "volume_top_C": 10.259825169306149,
+        "skin_C": 10.259825169306149,
+        "jump_K": 0.0006585026394806034,
+        "F4_minus_top_K": -0.0008324287684224885,
+        "F4_C": 10.258992740537726,
+        "reaction_W": -17.249999999993918
+      },
+      "SURF_convection": {
+        "removal_W": 4488.752219259561,
+        "moment_Wm": 26932.51331555793,
+        "volume_top_C": 99.99983589518125,
+        "skin_C": 100.24995068311877,
+        "jump_K": 0.22479150998933997,
+        "F4_minus_top_K": 0.7809686636355337,
+        "F4_C": 100.78080455881678
+      }
+    },
+    "trace_controls": {
+      "split_convection": {
+        "F4_C": 100.00000000000003,
+        "power_W": 4500,
+        "max_error_K": 1.4210854715202004e-13
+      },
+      "affine_convection": {
+        "F4_C": 100.00000000000024,
+        "power_W": 4500.000000000013,
+        "max_error_K": 3.268496584496461e-13
+      },
+      "surf_affine_convection": {
+        "F4_C": 100.00000000000006,
+        "power_W": 4500.000000000003,
+        "max_error_K": 7.105427357601002e-14
+      },
+      "split_flux": {
+        "F4_C": 11.200000000000005,
+        "power_W": 60.00000000000057,
+        "max_error_K": 1.3156142841808105e-14
+      },
+      "affine_flux": {
+        "F4_C": 11.200000000000033,
+        "power_W": 60.000000000001585,
+        "max_error_K": 3.9968028886505635e-14
+      }
+    }
+  },
+  "dyna8": {
+    "installed": {
+      "version": "0.6.3.dev0",
+      "platform": "darwin",
+      "assembly": "petsc",
+      "spectrum_hz": [
+        8.471963456498598,
+        16.51678775190891,
+        51.02866234241609,
+        65.70212406381987,
+        90.11612234757814,
+        130.48851792459,
+        135.24008891154674,
+        197.68155611155336,
+        216.61392319497628
+      ],
+      "tip_families": "YZYTZXYTZ",
+      "bands_hz": [
+        [
+          8.471963456199118,
+          16.51678775193698
+        ],
+        [
+          51.02866234233915,
+          65.70212406381432,
+          90.1161223476009
+        ],
+        [
+          130.48851792463284,
+          135.24008891158172
+        ]
+      ],
+      "selected_hz": [
+        8.471963456199118,
+        16.51678775193698,
+        51.02866234233915,
+        65.70212406381432,
+        130.48851792463284,
+        135.24008891158172
+      ],
+      "max_residual": 8.13182488790816e-12,
+      "theory_hz": [
+        8.391,
+        16.78,
+        52.52,
+        59.75,
+        105,
+        129.6
+      ],
+      "relative_errors": [
+        0.009648844738305106,
+        0.01568606961043028,
+        0.028395614197655177,
+        0.09961713914333596,
+        0.24274778975840805,
+        0.04351920456467383
+      ],
+      "theory_passed": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "global_positions_1_based": [
+      1,
+      2,
+      3,
+      4,
+      6,
+      7
+    ],
+    "ritz": {
+      "same_solid": {
+        "Y1": 8.471963456765659,
+        "Z1": 16.51678775211641,
+        "Y2": 51.02866234235588,
+        "T1": 65.70212406386553,
+        "Z2": 90.11612234757808,
+        "X1": 130.4885179246055,
+        "Y3": 135.2400889115441,
+        "T2": 197.6815561115517,
+        "Z3": 216.61392319497023
+      },
+      "P14 x Q6": {
+        "Y1": 8.391570839936136,
+        "Z1": 16.36106524855499,
+        "Y2": 50.30596110503884,
+        "T1": 60.89427296579874,
+        "Z2": 88.29146234997145,
+        "X1": 130.26035810356706,
+        "Y3": 132.48649607119222,
+        "T2": 183.25900048228547,
+        "Z3": 210.63876945193726
+      },
+      "P20 x Q8": {
+        "Y1": 8.387914071367291,
+        "Z1": 16.354451169591076,
+        "Y2": 50.284247318502175,
+        "T1": 60.88174763365193,
+        "Z2": 88.25888218521287,
+        "X1": 130.23943429755502,
+        "Y3": 132.4322562504359,
+        "T2": 183.22097255509883,
+        "Z3": 210.5748562012886
+      },
+      "P24 x Q10": {
+        "Y1": 8.387014371317143,
+        "Z1": 16.352689459971973,
+        "Y2": 50.27873447208456,
+        "T1": 60.87929805758079,
+        "Z2": 88.24992884661803,
+        "X1": 130.23408188609176,
+        "Y3": 132.41827593553347,
+        "T2": 183.21360548421077,
+        "Z3": 210.55711933943826
+      },
+      "released_warp_T1": 59.63006090071161
+    },
+    "max_relative_difference": 3.152289540508946e-11
+  },
+  "emulation": {
+    "mixed_comparison": {
+      "F4_K": 0,
+      "power_W": 0,
+      "uy_m": 5.119924530996509e-16,
+      "mean_Pa": 0.000007844588253647089
+    },
+    "modal_comparison": "7 reports: nine poles agree; one of six theoretical checks passes.",
+    "scope": "Two new macOS runs (PETSc and JIT-disabled serial precompilation); five fefdbea7 reports (Mac both paths, Linux PETSc and two Windows installations) rechecked for the spectrum and interval candidates only."
+  }
+}

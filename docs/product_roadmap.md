@@ -21,6 +21,21 @@ owns shared numerical fixes and independent verification. Integration owns
 shell regressions, CI and distribution checks. No case-specific solver or
 change to a physical limit is a substitute for a missing capability.
 
+**Before freeze, in order:**
+
+1. Review the 14 projects in batches 15–16 against the combined runtime.
+   Keep both variants of the same input, and separate original criteria,
+   local diagnostics and deliberate failures. Resolve the ten outstanding
+   finite-volume inputs with their specified schemes or record explicit
+   exclusions. A finite-element analogue cannot clear them.
+2. Adjudicate the heat-interface, modal and near-incompressibility
+   discrepancies. Preserve failed measurements and the original denominator
+   even if an alternative approximation passes. Record missing external runs.
+3. Replay the full inventory and negative controls on one installed build,
+   including the download ZIPs. Recheck supported Windows forms, macOS/Linux
+   numerical parity, restart, MPI and the PDE/shell regressions. Repeat the
+   independent first-use gate for changed workflows before signing off.
+
 ## 0.6.2 candidate · verified PDE extensions and optional GPU execution
 
 **Give an agent a new equation, boundary data and a checkable target.**

@@ -24,6 +24,14 @@ permits surplus modes, never missing ones. Ordinals within a band are not
 global mode IDs. Check mode shapes, residuals and frequency drift together.
 Changing units should not require manual matrix rescaling.
 
+`roots.metadata["selected_positions"]` indexes the sorted candidates
+**within this band**, starting at zero. If `selected_clusters_complete`
+is false, the selection cuts a repeated or nearly repeated eigenvalue
+(relative gap 1e−8). Retain the whole cluster before comparing mode shapes.
+A true flag cannot rule out a partner outside the band. Check the mode
+shape as well as the index: the second mode of one band need not be
+followed by the first mode of the next.
+
 - A linear system with an explicitly integrated zero RHS uses its test
   space for loads and reactions. Essential values still contribute lifting.
   Do not use a missing load or a rank-zero nonzero integral as a zero RHS.

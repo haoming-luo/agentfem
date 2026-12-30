@@ -74,10 +74,13 @@ def match_sources(cards, group, directory, stage="after"):
             raise ValueError(f"{key}: review excerpt not found.")
 
 
-def current_reviews():
+def current_reviews(*, through=None):
     """Follow the explicit review chain; never guess order by directory date."""
     root = Path(__file__).with_name("evidence")
     first, *updates = (root / "review-series.txt").read_text(encoding="utf-8").splitlines()
+    if through is not None:
+        series = [first, *updates]
+        updates = series[1:series.index(through)+1]
     cards = read_cards(root / first)
     for path in updates:
         cards = apply_revision(cards, read_cards(root / path))

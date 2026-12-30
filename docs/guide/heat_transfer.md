@@ -21,8 +21,14 @@ vertex IDs and matching traces. It returns values, reactions and the
 scaled equilibrium residual. The same coordinates with different IDs
 remain separate. A quadrilateral face against two triangles is rejected
 by default: sharing corner values does not enforce a matching trace.
-The `validation/cast3m/conduction` project shows both source definitions,
-the trace failure and a conforming mesh control.
+Prefer matching faces. If the two linear triangles and the bilinear
+quadrilateral share the same four corners on a convex planar face,
+`interface="affine"` constrains both traces to the same plane. This also
+checks load skins. It changes the field space: it can suppress real
+variation, so compare with a matching mesh. Constraints must be independent
+after prescribing values. It does not tie hanging nodes or curved faces.
+Reserve `"vertices_only"` for deliberately nonconforming comparisons.
+See `validation/cast3m/conduction` for both source and interface controls.
 
 For straight, quadratic cells on one rank, pass the volume and boundary
 corners **together**, in VTK order, to `mesh.quadratic_nodes`. Shared edges

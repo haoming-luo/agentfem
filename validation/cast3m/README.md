@@ -18,7 +18,7 @@ measure what a reader can establish about the model, not agreement with
 a reference. Keep the source digest, excerpt, change and open limitation.
 The card reader never imports a case or assigns points by counting keywords.
 See the [installed recheck](evidence/2026-12-30-observations/README.md)
-for the current 136 projects, the three open discrepancies and the
+for the earlier 136 projects, the three open discrepancies and the
 [earlier edits](evidence/2026-12-29-editability/README.md) for the
 individual changes and deliberate wrong inputs.
 
@@ -31,7 +31,14 @@ receipt](evidence/2026-12-28/extension.md) covers 13 additional inputs.
 [Mixed quadratic conduction](mixed_heat/README.md) brings platform coverage
 to 14/24. Ten finite-volume decks still require their specified flux schemes.
 [Installed checks and batch 11](evidence/2026-12-28/mixed-fracture.md)
-record 13 of the 47 tester assignments, including the failed frequency check.
+record the first 13 tester assignments. The six tester batches (11–16)
+now account for all 47 assigned inputs: 13 + 7 + 7 + 7 + 6 + 7. These
+are **not** 47 original-reference passes. The [batch 15](https://github.com/haoming-luo/agentfem/commit/7ab8ac19bcc5ac2f739b2cc8ddbc2c9a4dcd6e49)
+and [batch 16](https://github.com/haoming-luo/agentfem/commit/d09b2338da6269976ac8447db69823fff2007186)
+runtime changes and 14 projects still need combined installed checks.
+Two vibr11 models share one input. A separate cantilever and external
+PSCOH comparison do not add Cast3M inputs. See the [thermal and modal
+follow-up](evidence/2026-12-30-traces/README.md) for the reviewed decisions.
 The [six archive investigations](diagnostics/README.md) are separate from this count.
 
 ## Reproduce a check

@@ -10,6 +10,7 @@ agentfem run --require-claim source_power -- --input ther1
 agentfem run --require-verified -- --input ther1 --source cells
 agentfem run --require-verified -- --input ther3
 agentfem run --require-verified -- --input ther3 --split
+agentfem run --require-verified -- --input ther3 --affine
 agentfem run --require-verified -- --input ther4
 ```
 
@@ -82,7 +83,10 @@ meet pairs of triangles. The model explicitly selects vertices-only coupling
 to measure this mismatch. The original three point limits pass, but the
 independent linear profile and convection power checks fail (CLI exit 3).
 `--split` subdivides only the three affected pyramids on the matching
-diagonals. It is a separate conforming comparison, not a replacement result.
+diagonals. Alternatively, `--affine` keeps the volume cells but restricts
+the traces at the three interfaces to a common affine field. Neither
+control replaces the original test. See the [installed field and source
+audit](../evidence/2026-12-30-traces/README.md).
 The [independent assembly](../diagnostics/installed-discrepancies.md) separates
 this mismatch from the original underintegration of P1 prism gradients.
 

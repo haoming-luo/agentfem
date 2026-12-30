@@ -3,6 +3,7 @@
 """Review metadata cannot clear a numerical gate or silently follow a changed model."""
 
 import csv
+import json
 from hashlib import sha256
 from pathlib import Path
 
@@ -13,10 +14,34 @@ from validation.cast3m.review_cards import (
 )
 
 
-def test_current_review_covers_installed_sources_and_in_tree_projects():
+def test_current_review_covers_in_tree_projects_and_new_installed_runs():
     library = Path(__file__).resolve().parents[1] / "validation" / "cast3m"
     cards = current_reviews()
     match_sources(cards, "platform", library)
+    old = current_reviews(through="2026-12-30-observations/blind.tsv")
+    updates = {k for k in cards if cards[k]["after_sha"] != old[k]["after_sha"]}
+    assert updates == {"conduction"}
+    root = library / "evidence"
+    runs = json.loads((root / "2026-12-30-traces/installed.json").read_text(encoding="utf-8"))["runs"]
+    with (root / "2026-12-30-observations/replayed.tsv").open(encoding="utf-8", newline="") as stream:
+        prior = {r["variant"]: r for r in csv.DictReader(stream, delimiter="\t") if r["id"] in updates}
+    assert set(runs) == set(prior) | {"affine", "affineflux", "absent"}
+    for name, run in runs.items():
+        assert run["run"] and len(bytes.fromhex(run["result_sha256"])) == 32
+        if name != "film":
+            assert run["script_sha256"] == cards["conduction"]["after_sha"]
+        if name in prior:
+            assert run["checks"] == int(prior[name]["checks"])
+            assert ";".join(run["failed"]) == prior[name]["failed"]
+    assert runs["absent"]["failed"] == ["source_top", "source_power", "source_mean_rise"]
+    for name, power in (("affine", 60.), ("affineflux", 120.)):
+        assert not runs[name]["failed"] and runs[name]["checks"] == 14
+        assert runs[name]["observations"]["flux_power"] == pytest.approx(power, rel=0., abs=1.e-9)
+
+
+def test_frozen_reviews_cover_the_corresponding_installed_sources():
+    library = Path(__file__).resolve().parents[1] / "validation" / "cast3m"
+    cards = current_reviews(through="2026-12-30-observations/blind.tsv")
     seen = set()
     with (library / "evidence/2026-12-30-observations/installed.tsv").open(
             encoding="utf-8", newline="") as stream:
@@ -39,7 +64,7 @@ def test_current_review_covers_installed_sources_and_in_tree_projects():
 
 
 def test_edits_replay_the_frozen_inputs_and_keep_the_negative_controls():
-    cards = current_reviews()
+    cards = current_reviews(through="2026-12-30-observations/blind.tsv")
     root = Path(__file__).resolve().parents[1] / "validation/cast3m/evidence"
     with (root / "2026-12-29-editability/runs-followup.tsv").open(
             encoding="utf-8", newline="") as stream:
