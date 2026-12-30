@@ -33,8 +33,14 @@ def radial(n, dim):
 
     def boundary(x, normal):
         r2 = np.sum(x[:, :2] ** 2, axis=1)
-        fixed = r2 < 1.0
-        flux = -2 * np.sum(x[:, :2] * normal[:, :2], axis=1) / r2
+        # The decks disable the analytic gradient. On the two chords
+        # use TIMP at the inner centre and QIMP = -1 on the outer face.
+        inner = np.cos(0.5/n)**2
+        fixed = np.isclose(r2, inner, rtol=0., atol=1.e-12)
+        outer = np.isclose(r2, 4*inner, rtol=0., atol=1.e-12)
+        if fixed.sum() != 1 or outer.sum() != 1:
+            raise ValueError("Expected one inner and one outer chord.")
+        flux = np.where(outer, -1., 0.)
         return np.where(fixed, "temperature", "flux"), np.where(fixed, exact(x), flux)
 
     result = solve_diamond(points, cells, conductivity=1.0, source=0.0, boundary=boundary)

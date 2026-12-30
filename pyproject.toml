@@ -91,6 +91,7 @@ packages = [
   "agentfem.constitutive",
   "agentfem.datasets",
   "agentfem.elements",
+  "agentfem.finite_volume",
   "agentfem.kernel",
   "agentfem.learning",
   "agentfem.knowledge",

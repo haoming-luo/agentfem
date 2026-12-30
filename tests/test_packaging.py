@@ -16,6 +16,17 @@ from agentfem import __version__, cli
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_every_runtime_package_is_in_the_wheel_allowlist():
+    root = PROJECT_ROOT / "src"
+    config = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    declared = set(config["tool"]["setuptools"]["packages"])
+    discovered = {
+        ".".join(path.parent.relative_to(root).parts)
+        for path in (root / "agentfem").rglob("__init__.py")
+    }
+    assert not discovered - declared, sorted(discovered - declared)
+
+
 def test_standard_install_declares_scientific_and_authoring_dependencies():
     from packaging.requirements import Requirement
 
