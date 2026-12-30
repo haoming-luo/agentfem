@@ -180,3 +180,49 @@ def test_wrong_physical_study_is_rejected_before_assembly():
     with pytest.raises(ValueError, match="plane_stress"):
         step.residual.validate_binding(step.state, model, None)
     assert step.residual.internal.count == 0
+
+
+def test_managed_display_with_independent_observer_and_sparse_history(tmp_path):
+    step = oscillator()
+    step.history_every = step.save_every = 2
+    observed, saved, extra = [], [], []
+
+    def measure(s, t):
+        observed.append(s.completed_steps)
+        return {"clock": t}
+
+    def fields_at(info):
+        saved.append(info.index)
+        return ((step.state.u.value, "m"), (step.state.v.value, "m/s"))
+
+    series = results.UnifiedXDMFTimeSeries(tmp_path / "frames.xdmf", deformation_scale=1.)
+    result = step.solve_result(
+        output=series.frames(fields_at), on_frame=lambda info: extra.append(info.index),
+        history=results.history_group(measure, units={"clock": "s"}),
+        stop_when=lambda info: info.index == 3,
+    )
+    assert observed == [0, 1, 2, 3]
+    assert saved == extra == [0, 2, 3]
+    assert result.fields["U"].unit == result.fields["UMAG"].unit == "m"
+    assert result.fields[step.state.v.value.name].unit == "m/s"
+    assert {"fields_xdmf", "fields_hdf5"} <= result.artifacts.keys()
+    assert result.metadata["field_output"]["geometry"] == "deformed"
+    np.testing.assert_allclose(result.metadata["field_output"]["frame_times"], [0, .2, .3])
+    np.testing.assert_allclose(result.histories["clock"].values, [0., .2, .3])
+
+
+def test_display_rejects_changes_without_publishing_or_replaying(tmp_path):
+    step = oscillator()
+    series = results.UnifiedXDMFTimeSeries(tmp_path / "frames.xdmf")
+    output = series.frames(lambda info: [(step.state.u.value, "m" if not info.index else "mm")])
+    with pytest.raises(ValueError, match="without fields"):
+        step.solve_result(output=output, fields=(step.state.u,))
+    assert not step.completed_steps
+    with pytest.raises(ValueError, match="units changed"):
+        step.solve_result(output=output)
+    assert not series.path.exists()
+    assert series.partial_path.exists()
+    with pytest.raises(RuntimeError, match="Incomplete observation"):
+        step.solve_result()
+    with pytest.raises(RuntimeError, match="closed"):
+        series.write_fields(0., step.state.u.value)

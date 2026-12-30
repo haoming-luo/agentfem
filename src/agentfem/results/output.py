@@ -470,6 +470,22 @@ class UnifiedXDMFTimeSeries:
         if self._closed:
             raise RuntimeError("Output writer is closed; use a new writer and artifact.")
 
+    def frames(self, evaluate):
+        """Request a display series with explicit_step.solve_result(output=...).
+
+        At each saved station evaluate(info) returns ordered (field, unit)
+        pairs on one display mesh, primary first. The initial and final accepted
+        states are included. Displacement magnitude inherits its primary unit.
+        Use a new writer for a fresh serial, unbatched explicit solve. The
+        result lifecycle manages closing and attachment, not the callback.
+        """
+        from ._series_observation import FrameRequest
+
+        self._require_open()
+        if not callable(evaluate):
+            raise TypeError("Supply a frame evaluator.")
+        return FrameRequest(self, evaluate)
+
     def __enter__(self):
         self._require_open()
         self.path.parent.mkdir(parents=True, exist_ok=True)

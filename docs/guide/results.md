@@ -128,6 +128,54 @@ For a signed component of the assembled explicit boundary residual, use
 only when the initial residual is known to be zero. This value excludes
 inertia; it is not the full support reaction at an accelerating boundary.
 
+### Separate the accepted clock from the display mesh
+
+On a serial explicit model, observe a boundary on each accepted increment
+inside a single `history_group` callback. For example, after the initial
+station, use `front.update(residual.samples_for(face), step=step.completed_steps)`.
+The incremental residual must own that exact boundary once. A
+`fracture.SegmentArrival` records first hits, not irreversible material damage.
+Its `farthest` includes isolated crossings. Use `connected` for contiguous
+advance; recover its full curve after solving with
+`front.connected_history([0., *result.metadata["accepted_times"]], unit="m")`.
+Missing observations cannot be reconstructed from sparse output.
+
+For a reflected P1 display, supply the same original nodes and triangle
+connectivity used for the half-domain. Give each field its unit once:
+
+```python
+view = results.ReflectedP1View(X, cells, axis=1)
+nodes = spaces.InputNodeMap(u.space, np.arange(len(X)))
+
+def display(info):
+    u, v = step.state.u, step.state.v
+    P = bulk.first_piola(nodes.dof_values(u))
+    return (
+        (view.nodal_vector(nodes.values(u), name="Displacement"), "m"),
+        (view.nodal_vector(nodes.values(v), name="Velocity"), "m/s"),
+        (view.tensor_component(P, component=(0, 1), name="P12"), "Pa"),
+    )
+
+output = results.UnifiedXDMFTimeSeries(run.artifact("fields.xdmf"),
+                                      deformation_scale=1.).frames(display)
+result = step.solve_result(history=monitors, output=output if save_fields else None)
+```
+
+The first field here is displacement. The writer records its magnitude
+in the same units and attaches the closed series. Do not warp deformed
+coordinates a second time. The shear changes sign on reflection, a normal
+component does not. `dof_values` is a read-only **live** solver-order view;
+`values` is a detached copy in input-node order.
+
+To gate several claims against a previously frozen input record, construct
+`verification.ReferenceScope(source=..., domain=..., expected_fingerprint=...,
+inputs=..., arrays=...)` before solving. Use physical order for arrays,
+declare every input the reference depends on, and keep display settings
+separate. Call `scope.compare(...)` just like `VerificationClaim.compare`
+without a separate reference or applicability flag. A changed input or
+missing observation is inconclusive. Never generate the expected fingerprint
+from the candidate run; undeclared changes cannot be detected.
+
 ## Points, paths and planar sections
 
 Use the same field samplers for displacement, recovered cell stress or scalar

@@ -1573,6 +1573,15 @@ def _solve_transient_result(
         selected_history = context.configured_history
     _validate_transient_output(selected_output)
     ended = step.completed_steps >= step.steps or getattr(step, "stopped_by_event", False)
+    from contextlib import nullcontext
+    from .results._series_observation import FrameRequest
+
+    display = selected_output if isinstance(selected_output, FrameRequest) else None
+    if display is not None:
+        if fields or step.completed_steps:
+            raise ValueError("Use one display request without fields on a fresh Step.")
+        on_frame = display.bind(on_frame)
+        selected_output = None
     events = {}
     if stop_when is not None or on_frame is not None:
         if not isinstance(step, ExplicitDynamicsStep):
@@ -1589,26 +1598,30 @@ def _solve_transient_result(
         _configure_transient_history(step, selected_history)
     else:
         # Each run validates and binds requests once, before advancing.
-        step.run(
-            **events,
-            output=selected_output,
-            fields=fields,
-            history=selected_history,
-            progress=progress,
-            comm=comm,
-        )
+        with display.writer if display is not None else nullcontext():
+            step.run(
+                **events,
+                output=selected_output,
+                fields=fields,
+                history=selected_history,
+                progress=progress,
+                comm=comm,
+            )
     from .results._transient_step import from_transient_step
 
     output_fields, live_field_sets = _transient_output_fields(
         fields or step.last_output_fields or tuple(default_fields)
     )
-    return from_transient_step(
+    result = from_transient_step(
         step,
         solution,
         output_fields=output_fields,
         live_field_sets=live_field_sets,
         metadata=metadata,
     )
+    if display is not None:
+        display.attach_to(result)
+    return result
 
 
 def _transient_reporter(progress, comm, events, status_file=None):
