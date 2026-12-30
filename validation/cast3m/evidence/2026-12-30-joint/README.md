@@ -15,11 +15,19 @@ The regression varies dimensions and conductivity and checks both results.
 Signed exchange remains supported. These are general boundary checks,
 not adjustments to the mixed test.
 
-[Final Mac installation](macos-54b4ee2c.json): 14 projects, 45 claims.
+[Final Mac installation](macos-54b4ee2c.json) and [final Linux installation](linux-54b4ee2c.json):
+14 projects, 45 claims each, compared to 058711e8 on the same host.
 All 141 readings, 19 attachments and four operator reports reproduced.
 With the wheel imported from the isolated environment, 71 serial tests
-and 109 tests under two MPI ranks passed. Only mesh tests using the
-world communicator check distributed assembly; the cell solves are serial.
+and two groups of 109 and 13 tests under two MPI ranks passed. The latter
+group includes collective rejection of rank-local modal input drift. These
+counts include single-communicator checks; the cell solves remain serial.
+
+The installed command `agentfem capabilities --api finite_volume.solve_mpfa --json`
+also resolves `finite_volume.solve_diamond` and `finite_volume.solve_symmetric`
+when the function name is substituted. The [two-cell sign check](../../../../docs/guide/cell_heat.md)
+gave 2.75 and 2.25; reversing the flux gave 3.25 and 3.75. Both solve the
+algebraic equations. Only the first satisfies the specified loading.
 
 ## Batches 15 and 16
 
@@ -65,9 +73,21 @@ bending and hydrostatic response. The [batch 16 predictions](first-use-16/predic
 and [measurements](first-use-16/batch16-first-use.md) cover buckling,
 thermal contact and modal scaling. All twelve solves and integrity checks
 completed. Three deliberately changed inputs failed their original
-scientific claims. No solver or source inspection was needed.
+scientific claims. Both agents used project files and CLI help without
+inspecting AgentFEM source code.
 
 ## Platform boundary
+
+[The final four installed reports](platforms-54b4ee2c.json) all use
+54b4ee2c. Both native Windows installs resolved 673 kernels in 85 modules.
+All five Windows jobs passed: package, two normal installs and two clean
+standard-user installs without a compiler or WSL.
+Relative to the Mac result, the largest absolute change in the FV error
+was below 3.75e−13, the order change below 7.03e−10 and the spectrum
+change below 5.14e−11 Hz. The acceptance scripts also check wrong-input
+controls. [Native builds](https://github.com/haoming-luo/agentfem/actions/runs/52766188768)
+and the [targeted Linux CI](https://github.com/haoming-luo/agentfem/actions/runs/52767430608)
+are separate from the complete macOS/Linux project runs.
 
 [The initial four installed reports](platforms.json) refer to 058711e8.
 [Windows CI](https://github.com/haoming-luo/agentfem/actions/runs/52761597021)
