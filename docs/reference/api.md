@@ -249,6 +249,7 @@ and evidence remain in the linked guides and scientific function reference.
 | --- | --- | --- |
 | class | `BarlatLianPlasticity(*, young, poisson, r0, r45, r90, exponent, plastic_strain, yield_stress)` | Plane-stress sheet in rolling (X) and transverse (Y) axes. |
 | class | `Hill48Plasticity(*, young, poisson, ratios, plastic_strain, yield_stress)` | Tabulated finite-strain Hill plasticity; accepts material data, not a steel grade. |
+| class | `JaumannPlaneStress` | Isotropic Jaumann rate of Kirchhoff stress, pulled back to the reference. |
 | class | `ConstitutiveCapability` | What a material capability can truthfully do in this release. |
 | function | `capabilities() -> tuple[ConstitutiveCapability, ...]` | Return all constitutive capabilities in stable name order. |
 | function | `capability(name: str) -> ConstitutiveCapability` | Return one capability or raise with the available names. |
@@ -494,7 +495,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `axisymmetric_plane_strain(displacement, *, value: float = 0.0, name: str = 'axisymmetric_plane_strain') -> DirichletConstraint` | Constrain ``u_z`` everywhere in an ``(r, z)`` meridian model. |
 | function | `axisymmetric_axis(displacement, *, location = None, on = None, value: float = 0.0, name: str = 'axisymmetric_axis') -> DirichletConstraint` | Enforce radial regularity ``u_r=0`` on the revolution axis. |
 | function | `dirichlet(V, marker = None, value = 0.0, *, component: int \| None = None, location = None, on = None, name: str = 'dirichlet') -> DirichletConstraint` | Create scalar or component-wise Dirichlet data from one entry point. |
-| function | `time_dependent_component_dirichlet(target, component: int, marker = None, value = None, *, amplitude = None, location = None, on = None, name: str = 'time_dependent_dirichlet') -> TimeDependentDirichlet` | Create a component-wise Dirichlet constraint driven by an amplitude. |
+| function | `time_dependent_component_dirichlet(target, component: int, marker = None, value = None, *, amplitude = None, location = None, on = None, name: str = 'time_dependent_dirichlet', explicit_rates: str = 'centered') -> TimeDependentDirichlet` | Create a component-wise Dirichlet constraint driven by an amplitude. |
 | function | `time_dependent_scalar_dirichlet(target, marker = None, value = None, *, amplitude = None, location = None, on = None, name: str = 'time_dependent_dirichlet') -> TimeDependentDirichlet` | Create a scalar Dirichlet constraint driven by an amplitude. |
 | function | `apply_dirichlet_bcs(function, bcs) -> None` | Apply strong Dirichlet boundary conditions to a function vector. |
 | function | `fixed(target, *, location = None, on = None, value = 0.0, components: int \| tuple[int, ...] \| list[int] \| None = None, name: str \| None = None) -> 'ConstraintSet'` | Create fixed-value Dirichlet constraints for an application field. |
@@ -646,6 +647,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `join_xdmf_segments(sources, destination, *, expected_times = None, overlap = 'boundary') -> Path` | Publish one temporal index without copying or modifying heavy data. |
 | function | `consolidate_xdmf_fields(source, destination) -> Path` | Group synchronized fields on one grid per time, without copying HDF5. |
 | function | `cell_field_from_values(domain, values, *, name, cell_keys = None)` | Create a detached DG0 field from one scalar/vector/tensor per cell. |
+| class | `ReflectedP1View(coordinates, cells, *, axis = 1, origin = 0.0, comm = None)` | Present a planar half-mesh and its reflection as one disconnected mesh. |
 | function | `compare_records(reference: Mapping, candidate: Mapping, *, quantities: Sequence[str] = (), histories: Sequence[str] = (), stations: Sequence[float] \| None = None, sampling: str \| None = None, atol: float = 0.0, rtol: float = 0.0, include_samples: bool = False) -> dict` | Compare selected observables with explicit componentwise tolerances. |
 | function | `audit_linear_solve(record, *, solver, source, retry_from_zero = False)` | Recheck a completed checked solve against independently declared policy. |
 | function | `read_histories(manifest_path: str \| Path) -> tuple[HistoryResult, ...]` | Read complete histories from an inline or NPZ result manifest. |
@@ -820,6 +822,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `trust_rank(level: str) -> int` | Return the ordered rank of one public trust level. |
 | function | `history_errors(actual, reference, *, reference_source: str, max_interval: float)` | Compare explicitly aligned HistoryResults without resampling or fitting. |
 | class | `VerificationClaim` | One explicit, machine-readable scientific acceptance claim. |
+| class | `ReferenceScope(*, source: str, domain: str, expected_fingerprint: str, inputs: Mapping[str, object], arrays: Mapping[str, object] \| None = None)` | Bind several independent comparisons to one frozen input configuration. |
 | class | `VerificationReport` | Trust decision derived from execution state and scientific claims. |
 | class | `QualityPolicy` | Low-ceremony acceptance policy for one result or dataset boundary. |
 | class | `ConvergenceSample` | One observable evaluated at a declared discretization size. |
@@ -1122,6 +1125,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `ExplicitHexGeometry` | Public AgentFEM object. |
 | function | `explicit_hex_kernel(*, backend = 'auto', cell_workers = 1)` | Use installed native arithmetic or the reference NumPy implementation. |
 | function | `native_explicit_hex_kernel(material, function, *, properties, density, identity, fallback, validate = None, workers = 1, cell_workers = 1, tile_size = None, fuse_viscosity = False)` | Bind trusted C material code, not a data-file address. |
+| class | `PlaneStressTriangle(coordinates, cells, law, *, block_dofs = None, thickness = 1.0, backend = 'auto')` | Serial P1 internal-force operator, one material point per triangle. |
 | class | `CompositeTet10Policy` | Affine piecewise-linear composite tetrahedron; not Abaqus C3D10M. |
 | function | `composite_tet10_policy(*, mean_dilatation = False, independent_center = False)` | Public AgentFEM object. |
 
@@ -1236,6 +1240,9 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `separation_regime(*, crack_speed: float, rayleigh_wave_speed: float, shear_wave_speed: float, failed_fraction: float, simultaneous_failed_fraction: float, spall_fraction: float = 0.8, rapid_failed_fraction: float \| None = None, ligament_traction_ratio: float \| None = None, pressure_wave_speed: float \| None = None) -> str` | Classify one frame with explicit crack-speed and spall evidence. |
 | function | `estimate_stable_time_increment(*, characteristic_length, dilatational_speed: float, safety_factor: float = 0.8, interface_stiffness: float \| None = None, interface_area: float \| None = None, negative_mass: float \| None = None, positive_mass: float \| None = None) -> StableTimeIncrement` | Estimate explicit stability from body transit and interface oscillator. |
 | function | `minimum_cell_nodal_spacing(domain) -> float` | Return an MPI-global conservative spacing from cell geometry nodes. |
+| class | `ExponentialNormalLaw` | Reversible normal traction T = peak_traction * z * exp(1-z). |
+| class | `P1NormalBoundary(*, coordinates, block_dofs, law, normal, quadrature_order = 2, start = 0, path_coordinate = None, thickness = 1.0)` | One-sided normal residual on an ordered 2D P1 boundary, per reference thickness. |
+| class | `SegmentArrival(path_coordinate, *, threshold)` | First threshold hit per ordered segment, independently of the traction law. |
 | class | `DynamicEnergyLedger` | Accepted-frame external work and mechanical-energy closure. |
 | class | `CohesiveInterfaceTrace` | Portable accepted-frame record on one fixed cohesive interface. |
 | class | `DynamicFractureEvidenceBundle` | Trace, fields, energies, comparisons, and provenance for one condition. |
@@ -1525,6 +1532,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `nodal_heat_source(domain, *, direction, stations, values, degree = 1)` | Interpolate a continuous P1/P2 axial profile onto scalar temperature nodes. |
 | function | `orthotropic_conduction(temperature, *, conductivity, frame, measure = ufl.dx)` | Scalar temperature with a fixed two- or three-dimensional material basis. |
 | class | `Biot(state, *, study, young, poisson, biot_modulus, coefficient = 1.0, initial_mean_stress = 0.0, initial_pressure = 0.0, plasticity = None, thermal_expansion = 0.0, fluid_content_expansion = 0.0)` | Quasistatic, isotropic solid with a continuous pore-pressure field. |
+| class | `IncrementalResidual(displacement, *, internal, boundaries = (), external = None)` | Serial, matrix-free internal + boundary - applied force. |
 
 ## `agentfem.procedures`
 
