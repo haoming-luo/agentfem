@@ -60,6 +60,8 @@ to measure this mismatch. The original three point limits pass, but the
 independent linear profile and convection power checks fail (CLI exit 3).
 `--split` subdivides only the three affected pyramids on the matching
 diagonals. It is a separate conforming comparison, not a replacement result.
+The [independent assembly](../diagnostics/installed-discrepancies.md) separates
+this mismatch from the original underintegration of P1 prism gradients.
 
 With `--flux 40` the imposed-flux rise and power double while the other
 loads are unchanged. With `--omit-source` the temperature returns to 10 °C

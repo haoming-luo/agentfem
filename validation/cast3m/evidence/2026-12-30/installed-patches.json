@@ -1,0 +1,486 @@
+{
+  "scope": "Installed numerical parity, not a fresh Cast3M execution or release gate",
+  "revision": "888f2f0256a1290a48ed955f838b262869bedd8a",
+  "versions": {
+    "agentfem": "0.6.3.dev0",
+    "dolfinx": "0.11.0"
+  },
+  "provenance": "https://github.com/cast3m/cast3m/tree/66c53ced90cd00ae9cda59f99693a7b8d7daca39",
+  "source_inputs_sha256": {
+    "ther3.dgibi": "674a8ac65a80717a1965f99f5db5399c149e899474624f525b876a097dd69ceb",
+    "dyna8.dgibi": "4583216e5b37908dfaede61052349e60643b26bb21f14dc18ee6d8da43a19f84",
+    "testICT3.dgibi": "29c33bbd59311b4ae511fb8a164ed94fd74e7ac6dc947b9056e31eebdc1758aa"
+  },
+  "installation_sha256": {
+    "unix_sdist": "7879da389535a27d46d484feb5b2da5a6e9f70d93c734c92a1743120d6041695",
+    "macos_arm64_cp311": "d6f6483aaa043d9ad302d10fccdc8a5bbfbb87e63dfdaf4f37028742d63427c3",
+    "linux_x86_64_cp311_container": "ef1833a6ef940010c39d20a5220924f5adb8cd9eab9a421772fd6b79999b8c0e",
+    "windows_x86_64_py313_conda": "f2df0847dd6dbd0fdd179c3f6d330d5427778dcb9050f432ced1a40699bdd046"
+  },
+  "windows_run": "https://github.com/haoming-luo/agentfem/actions/runs/52666006265",
+  "platform_controls": {
+    "macos_arm64": {
+      "route": "petsc",
+      "independent_operator_count": 68,
+      "max_operator_difference_vs_mac": 0,
+      "heat_F4_C": [
+        100.11439335828352,
+        11.20294726309201,
+        10.258992740537726
+      ],
+      "base_power_W": [
+        4494.718999938614,
+        60.0000000000009,
+        17.250000000000483
+      ],
+      "max_temperature_vs_independent_K": 7.389644451905042e-13,
+      "spectrum_hz": [
+        8.471963456498598,
+        16.51678775190891,
+        51.02866234241609,
+        65.70212406381987,
+        90.11612234757814,
+        130.48851792459,
+        135.24008891154674,
+        197.68155611155336,
+        216.61392319497628
+      ],
+      "max_hz_vs_mac": 0,
+      "max_relative_vs_independent_solid": 3.152289540508946e-11,
+      "max_modal_residual": 8.13182488790816e-12,
+      "strict_pass": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "testICT3": {
+        "nu": 0.485,
+        "uy_m": 0.00001079180512057601,
+        "peak_Pa": -85751.2594385801,
+        "checks": [
+          true,
+          true
+        ],
+        "peak_components_Pa": [
+          -101632.96547212184,
+          15881.706033540859
+        ],
+        "interpolation_penalty_ratio": 0.0309375,
+        "max_du_m": 1.7553699040661307e-18,
+        "max_dp_Pa": 8.265487849712372e-9
+      },
+      "limitT3": {
+        "nu": 0.4999,
+        "uy_m": 0.000010700050380976413,
+        "peak_Pa": 241180.87414714677,
+        "checks": [
+          true,
+          false
+        ],
+        "peak_components_Pa": [
+          -100615.86628137984,
+          341796.74042909004
+        ],
+        "interpolation_penalty_ratio": 4.687187500000517,
+        "max_du_m": 4.753320201095375e-16,
+        "max_dp_Pa": 0.000007650553015992045
+      }
+    },
+    "linux_x86_64_container": {
+      "route": "petsc",
+      "independent_operator_count": 68,
+      "max_operator_difference_vs_mac": 3.183231456205249e-12,
+      "heat_F4_C": [
+        100.1143933582834,
+        11.202947263091984,
+        10.258992740537703
+      ],
+      "base_power_W": [
+        4494.7189999386055,
+        59.99999999999875,
+        17.249999999999204
+      ],
+      "max_temperature_vs_independent_K": 2.2737367544323206e-13,
+      "spectrum_hz": [
+        8.471963456526518,
+        16.516787751912503,
+        51.0286623424279,
+        65.7021240638151,
+        90.11612234757891,
+        130.48851792459453,
+        135.2400889115487,
+        197.68155611154904,
+        216.6139231949766
+      ],
+      "max_hz_vs_mac": 2.7920776801693137e-11,
+      "max_relative_vs_independent_solid": 2.822719835648968e-11,
+      "max_modal_residual": 1.1766402916482347e-11,
+      "strict_pass": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "testICT3": {
+        "nu": 0.485,
+        "uy_m": 0.00001079180512057606,
+        "peak_Pa": -85751.25943858078,
+        "checks": [
+          true,
+          true
+        ],
+        "peak_components_Pa": [
+          -101632.96547212273,
+          15881.706033543225
+        ],
+        "interpolation_penalty_ratio": 0.030937500000000007,
+        "max_du_m": 5.55653613398821e-19,
+        "max_dp_Pa": 7.188646122813225e-9
+      },
+      "limitT3": {
+        "nu": 0.4999,
+        "uy_m": 0.000010700050380976788,
+        "peak_Pa": 241180.8741471838,
+        "checks": [
+          true,
+          false
+        ],
+        "peak_components_Pa": [
+          -100615.86628138454,
+          341796.7404319216
+        ],
+        "interpolation_penalty_ratio": 4.687187500000518,
+        "max_du_m": 6.250976095794648e-16,
+        "max_dp_Pa": 0.000007919574272818863
+      }
+    },
+    "macos_no_jit_control": {
+      "route": "emulate",
+      "independent_operator_count": 68,
+      "max_operator_difference_vs_mac": 1.1368683772161603e-12,
+      "heat_F4_C": [
+        100.11439335828352,
+        11.20294726309201,
+        10.258992740537726
+      ],
+      "base_power_W": [
+        4494.718999938614,
+        60.0000000000009,
+        17.250000000000483
+      ],
+      "max_temperature_vs_independent_K": 7.389644451905042e-13,
+      "spectrum_hz": [
+        8.471963456491094,
+        16.516787751901713,
+        51.028662342409106,
+        65.70212406381677,
+        90.11612234757838,
+        130.48851792459035,
+        135.24008891154614,
+        197.68155611155464,
+        216.61392319497605
+      ],
+      "max_hz_vs_mac": 7.503331289626658e-12,
+      "max_relative_vs_independent_solid": 3.240863133413541e-11,
+      "max_modal_residual": 6.4291415318345155e-12,
+      "strict_pass": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "testICT3": {
+        "nu": 0.485,
+        "uy_m": 0.000010791805120575702,
+        "peak_Pa": -85751.25943857923,
+        "checks": [
+          true,
+          true
+        ],
+        "peak_components_Pa": [
+          -101632.96547212184,
+          15881.706033540859
+        ],
+        "interpolation_penalty_ratio": 0.0309375,
+        "max_du_m": 1.1773757966834775e-18,
+        "max_dp_Pa": 3.5652192309498787e-9
+      },
+      "limitT3": {
+        "nu": 0.4999,
+        "uy_m": 0.000010700050380959418,
+        "peak_Pa": 241180.8741470841,
+        "checks": [
+          true,
+          false
+        ],
+        "peak_components_Pa": [
+          -100615.86628137984,
+          341796.74042909004
+        ],
+        "interpolation_penalty_ratio": 4.687187500000517,
+        "max_du_m": 4.774250385222029e-16,
+        "max_dp_Pa": 0.000007121168891899288
+      }
+    },
+    "windows_native_x86_64": {
+      "route": "windows",
+      "independent_operator_count": 68,
+      "max_operator_difference_vs_mac": 4.092726157978177e-12,
+      "heat_F4_C": [
+        100.11439335828344,
+        11.202947263092035,
+        10.258992740537748
+      ],
+      "base_power_W": [
+        4494.718999938604,
+        59.999999999999545,
+        17.249999999999886
+      ],
+      "max_temperature_vs_independent_K": 1.7053025658242404e-13,
+      "spectrum_hz": [
+        8.471963456549965,
+        16.516787751911092,
+        51.028662342422265,
+        65.70212406381626,
+        90.11612234758044,
+        130.48851792459342,
+        135.24008891154858,
+        197.68155611155257,
+        216.6139231949768
+      ],
+      "max_hz_vs_mac": 5.136691072493704e-11,
+      "max_relative_vs_independent_solid": 2.5459745423006552e-11,
+      "max_modal_residual": 1.2097162181384328e-11,
+      "strict_pass": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "testICT3": {
+        "nu": 0.485,
+        "uy_m": 0.0000107918051205758,
+        "peak_Pa": -85751.25943857964,
+        "checks": [
+          true,
+          true
+        ],
+        "peak_components_Pa": [
+          -101632.96547212412,
+          15881.706033543143
+        ],
+        "interpolation_penalty_ratio": 0.030937500000000007,
+        "max_du_m": 1.1468826105823227e-18,
+        "max_dp_Pa": 1.4275428839027882e-8
+      },
+      "limitT3": {
+        "nu": 0.4999,
+        "uy_m": 0.000010700050380962366,
+        "peak_Pa": 241180.87414750934,
+        "checks": [
+          true,
+          false
+        ],
+        "peak_components_Pa": [
+          -100615.8662813877,
+          341796.7404279688
+        ],
+        "interpolation_penalty_ratio": 4.687187500000517,
+        "max_du_m": 2.0137700101202638e-16,
+        "max_dp_Pa": 0.0000010450457921251655
+      }
+    }
+  },
+  "thermal_order": [
+    "convection",
+    "flux",
+    "source"
+  ],
+  "installed_scope": "Tests use public physical controls; Windows does not run the three original project packages. Unix full reruns compare saved fields separately. Mac no-JIT is a secondary control.",
+  "windows_receipt_artifact": 18207050323,
+  "unix_full_runs": {
+    "ther3": {
+      "claims": [
+        [
+          "convection_top",
+          "passed"
+        ],
+        [
+          "convection_power",
+          "failed"
+        ],
+        [
+          "convection_profile_error",
+          "failed"
+        ],
+        [
+          "flux_top",
+          "passed"
+        ],
+        [
+          "flux_power",
+          "passed"
+        ],
+        [
+          "flux_profile_error",
+          "failed"
+        ],
+        [
+          "source_top",
+          "passed"
+        ],
+        [
+          "source_power",
+          "passed"
+        ],
+        [
+          "execution_completed",
+          "passed"
+        ],
+        [
+          "result_payload_present",
+          "passed"
+        ],
+        [
+          "finite_live_fields",
+          "passed"
+        ],
+        [
+          "required_outputs_present",
+          "passed"
+        ],
+        [
+          "required_artifacts_materialized",
+          "passed"
+        ]
+      ],
+      "flux_delta_K": 3.197442310920451e-14,
+      "source_delta_K": 2.842170943040401e-14,
+      "convection_delta_K": 1.5631940186722204e-13
+    },
+    "dyna8": {
+      "claims": [
+        [
+          "f1",
+          "passed"
+        ],
+        [
+          "f2",
+          "failed"
+        ],
+        [
+          "f3",
+          "failed"
+        ],
+        [
+          "f4",
+          "failed"
+        ],
+        [
+          "f5",
+          "failed"
+        ],
+        [
+          "f6",
+          "failed"
+        ]
+      ],
+      "minimum_MAC": 0.9999999999999986,
+      "frequency_delta_Hz": 2.7920776801693137e-11
+    },
+    "limitT3": {
+      "claims": [
+        [
+          "uy_corner",
+          "passed"
+        ],
+        [
+          "max_mean_stress",
+          "failed"
+        ]
+      ],
+      "delta_Pa": 4.985122359357774e-7
+    }
+  },
+  "solid_reference": {
+    "same_solid": {
+      "Y1": 8.471963456765659,
+      "Z1": 16.51678775211641,
+      "Y2": 51.02866234235588,
+      "T1": 65.70212406386553,
+      "Z2": 90.11612234757808,
+      "X1": 130.4885179246055,
+      "Y3": 135.2400889115441,
+      "T2": 197.6815561115517,
+      "Z3": 216.61392319497023
+    },
+    "P14 x Q6": {
+      "Y1": 8.391570839936136,
+      "Z1": 16.36106524855499,
+      "Y2": 50.30596110503884,
+      "T1": 60.89427296579874,
+      "Z2": 88.29146234997145,
+      "X1": 130.26035810356706,
+      "Y3": 132.48649607119222,
+      "T2": 183.25900048228547,
+      "Z3": 210.63876945193726
+    },
+    "P20 x Q8": {
+      "Y1": 8.387914071367291,
+      "Z1": 16.354451169591076,
+      "Y2": 50.284247318502175,
+      "T1": 60.88174763365193,
+      "Z2": 88.25888218521287,
+      "X1": 130.23943429755502,
+      "Y3": 132.4322562504359,
+      "T2": 183.22097255509883,
+      "Z3": 210.5748562012886
+    },
+    "P24 x Q10": {
+      "Y1": 8.387014371317143,
+      "Z1": 16.352689459971973,
+      "Y2": 50.27873447208456,
+      "T1": 60.87929805758079,
+      "Z2": 88.24992884661803,
+      "X1": 130.23408188609176,
+      "Y3": 132.41827593553347,
+      "T2": 183.21360548421077,
+      "Z3": 210.55711933943826
+    },
+    "released_warp_T1": 59.63006090071161
+  },
+  "negative_controls": {
+    "conduction": {
+      "original_exit": 3,
+      "split_exit": 0,
+      "doubled_flux_exit": 3,
+      "missing_source_exit": 3
+    },
+    "dyna8_exit": 3,
+    "limitT3_exit": 3
+  },
+  "same_mac_installed_vs_jit": {
+    "keys": 626,
+    "groups": 32,
+    "modules": 79,
+    "scalar_checks": 346226,
+    "max_abs": 0
+  },
+  "limits": {
+    "dyna8_strict": 0.01,
+    "ther3_F4": 0.012,
+    "limitT3_strict": [
+      0.3,
+      0.2
+    ]
+  }
+}

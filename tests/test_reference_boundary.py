@@ -138,7 +138,7 @@ def test_input_node_map_reuses_live_motion_without_aliasing_or_losing_repetition
     blocks.shape = (2, 2)
     assert nodes.blocks.shape == (4,)
     for factor, field in enumerate((motion.u, motion.v, motion.a), start=1):
-        fields.unwrap(field).interpolate(lambda p: factor * p[:2])
+        fields.unwrap(field).interpolate(lambda p, factor=factor: factor * p[:2])
         np.testing.assert_allclose(nodes.values(field), factor * expected, atol=4.e-15, rtol=0.)
     snapshot = nodes.values(u)
     assert not np.shares_memory(snapshot, u.value.x.array)

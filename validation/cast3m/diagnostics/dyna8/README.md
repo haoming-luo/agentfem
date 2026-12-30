@@ -2,8 +2,14 @@
 
 **Only 1 of 6 checks passes** in the saved AgentFEM run (`75f680c2`).
 The [CEA input, lines 82–116](https://www-cast3m.cea.fr/index.php?exemple=dyna8&page=exemples)
-compares six frequencies with book values, each at strictly less than 1%
-relative error. These are analytical targets, not a new Cast3M spectrum.
+defines six book targets and a strict 1% relative error limit. We check all
+six. The [archived deck](https://github.com/cast3m/cast3m/blob/66c53ced90cd00ae9cda59f99693a7b8d7daca39/dgibi/dyna8.dgibi#L108-L127)
+ends its loop with bare `FIN;` rather than `FIN BOUC;`. According to
+[CEA's FIN notice](https://www-cast3m.cea.fr/index.php?notice=FIN&page=notices)
+and [the implementation](https://github.com/cast3m/cast3m/blob/66c53ced90cd00ae9cda59f99693a7b8d7daca39/sources/fin.eso#L10-L56),
+a normal exit alone would not establish six successful comparisons. These
+are analytical targets, not a new Cast3M spectrum. See the [installed
+audit](../installed-discrepancies.md) for the nine-pole and load controls.
 
 **Selection.** The saved solid has 2, 3 and 2 poles in (0, 50], (50, 100]
 and (100, 150] Hz. Taking the lowest two per band (`BASSE 2`) selects global

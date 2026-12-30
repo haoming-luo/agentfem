@@ -61,7 +61,8 @@ against the inverse rigid motion, independent of the solver's DOF order.
 matching faces, flux direction and the difference between a cell source
 and a continuous nodal coefficient. Compare support power before interpreting
 a small temperature error. The original hybrid solid and the conforming
-diagnostic are separate runs.
+diagnostic are separate runs. See the [installed discrepancy audit](diagnostics/installed-discrepancies.md)
+for the prism integration fix, modal selection and near-incompressible patch.
 
 ## Review a project and its distributed copy
 
