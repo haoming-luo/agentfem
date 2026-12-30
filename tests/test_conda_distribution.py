@@ -48,8 +48,9 @@ def test_only_source_location_differs_between_candidate_and_feedstock(tmp_path):
     assert sha256(archive.read_bytes()).hexdigest() in public
     assert f'version: "{PROJECT["version"]}"' in public
     assert "include validation/portability/*.py" in (ROOT / "MANIFEST.in").read_text().splitlines()
-    with pytest.raises(KeyError, match="finite_history_forms"):
-        STAGE(_source(tmp_path, omit="finite_history_forms.py"))
+    for name in ("finite_history_forms", "thermal_block_forms", "affine_trace_forms"):
+        with pytest.raises(KeyError, match=name):
+            STAGE(_source(tmp_path, omit=f"{name}.py"))
     with pytest.raises(ValueError, match="version"):
         STAGE(_source(tmp_path, version="0.0.0"))
 

@@ -7,7 +7,7 @@ import ufl
 from dolfinx import fem
 from mpi4py import MPI
 
-from .. import fields
+from .. import fields, forms
 from ..kernel import dofs
 from ..materials import MaterialFrame
 from .core import OperatorForm, flux_vector, heat_source_vector, robin_source_vector
@@ -37,7 +37,8 @@ def orthotropic_conduction(temperature, *, conductivity, frame, measure=ufl.dx):
         raise ValueError("Use a scalar temperature on a full-dimensional mesh.")
     _require_cells(measure, d)
     k, data = _tensor(d, conductivity, frame)
-    expression = ufl.inner(k*ufl.grad(temperature.trial), ufl.grad(temperature.test))*measure
+    expression = forms._gradient_product(
+        ufl.inner(k*ufl.grad(temperature.trial), ufl.grad(temperature.test)), measure)
     return OperatorForm("K_orthotropic", expression, "orthotropic_conduction",
                         role="matrix", family="conduction", metadata=data)
 

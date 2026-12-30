@@ -706,6 +706,8 @@ def body_force_vector(force, test_function, *, measure=ufl.dx) -> OperatorForm:
     """Create a body-force/source vector ``F``."""
 
     test = _test(test_function)
+    if not test.ufl_shape:
+        force = forms._live_scalar(force, test)
     # Literal zero is simplified by UFL before it can retain the test space
     # and integration domain. A coefficient keeps a valid zero RHS (including
     # its arity) for pure prescribed-value problems.
@@ -803,7 +805,7 @@ def robin_operator(
         role="matrix",
         family="robin_boundary",
         expression=forms.robin_form(
-            coefficient,
+            forms._live_scalar(coefficient, test),
             trial,
             test,
             selected_measure,
@@ -824,6 +826,9 @@ def robin_source_vector(
     selected_measure = measure if measure is not None else getattr(location, "measure", None)
     if selected_measure is None:
         raise ValueError("robin_source_vector requires measure or location.")
+    test = _test(target)
+    coefficient = forms._live_scalar(coefficient, test)
+    reference_value = forms._live_scalar(reference_value, test)
     return OperatorForm(
         name="F_robin",
         kind="robin_boundary_source_vector",
@@ -831,7 +836,7 @@ def robin_source_vector(
         family="robin_boundary",
         expression=forms.scalar_flux_form(
             coefficient * reference_value,
-            _test(target),
+            test,
             selected_measure,
         ),
     )

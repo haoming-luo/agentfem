@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import ufl
 
-from agentfem import _axisymmetric
+from agentfem import _axisymmetric, forms
 from agentfem.constitutive import elasticity
 from agentfem.operators.core import OperatorForm
 
@@ -32,12 +32,10 @@ def stiffness_operator(
         kind="elastic_stiffness_operator",
         role="matrix",
         family="elasticity",
-        expression=ufl.inner(
+        expression=forms._gradient_product(ufl.inner(
             elasticity.stress(trial, props, study=study, temperature=temperature),
             elasticity.strain(test, study=study),
-        )
-        * weight
-        * measure,
+        ) * weight, measure),
     )
 
 
@@ -172,12 +170,10 @@ def internal_force_vector(
         kind="elastic_internal_force_vector",
         role="vector",
         family="elasticity",
-        expression=ufl.inner(
+        expression=forms._gradient_product(ufl.inner(
             elasticity.stress(trial, props, study=study),
             elasticity.strain(test, study=study),
-        )
-        * weight
-        * measure,
+        ) * weight, measure),
     )
 
 
@@ -255,9 +251,8 @@ def eigenstrain_vector(
         kind="eigenstrain_vector",
         role="vector",
         family="eigenstrain",
-        expression=ufl.inner(stress, elasticity.strain(test, study=study))
-        * weight
-        * measure,
+        expression=forms._gradient_product(
+            ufl.inner(stress, elasticity.strain(test, study=study)) * weight, measure),
         metadata=metadata,
     )
 

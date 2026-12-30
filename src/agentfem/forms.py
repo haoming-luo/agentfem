@@ -106,10 +106,35 @@ def _operator_signature(form):
     return key
 
 
+def _gradient_product(integrand, measure):
+    """Integrate two first derivatives without underintegrating prism modes."""
+    form = integrand * measure
+    # Pk(triangle) x Pk(interval): differentiation leaves the other factor
+    # untouched. UFL 2026.1 discounts one degree per gradient on prisms.
+    # Restore both, retaining the coefficient degree and any user-set rule.
+    updated = None
+    for index, integral in enumerate(form.integrals()):
+        metadata = integral.metadata()
+        if (integral.integral_type() == "cell"
+                and integral.ufl_domain().ufl_cell().cellname == "prism"
+                # Leave higher-order geometry to FFCx: its Jacobian terms
+                # can demand a higher degree than the untransformed form.
+                and integral.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1
+                and metadata.get("quadrature_degree", -1) < 0
+                and metadata.get("quadrature_rule", "default") == "default"):
+            expanded = ufl.algorithms.expand_derivatives(integral.integrand())
+            degree = ufl.algorithms.estimate_total_polynomial_degree(expanded)
+            if updated is None:
+                updated = list(form.integrals())
+            updated[index] = integral.reconstruct(
+                metadata={**metadata, "quadrature_degree": degree + 2})
+    return ufl.Form(updated) if updated is not None else form
+
+
 def stiffness_form(stress, strain_test, measure=ufl.dx):
     """Internal stiffness/virtual-work form, ``sigma : epsilon(test)``."""
 
-    return ufl.inner(stress, strain_test) * measure
+    return _gradient_product(ufl.inner(stress, strain_test), measure)
 
 
 def _material_gradient(field):
@@ -137,9 +162,9 @@ def _j2_tangent_form(z, bulk, test, trial, measure, weight=1.):
     return weight * (bulk * volume + z[6] * shear - z[7] * radial) * measure
 
 
-def _inertia_coefficient(value, trial):
-    # Keep density and viscous coefficients live, like elastic moduli. One
-    # installed kernel serves all material values and both inertia operators.
+def _live_scalar(value, trial):
+    # Keep numeric parameters live on the precompiled path so different
+    # loads and material values can share a kernel.
     if isinstance(value, (int, float)):
         from dolfinx import fem, has_petsc
         if not has_petsc:
@@ -153,7 +178,7 @@ def mass_form(density, trial_function, test_function, measure=ufl.dx):
     """Consistent mass form, ``rho * trial . test``."""
 
     trial_function = field_api.unwrap(trial_function)
-    density = _inertia_coefficient(density, trial_function)
+    density = _live_scalar(density, trial_function)
     return ufl.inner(density * trial_function, test_function) * measure
 
 
@@ -161,7 +186,7 @@ def damping_form(coefficient, trial_function, test_function, measure=ufl.dx):
     """Viscous damping form, ``c * trial . test``."""
 
     trial_function = field_api.unwrap(trial_function)
-    coefficient = _inertia_coefficient(coefficient, trial_function)
+    coefficient = _live_scalar(coefficient, trial_function)
     return ufl.inner(coefficient * trial_function, test_function) * measure
 
 
@@ -169,7 +194,8 @@ def diffusion_form(conductivity, trial_function, test_function, measure=ufl.dx):
     """Diffusion/conduction form, ``k * grad(trial) . grad(test)``."""
 
     trial_function = field_api.unwrap(trial_function)
-    return conductivity * ufl.inner(ufl.grad(trial_function), ufl.grad(test_function)) * measure
+    integrand = conductivity * ufl.inner(ufl.grad(trial_function), ufl.grad(test_function))
+    return _gradient_product(integrand, measure)
 
 
 def inertial_form(density, acceleration, test_function, measure=ufl.dx):
@@ -203,6 +229,9 @@ def body_load_form(force, test_function, measure=ufl.dx):
 def boundary_load_form(load, test_function, measure):
     """Boundary flux/traction virtual-work form, ``load . test``."""
 
+    if isinstance(measure, ufl.Measure) and measure.integral_type() == "exterior_facet":
+        from .kernel.constants import _affine_traction
+        load = _affine_traction(load, test_function)
     return _load_integrand(load, test_function) * measure
 
 

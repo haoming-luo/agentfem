@@ -118,4 +118,8 @@ if ($LASTEXITCODE) { throw 'Numerical control failed.' }
 if ($Candidate -and !$CleanHost -and $Channel -eq 'conda-forge') {
     & $python -E -s "$controls\verify_stiffness.py" windows "$Root\stiffness.json"
     if ($LASTEXITCODE) { throw 'Native operator verification failed.' }
+    foreach ($probe in 'brick_modes', 'mixed_patches') {
+        & $python -E -s "$controls\verify_$probe.py" windows "$Root\$probe.json"
+        if ($LASTEXITCODE) { throw "Installed comparison failed: $probe" }
+    }
 }

@@ -121,10 +121,16 @@ def test_operator_comparison_rejects_missing_and_wrong_values(tmp_path):
 def test_operator_release_floor_is_independent_of_report_agreement(tmp_path):
     report = tmp_path / "measurements.json"
     values = dict.fromkeys(required_patches(), 1.)
-    assert len(values) == 66
+    assert len(values) == 68
+    previous = {k: v for k, v in values.items() if not k.startswith("hex20-")}
+    assert len(previous) == 66
+    report.write_text(json.dumps(previous))
+    assert not any(compare_operators(report, report).values())
+    with pytest.raises(AssertionError, match="hex20"):
+        compare_operators(report, report, require_current=True)
     report.write_text(json.dumps(values))
     assert not any(compare_operators(report, report, require_current=True).values())
-    for name in ("PK1-0.01", "triangle-2-mass_form", "tetrahedron-1-None-K"):
+    for name in ("PK1-0.01", "triangle-2-mass_form", "tetrahedron-1-None-K", "hex20-mass", "hex20-stiffness"):
         damaged = values.copy()
         damaged["unrelated"] = damaged.pop(name)
         report.write_text(json.dumps(damaged))

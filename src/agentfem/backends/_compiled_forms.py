@@ -148,6 +148,10 @@ CATALOG = {
     "serial_p2_q2_solid_elasticity_float64": ("elasticity", SOLID, 2),
     "serial_p1_q1_transient_heat_float64": ("transient_heat", PLANE + SOLID, 1),
     "serial_tet15_elasticity_float64": ("tet15_elasticity", ("tetrahedron",), 2),
+    "serial_hex20_elasticity_float64": ("hex20_elasticity", ("hexahedron",), 2),
+    "serial_p1_q1_thermal_volume_float64": ("thermal_volume", SOLID + ("prism", "pyramid"), 1),
+    "serial_p1_q1_thermal_skin_float64": ("thermal_skin", PLANE, 1),
+    "serial_p1_affine_trace_float64": ("affine_trace", ("triangle",), 1),
     "serial_p1_q1_j2_float64": ("small_strain_j2", SOLID, 1),
     "serial_p1_q1_periodic_elasticity_float64": ("periodic_elasticity", PLANE + SOLID, 1),
     "serial_p2_q2_periodic_elasticity_float64": ("periodic_elasticity", PLANE, 2),
@@ -171,6 +175,9 @@ def space_records():
             yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
                        enrichment="face_and_cell_bubbles", embedded_superdegree=4,
                        operation="stiffness_and_internal_force")
+        elif physics == "hex20_elasticity":
+            yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
+                       quadrature_degree=2*degree, operation="stiffness_and_consistent_mass")
         elif physics == "axisymmetric_creep":
             yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
                        quadrature_degree=2*degree, operation="pressure_and_creep_equilibrium")

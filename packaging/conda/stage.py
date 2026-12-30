@@ -17,7 +17,8 @@ def recipe(archive, *, local=False):
         if root != f"agentfem-{version}" or project["name"] != "agentfem":
             raise ValueError("Expected an AgentFEM sdist matching its declared version.")
         dist.getmember(f"{root}/packaging/conda/launch.cmd")
-        for name in ("build_forms", "finite_strain_forms", "finite_history_forms", "structural_forms"):
+        for name in ("build_forms", "finite_strain_forms", "finite_history_forms",
+                     "structural_forms", "thermal_block_forms", "affine_trace_forms"):
             dist.getmember(f"{root}/validation/portability/{name}.py")
     text = Path(__file__).with_name("recipe.yaml.in").read_text(encoding="utf8")
     if local:
