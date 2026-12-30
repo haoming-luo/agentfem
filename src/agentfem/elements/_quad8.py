@@ -33,6 +33,33 @@ def hex20_moments():
     return basix.ufl.element("serendipity", "hexahedron", 2, shape=(3,))
 
 
+def quad8_shell_element():
+    """Nodal S2 translation and axial rotation, three components each."""
+    vector = basix.ufl.blocked_element(quad8_scalar_element(), shape=(3,))
+    return basix.ufl.mixed_element([vector, vector])
+
+
 def hex20_displacement_element():
     scalar = _edge_element(basix.CellType.hexahedron)
+    return basix.ufl.blocked_element(scalar, shape=(3,))
+
+
+def prism15_displacement_element():
+    """Nodal wedge: P2(triangle) x P1 plus P1(triangle) times z²."""
+    cell = basix.CellType.prism
+    full = basix.create_element(basix.ElementFamily.P, cell, 2,
+                                basix.LagrangeVariant.equispaced)
+    x, M = full.x, full.M
+    for i in range(len(x[2])):
+        x[2][i] = np.empty((0, 3))
+        M[2][i] = np.empty((0, 1, 0, 1))
+    # Project onto Basix's orthonormal basis without assuming its ordering.
+    points, weights = basix.make_quadrature(cell, 4)
+    r, s, z = points.T
+    modes = np.array([r**i*s**j*z**k for k in range(3)
+                      for i in range(3) for j in range(3-i) if i+j+k <= 3])
+    P = basix.tabulate_polynomials(basix.PolynomialType.legendre, cell, 2, points)
+    coeffs = np.linalg.qr(((modes*weights) @ P.T).T)[0].T.copy()
+    scalar = basix.ufl.custom_element(cell, (), coeffs, x, M, 0, full.map_type,
+                                      full.sobolev_space, False, 1, 2)
     return basix.ufl.blocked_element(scalar, shape=(3,))

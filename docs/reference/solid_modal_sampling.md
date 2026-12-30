@@ -80,6 +80,81 @@ full integration (default) or 3×3 bending with 2×2 shear. Mass includes
 rotary inertia. Check mesh and thickness sensitivity. The existing P2/CR1
 triangle retains full integration. Neither is a curved membrane shell.
 
+## Closed shells, modal mass and preload
+
+For a closed tube, `mesh.mapped_grid(..., periodic_axis=0)` identifies the
+two coincident endpoint rows of one parameter axis. Include both endpoints
+and at least three intervals. This changes connectivity, not constraints.
+It supports linear triangles, quadrilaterals and bricks.
+
+Choose the mass independently of the stiffness. For example, given a DKT
+shell `q` and stiffness `K` on the same modal model:
+
+```python
+M = operators.linear_shell_mass_operator(q.trial, q.test, density=rho,
+                                         thickness=t, inertia="hermite")
+modes = model.step(target=q, K=K, M=M, modes=6, target_frequency=shift_hz).solve_result()
+translation, rotation = modes.field("Mode_1"), modes.field("Mode_1_UR")
+```
+
+On DKT, `hermite` samples midsurface velocity at the edge midpoints, coupling
+transverse velocities to rotations without extra rotary mass. The DKT default
+`director` includes tilt inertia; the Q1 default `isotropic` includes drilling
+inertia too. The former two may give singular mass. Check constraints,
+residuals and repeated eigenspaces, not the sign of a single vector.
+
+For a displacement-only alternative, pair
+`operators.solid_shell_stiffness(u, material, thickness_axis=2)` with
+`operators.mass_operator(u, density=rho)`. The axis is a **reference-cell**
+direction. Use Q1 bricks with aligned rectangular faces, possibly linearly
+tapered. This small-strain isotropic formulation uses 1×1×5 integration,
+plane stress in the skins and independent normal modulus E. Do not apply
+ordinary triaxial stress recovery to it.
+
+For linearized buckling use a static model and a separate
+`studies.buckling_solid(dimension=3, assumption="shell")` model on the same
+shell. Assign each its own supports. Solve the static problem first:
+
+```python
+reference = preload.step(target=q, K=K, F=pressure).solve_result()
+roots = perturb.step(target=q, K=K, reference_displacement=q,
+                     reference_name="preload", follower_pressure=pressure,
+                     modes=2, target_factor=shift).solve_result()
+factors = roots.quantity("load_factors")
+```
+
+The perturbation uses the solved displacement and no new right-hand side.
+Omit `follower_pressure` for a dead load. Only the symmetric area-vector
+tangent of a uniform normal pressure is supported, not a general moment or
+nonconservative load. A shift selects nearby multipliers, not necessarily
+the first instability. For quadratic displacement and rotation on **planar**
+quadrilateral facets use `fields.shell(grid, interpolation="Q8")`: 3×3
+membrane and bending, 2×2 shear, unchanged linear geometry. This option
+does not add Q8 inertia or a curved geometry map.
+
+## Mean thermal contact of two solids
+
+Use `from agentfem.time import thermal_contact`. For each initially
+stress-free solid create a response with
+`thermal_contact.face_response(u, T, material=law, study=static, on=interface,
+supports=bcs, controlled=outer_face)`. Use matching opposing planar faces,
+constant isotropic thermoelasticity and homogeneous mechanical supports in
+serial plane stress, plane strain or 3D. Other thermal boundaries are insulated.
+
+```python
+history = thermal_contact.solve(left, right, temperatures=(hot_K, cold_K),
+                                conductance=h, dt=step_seconds, steps=count,
+                                max_splits=4)
+```
+
+The condensed variables are patch means, not local contact fields.
+Open faces are insulating. Closed faces take `"perfect"`, a nonnegative film
+coefficient in W/(m² K), or a nondecreasing concave table
+`(pressures_Pa, coefficients)`. The default strict policy subdivides up to
+`max_splits` times and rejects unresolved competing branches. Use
+`branch="open_first"` only to explicitly prefer an admissible open state.
+Report ambiguity and refine time steps before interpreting flux peaks.
+
 ## Polygonal planar elasticity
 
 Use `mesh.PolygonPatch(coordinates, cells)` with matching, strictly convex

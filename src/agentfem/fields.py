@@ -429,6 +429,28 @@ class _ShellUnknown(UnknownField):
     def rotation(self):
         return self.value.sub(1)
 
+    @property
+    def displacement_test(self):
+        """Virtual translation for prescribed loads on the midsurface."""
+        return ufl.split(self.test)[0]
+
+    def split_dual(self, vector):
+        """Return owned force and moment entries in collapsed field order.
+
+        Pass an assembled local action or residual in parent-space order.
+        Translation and rotation need not have the same interpolation.
+        """
+        values = np.asarray(vector)
+        owned = dofs.owned_size(self.value)
+        if values.shape != (owned,):
+            raise ValueError("Supply one assembled entry per owned shell DOF.")
+
+        def block(index):
+            _, ids = self.space.sub(index).collapse()
+            ids = np.asarray(ids)
+            return values[ids[ids < owned]]
+        return block(0), block(1)
+
 
 def shell(domain, *, interpolation=None) -> UnknownField:
     """Create translation and axial rotation for a linear elastic shell.
@@ -436,8 +458,11 @@ def shell(domain, *, interpolation=None) -> UnknownField:
     Use a 3D midsurface: P2/CR1 on triangles or MITC4-type Q1/Q1 on
     quadrilaterals. Set interpolation="DKT" for a thin faceted triangle
     (linear membrane, discrete Kirchhoff bending, no shear strain).
+    Set interpolation="Q8" for eight-node serendipity translation and
+    rotation on planar Q1 quadrilateral facets (selective shear integration).
     Clamp the pair or prescribe its displacement and
-    rotation separately. Use operators.linear_shell_operator for stiffness.
+    rotation separately. Use operators.linear_shell_operator for isotropy
+    or operators.laminated_shell_operator for a Q1 or DKT laminate.
     """
     if interpolation == "DKT":
         # Faceted displacement and rotation are both vertex fields.
@@ -447,10 +472,16 @@ def shell(domain, *, interpolation=None) -> UnknownField:
             raise ValueError("DKT requires affine triangular facets embedded in 3D.")
         p = basix.ufl.element("P", "triangle", 1, shape=(3,))
         space = fem.functionspace(domain, basix.ufl.mixed_element([p, p]))
+    elif interpolation == "Q8":
+        from .elements._quad8 import quad8_shell_element
+        if (domain.topology.cell_type.name != "quadrilateral" or domain.geometry.dim != 3
+                or domain.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1):
+            raise ValueError("Q8 requires first-order quadrilateral surface geometry in 3D.")
+        space = fem.functionspace(domain, quad8_shell_element())
     elif interpolation is None:
         space = spaces._shell_space(domain)
     else:
-        raise ValueError("Use the default shell interpolation or 'DKT'.")
+        raise ValueError("Use the default shell interpolation, 'DKT' or 'Q8'.")
     return _ShellUnknown(name="Shell", kind="shell", space=space,
                          value=spaces.named_function(space, "Shell"),
                          trial=spaces.trial_function(space), test=spaces.test_function(space))

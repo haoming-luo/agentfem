@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Exact dilation projection for straight T6 and affine nodal Q8 elements."""
+"""Exact dilation projection for straight T6 and affine nodal Q8 / prism15 elements."""
 import numpy as np
 import ufl
 from dolfinx import fem
@@ -11,10 +11,47 @@ from agentfem.provenance import collective_call
 from .core import OperatorForm
 
 
+def _prism_projection(displacement):
+    """Affine wedge: remove quadratic divergence modes orthogonal to P1."""
+    from agentfem.elements import prism15_displacement_element
+
+    grid = displacement.space.mesh
+    if (grid.geometry.dim != 3 or grid.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1
+            or displacement.space.ufl_element() != prism15_displacement_element()):
+        raise ValueError("Projected prism needs linear geometry and nodal prism15 displacement.")
+
+    def check():
+        cells = grid.geometry.dofmaps[0]
+        for start in range(0, len(cells), 4096):
+            x = grid.geometry.x[cells[start:start+4096]]
+            delta = x[:, 3:]-x[:, :3]
+            if np.any(np.linalg.norm(delta-delta[:, :1], axis=2) >
+                      1.e-11*np.linalg.norm(delta[:, :1], axis=2)):
+                raise ValueError("Projected prism requires an affine extrusion.")
+    collective_call(check, comm=grid.comm, label="Prism projection")
+    space = fem.functionspace(grid, ("DG", 1, (3,)))
+    xi = fem.Function(space, name="reference_coordinates")
+    xi.x.array.reshape(-1, 3)[space.dofmap.list] = space.element.interpolation_points
+    r, s, z = xi
+    jac = ufl.Jacobian(grid)
+
+    def project(u):
+        # Orthogonal residuals: e.g. projection(r²)=4r/5-1/10
+        # and projection(rs)=(r+s)/5-1/20 on the unit triangle.
+        d = ufl.div(u)
+        h = jac.T*ufl.grad(ufl.grad(d))*jac
+        return (d - .5*h[0,0]*(r*r-.8*r+.1) - .5*h[1,1]*(s*s-.8*s+.1)
+                - .5*h[2,2]*(z*z-z+1/6) - h[0,1]*(r*s-(r+s)/5+.05)
+                - (z-.5)*(h[0,2]*(r-1/3)+h[1,2]*(s-1/3)))
+    return project, 4
+
+
 def _projector(displacement):
     mesh = displacement.space.mesh
     el = displacement.space.ufl_element()
     cell = mesh.topology.cell_name()
+    if cell == "prism":
+        return _prism_projection(displacement)
     if (mesh.geometry.dim != 2 or mesh.topology.dim != 2
             or mesh.ufl_domain().ufl_coordinate_element().embedded_superdegree != 1):
         raise ValueError("Dilatation projection requires affine 2D geometry.")
@@ -55,9 +92,9 @@ def _projector(displacement):
 
 
 def projected_dilatation(displacement):
-    """Live div(u) projected to cell constants (T6) or linear functions (Q8).
+    """Live div(u) projected to cell constants (T6) or linear functions (Q8, prism15).
 
-    For plane-strain in-plane B-bar. Multiply by the 3D bulk modulus
+    For plane-strain in-plane B-bar or affine 3D wedge B-bar. Multiply by the 3D bulk modulus
     to obtain signed mean stress; positive pressure has the opposite sign.
     """
     project, _ = _projector(displacement)
@@ -69,12 +106,13 @@ def stiffness(displacement, material):
         raise TypeError("Dilatation projection requires constant isotropic elasticity.")
     project, degree = _projector(displacement)
     u, v = displacement.trial, displacement.test
+    dim = displacement.space.mesh.geometry.dim
     shear = (ufl.inner(ufl.sym(ufl.grad(u)), ufl.sym(ufl.grad(v))) -
-             ufl.div(u)*ufl.div(v)/2)
+             ufl.div(u)*ufl.div(v)/dim)
     twice_mu = fem.Constant(displacement.space.mesh, float(2*material.mu))
-    modulus = fem.Constant(displacement.space.mesh, float(material.lambda_ + material.mu))
+    modulus = fem.Constant(displacement.space.mesh, float(material.lambda_ + 2*material.mu/dim))
     a = (twice_mu*shear + modulus*project(u)*project(v))*ufl.dx(degree=degree)
     return OperatorForm(
         name="K", family="elasticity", role="matrix", kind="elastic_stiffness_operator",
-        expression=a, metadata={"projection_dimension": 2,
+        expression=a, metadata={"projection_dimension": dim,
                                 "volumetric_strain": "cell_mean" if degree == 2 else "cell_linear"})

@@ -54,6 +54,64 @@ def test_invalid_geometric_axis(n, spacing):
         mesh.geometric_axis(0., 1., n, spacing=spacing)
 
 
+@pytest.mark.parametrize("kind", ["triangle", "quadrilateral", "hexahedron"])
+@pytest.mark.parametrize("periodic", [0, 1, 2])
+def test_single_periodic_axis_has_no_free_seam(kind, periodic):
+    # One full turn of an eight-sided polygon, two physical end planes.
+    from dolfinx.mesh import exterior_facet_indices
+    solid = kind == "hexahedron"
+    if periodic == 2 and not solid:
+        with pytest.raises(ValueError, match="periodic_axis"):
+            mesh.mapped_grid(axes=([0,1],)*2, cell_type=kind, periodic_axis=2, comm=MPI.COMM_SELF)
+        return
+    axes = [[0., 2., 3.]]
+    if solid:
+        axes.append([1., 2.])
+    axes.insert(periodic, np.linspace(0., 2*np.pi, 9))
+    def mapped(p):
+        a = p[periodic]
+        axial, *radial = np.delete(p, periodic, axis=0)
+        r = radial[0] if solid else 2.
+        return np.vstack((r*np.cos(a), r*np.sin(a), axial))
+    d = mesh.mapped_grid(axes=axes, mapping=mapped, cell_type=kind,
+                         periodic_axis=periodic, comm=MPI.COMM_SELF)
+    dim = d.topology.dim
+    assert d.topology.index_map(0).size_global == 8*3*(2 if solid else 1)
+    d.topology.create_connectivity(dim-1,dim)
+    assert len(exterior_facet_indices(d.topology)) == (48 if solid else 16)
+    area = 8*.5*3*np.sin(np.pi/4) if solid else 8*4*np.sin(np.pi/8)
+    assert results.integral(1., measure=mesh.cell_measure(d)) == pytest.approx(3*area)
+
+
+@pytest.mark.parametrize("axis", [True, -1, 0.0, (0, 1), 0])
+def test_periodic_axis_rejects_invalid_or_noncoincident_seams(axis):
+    with pytest.raises(ValueError, match="periodic_axis"):
+        mesh.mapped_grid(axes=(np.arange(5),[0,1]), cell_type="triangle",
+                         periodic_axis=axis, comm=MPI.COMM_SELF)
+
+
+def test_seam_orientation_and_rejections():
+    from agentfem.mesh.mapped import _grid_arrays
+    theta = np.linspace(0., 2*np.pi, 9)
+    for angles, sign in [(theta,1), (theta[::-1],-1)]:
+        cells, x = _grid_arrays((angles,[0,1]),
+            lambda p: np.vstack((np.cos(p[0]), np.sin(p[0]), p[1])),
+            "triangle", 1, "alternate_i", periodic_axis=0)
+        a,b,c = x[cells].transpose(1,0,2)
+        assert np.all(sign*np.sum(a*np.cross(b-a,c-a),axis=1)>0)
+        assert 0 in cells[-2:].ravel() and 8 in cells[-2:].ravel()
+    for axes, kind, deg in [
+        ((theta,theta),"quadrilateral",2), ((theta,)*3,"tetrahedron",1),
+        ((theta[:3],theta),"triangle",1),
+    ]:
+        with pytest.raises(ValueError,match="periodic_axis"):
+            mesh.mapped_grid(axes=axes, cell_type=kind, geometry_degree=deg,
+                             periodic_axis=0, comm=MPI.COMM_SELF)
+    with pytest.raises(ValueError, match="zero length"):
+        mesh.mapped_grid(axes=(theta,[0,1]),mapping=lambda p: p*0.,
+                         cell_type="triangle",periodic_axis=0,comm=MPI.COMM_SELF)
+
+
 @pytest.mark.parametrize("diagonal,first", [
     ("00-11", [[0,3,4], [0,4,1]]), ("10-01", [[0,3,1], [1,3,4]])])
 def test_triangle_grid_connectivity_preserves_orientation_and_vertex_numbers(diagonal, first):

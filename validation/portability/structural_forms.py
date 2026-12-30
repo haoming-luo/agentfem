@@ -8,7 +8,8 @@ import ufl
 from agentfem import constitutive, eigenstrains, fields, forms, mesh, operators, studies
 from agentfem.constitutive import elasticity
 from agentfem.operators.elasticity import eigenstrain_vector
-from agentfem.results._thin_structure import _shell_expressions, _SHELL_POINTS
+from agentfem.operators._linear_shell import _shell_expressions
+from agentfem.results._thin_structure import _SHELL_POINTS
 from agentfem.results.projection import _projection_forms, _small_strain_expressions
 
 
@@ -51,21 +52,27 @@ def surface_forms(domain, degree):
         from agentfem.operators._dkt_shell import _basis_expression
         yield _basis_expression(fields.shell(domain, interpolation="DKT"))
         yield from _elastic_surface(domain, "DKT")
-        yield from _laminate_surface(domain)
     else:
         yield from _elastic_surface(domain, None)
+        yield from _elastic_surface(domain, "Q8")
+    yield from _laminate_surface(domain)
 
 
 def _laminate_surface(domain):
     from agentfem import materials
 
-    shell = fields.shell(domain, interpolation="DKT")
+    quad = domain.ufl_cell().cellname == "quadrilateral"
+    shell = fields.shell(domain, interpolation=None if quad else "DKT")
     mat = constitutive.orthotropic_plane_stress_2d(ex=3., ey=1., nuxy=.2, gxy=.5, density=1.)
-    layup = materials.laminate([materials.ply(mat, .1, angle=a, name=str(a)) for a in (-35., 35.)])
-    op = operators.laminated_shell_operator(shell.trial, shell.test, section=layup,
-                                            direction=(1., 0., 0.), normal=(0., 0., 1.))
-    yield op.expression
-    yield operators.dkt_pressure(shell.test, pressure=1., normal=(0., 0., 1.)).expression
+    layup = materials.laminate([materials.ply(mat, .1, angle=a, name=str(a), transverse_shear=(.4, .6)) for a in (-35., 35.)])
+    for mode in ("normal", "spin"):
+        op = operators.laminated_shell_operator(shell.trial, shell.test, section=layup,
+                                               direction=(1., 0., 0.), normal=(0., 0., 1.),
+                                               drilling=mode)
+        yield op.expression
+        yield operators.shell_drilling_operator(op).expression
+    yield operators.shell_pressure(shell.test, pressure=1., normal=(0., 0., 1.)).expression
+    yield operators.stress_work_vector(ufl.split(shell.test)[0], np.eye(3)).expression
     expressions, _ = _shell_expressions(shell.value, op.metadata)
     yield from projections(domain, expressions)
 
@@ -75,6 +82,16 @@ def _elastic_surface(domain, interpolation):
     op = operators.linear_shell_operator(field.trial, field.test, young=1., poisson=.25,
                                          thickness=1.)
     yield op.expression
+    inertias = ("director", "isotropic") + (("hermite",) if interpolation=="DKT" else ())
+    for inertia in (() if interpolation == "Q8" else inertias):
+        yield operators.linear_shell_mass_operator(
+            field.trial, field.test, density=1., thickness=.1, inertia=inertia).expression
+    yield operators.shell_geometric_stiffness(op, field).expression
+    for side in (dict(normal=(0.,0.,1.)), dict(outward_from=(0.,0.,-1.))):
+        pressure = operators.shell_pressure(field.test, pressure=1., **side)
+        yield pressure.expression
+        yield operators.shell_geometric_stiffness(
+            op, field, follower_pressure=pressure).expression
     load = fem.Constant(domain, np.ones(3))
     for v in ufl.split(field.test):
         yield forms.boundary_flux_virtual_work(load, v, ufl.ds(1))

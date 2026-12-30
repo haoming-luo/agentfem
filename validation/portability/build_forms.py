@@ -104,6 +104,12 @@ def elasticity_forms(domain, degree):
         yield operators.elastic_stiffness(
             fields.displacement(domain), material, mean_dilatation=True,
             study=studies.static_solid(dimension=2, assumption="plane_strain")).expression
+    if (degree == 1 and domain.topology.cell_name() == "hexahedron"
+            and domain.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1):
+        from agentfem import fields
+        solid = fields.displacement(domain)
+        for axis in range(3):
+            yield operators.solid_shell_stiffness(solid, material, thickness_axis=axis).expression
     for assumption in (("plane_strain", "plane_stress") if dim == 2 else (None,)):
         study = studies.static_solid(dimension=dim, assumption=assumption)
         yield stiffness_operator(u, v, material, study=study).expression

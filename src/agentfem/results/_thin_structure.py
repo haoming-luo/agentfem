@@ -150,31 +150,6 @@ def primary_fields(step, solution):
     return displacement, rotation
 
 
-def _shell_expressions(solution, data, *, warped=False):
-    if "laminate" in data:
-        from ..operators._linear_shell import _laminate_resultants
-        return _laminate_resultants(solution, data), data["thickness"]
-    from ..backends._coefficients import live_scalars
-    domain = solution.function_space.mesh
-    from ..operators._linear_shell import _strains
-    dkt = data.get("interpolation") == "DKT"
-    e, b, g, _ = _strains(solution, domain, warped=warped, dkt=dkt)
-    n = ufl.CellNormal(domain)
-    P = ufl.Identity(3)-ufl.outer(n, n)
-    E, nu, t, k = live_scalars(solution, data["young"], data["poisson"],
-                               data["thickness"], data["shear_correction"])
-
-    def elastic(a):
-        return (1-nu)*a + nu*ufl.tr(a)*P
-
-    expressions = {"SF": E*t/(1-nu**2)*elastic(e),
-                   "SM": E*t**3/(12*(1-nu**2))*elastic(b),
-                   "SQ": k*E*t/(2*(1+nu))*g}
-    if dkt:
-        del expressions["SQ"]  # not an independent shear constitutive law
-    return expressions, t
-
-
 def section_fields(step, solution, requested=None):
     """Recover resultants, never relabel section forces as solid stress."""
     from .projection import project, project_piecewise
@@ -202,6 +177,7 @@ def section_fields(step, solution, requested=None):
         expressions = {"SF": ufl.as_vector(N), "SM": ufl.as_vector(M)}
         basis = "meridian_hoop" if ax else "longitudinal_transverse"
     elif kind == "linear_shell":
+        from ..operators._linear_shell import _shell_expressions
         expressions, t = _shell_expressions(solution, data, warped=warped)
     elif kind == "reissner_mindlin_plate":
         from ..operators.plate import _components
@@ -227,10 +203,10 @@ def section_fields(step, solution, requested=None):
                                              a[4]*ufl.dot(dr, axis1), a[5]*ufl.dot(dr, axis2)))}
         basis = "beam_section_frame_rows"
     names = tuple(expressions) if requested is None else tuple(requested)
-    # Keep defaults unchanged. Only the isotropic four-node shell
-    # checks material-side orientation, and admits signed layer recovery.
-    layers = (_SHELL_POINTS if kind == "linear_shell" and
-              data.get("interpolation") in {"MITC4_Q1_Q1", "MITC4_PLUS_Q1_Q1"} else {})
+    # Isotropic quadrilateral shells check consistent material-side
+    # orientation and admit signed layer recovery on explicit request.
+    layers = (_SHELL_POINTS if kind == "linear_shell" and "laminate" not in data and
+              data.get("interpolation") in {"MITC4_Q1_Q1", "MITC4_PLUS_Q1_Q1", "Q8"} else {})
     for name in names:
         if name in layers:
             # Linear through-thickness stress, no transverse shear implied.
