@@ -190,7 +190,26 @@ the [LAPACK roundoff bound](https://www.netlib.org/lapack/double/dgerfs.f)
 `(row entries + 1) ε (|A| |x| + |b|)`. The scaled check remains mandatory.
 This additional control postdates the 60397fe1 receipts.
 
-## Installed comparison at 60397fe1
+## Installed comparison at fefdbea7
+
+The [Windows build](https://github.com/haoming-luo/agentfem/actions/runs/52690409694)
+and both PETSc wheels use the same revision. The two Windows installs
+(conda-forge and TUNA) returned identical operator, thermal/plane-strain,
+modal and nodal-field files. The Windows pack matches all 633 keys in the
+Mac pack from 60397fe1; no form or compiler input changed between these
+runs. All five installed reports pass the 68 operator checks and agree
+on all nine poles. Only one of the six beam targets passes.
+
+The prescribed-displacement test above covers three Poisson ratios on
+each route. Maximum absolute errors are 1.28e−21 m and 4.37e−10 Pa
+(rounded up). A separate Mac check imposed shear, distorted the interior
+mesh, switched SI to N–mm–MPa and translated the supports. The 24 combinations
+per route passed on PETSc (one and two ranks) and serial without JIT.
+Explicit MUMPS selection was verified on Mac PETSc for all six field pairs.
+See `follow_up` in the [installed receipts](../evidence/2026-12-30/mixed-plane-installed.json)
+for the package hashes, full-field errors and separate archived case verdicts.
+
+## Earlier comparison at 60397fe1
 
 The [native Windows workflow](https://github.com/haoming-luo/agentfem/actions/runs/52686961512)
 used one candidate with two dependency channels. Both ordinary installs ran
@@ -232,8 +251,17 @@ The **full archived projects** additionally ran on macOS and Linux. Their
 three temperature tables (28 points each) differ by at most 1.57e−13 K;
 200 triangle means by 4.99e−7 Pa. The minimum sign-independent MAC over
 nine saved modes is 0.9999999999999986. Both systems reject the same nine
-checks. The original and split runs remain distinct; doubling the prescribed
-flux or dropping the source still makes verification fail.
+checks. The original and split runs remain distinct.
+
+A later macOS installed replay (`fefdbea7`) separates two controls. Doubling
+the applied flux from 20 to 40 W/m² also changes its analytical reference.
+On the matched mesh, base power doubles from 60 to 120 W and the top
+temperature goes from 11.2 to 12.4 °C. Both runs pass. On the original
+connectivity the profile error doubles from 0.01376 to 0.02752 K; the same
+three checks fail at **both** loads. Thus a nonzero exit alone does not prove
+that doubling the load was detected. Omitting the heat source, with its
+reference unchanged, independently fails source temperature, power and
+first moment even on the matched mesh.
 
 The native Windows and Mac control packs contain the same 626 unique
 keys in 32 groups. The installed 68-value operator checks match on all
@@ -273,8 +301,11 @@ python -E -s validation/portability/check_mixed_fields.py petsc reference.npz
 mpiexec -n 2 python -E -s validation/portability/check_mixed_fields.py petsc two.npz --reference reference.npz
 ```
 
-On macOS and Linux, 1/2/4 ranks reproduced the 4,098 nodal values (six
-field pairs) within 1.78e−15 m and 5.22e−5 Pa of macOS single rank.
-The additional macOS no-JIT check used one rank. Windows CI checked the
-corner, pressure extrema, refinement and exact-solution controls, not
-these complete nodal arrays.
+At fefdbea7, compare the exported Windows `mixed-fields.npz` with the same
+`check_mixed_fields.compare` function. Match by coordinates rather than by
+storage order. Six field pairs (P1/P1 and P2/P1 at ν = 0.485, 0.4999 and
+0.499999) give 4,098 scalar readings per route. Relative to macOS single
+rank, macOS and Linux (1/2/4 ranks), macOS without JIT and both native
+Windows installs agree within 1.78e−15 m and 5.22e−5 Pa. The absolute
+limits are 1e−13 m and 0.01 Pa. This tests field agreement, not restart
+portability.

@@ -1,5 +1,323 @@
 {
   "revision": "60397fe1feec9a9c49b9bfebe271d7ae6943ffca",
+  "follow_up": {
+    "revision": "fefdbea71e113ebaac067c726414b97b968e90b5",
+    "workflow": "https://github.com/haoming-luo/agentfem/actions/runs/52690409694",
+    "scope": "Installed operator, thermal, modal and mixed-field probes. Standard Windows installs on both channels exported full fields; not a cross-machine restart or full-project campaign.",
+    "packages": {
+      "common_sdist_macos_linux_sha256": "1fa4aa7529b3535e58d9147796d85884a09ff3d192bd6d40ccce6f9009bef177",
+      "macos_arm64_cp311_wheel_sha256": "3788b013a3565ee7f98dece4c645e1d87a9dd0fe004330a83fef587f4a68645a",
+      "linux_x86_64_cp311_wheel_sha256": "ba2a747b4d790941c6331f18257d7ff79d2a889db8c161acfe0c67c721bd5fc6",
+      "windows_x86_64_py313_conda_sha256": "fce0525a281d111a65cd527f2ed9914834ce296b1b6a8b332133a7f05c5be2ef",
+      "windows_artifact_id": 18216710307,
+      "windows_default_evidence_id": 18215657782,
+      "windows_mirror_evidence_id": 18215742309
+    },
+    "form_pack": {
+      "groups": 32,
+      "references": 790,
+      "keys": 633,
+      "macos_pack_from": "60397fe1",
+      "windows_consumers": "Both matched Hex20 nodal hashes directly."
+    },
+    "observables": {
+      "operators_checked": 68,
+      "poles_checked": 9,
+      "beam_targets_passed_of_six": 1,
+      "absolute_spreads": {
+        "F4_K": 1.2789769243681803e-13,
+        "power_W": 1.0913936421275139e-11,
+        "uy_m": 1.9815133014229255e-15,
+        "mean_Pa": 0.000007844690117053688,
+        "spectrum_hz": 5.88702420145637e-11,
+        "selected_hz": 5.367688515889313e-10,
+        "operators": 4.092726157978177e-12
+      }
+    },
+    "fields": {
+      "reference": "macos1",
+      "nu": [
+        0.485,
+        0.4999,
+        0.499999
+      ],
+      "pair": [
+        "P1/P1 projected",
+        "P2/P1"
+      ],
+      "limits": {
+        "du_m": 1e-13,
+        "dp_Pa": 0.01
+      },
+      "vs_reference": {
+        "macos1": {
+          "scalars": 4098,
+          "max_du_m": 0,
+          "max_dp_Pa": 0
+        },
+        "linux1": {
+          "scalars": 4098,
+          "max_du_m": 1.778222111829223e-15,
+          "max_dp_Pa": 0.00005211294046603143
+        },
+        "macos2": {
+          "scalars": 4098,
+          "max_du_m": 4.895486210962537e-16,
+          "max_dp_Pa": 0.00003334418579470366
+        },
+        "linux2": {
+          "scalars": 4098,
+          "max_du_m": 4.898264479029531e-16,
+          "max_dp_Pa": 0.000033344083931297064
+        },
+        "macos4": {
+          "scalars": 4098,
+          "max_du_m": 4.897764729590651e-16,
+          "max_dp_Pa": 0.00003334402572363615
+        },
+        "linux4": {
+          "scalars": 4098,
+          "max_du_m": 4.899831489981951e-16,
+          "max_dp_Pa": 0.00003334342909511179
+        },
+        "mac_nojit": {
+          "scalars": 4098,
+          "max_du_m": 4.900771696553403e-16,
+          "max_dp_Pa": 0.000033343618270009756
+        },
+        "windows_default": {
+          "scalars": 4098,
+          "max_du_m": 4.903033274522572e-16,
+          "max_dp_Pa": 0.00003334342909511179
+        },
+        "windows_mirror": {
+          "scalars": 4098,
+          "max_du_m": 4.903033274522572e-16,
+          "max_dp_Pa": 0.00003334342909511179
+        }
+      }
+    },
+    "prescribed_control": "Max errors against three exact nonzero displacement tests per installed report.",
+    "reports": {
+      "macos": {
+        "sha256": {
+          "brick_modes.json": "ff01c31469d13ee64da83ce44c844a3850356c8455975a68f689099454f3a811",
+          "stiffness.json": "4b6573796398ab9d21fc95f442661c12ee4e48405f5604c65a9e5b41145d4515",
+          "mixed_patches.json": "0fa2b0f85a39ac47bfc044ddbb64d6b8bff7c0b1cbbf43c1e46d5b49df793539"
+        },
+        "prescribed_max": {
+          "du_m": 8.470329472543003e-22,
+          "dp_Pa": 4.3655745685100555e-10
+        }
+      },
+      "mac_nojit": {
+        "sha256": {
+          "brick_modes.json": "2097ece921f125034fa1d4e8ed7319e0c1e6e29e560e7527654198b9f0bd8dd8",
+          "stiffness.json": "7eab6aaab7536b9656df784bbc8d50b48949e0ee9eba12b9a3873780b41d6257",
+          "mixed_patches.json": "fd737eed6c4c65cc9300d9524cc123898491b0fdad9796df92675025c565d072"
+        },
+        "prescribed_max": {
+          "du_m": 1.2705494208814505e-21,
+          "dp_Pa": 3.4924596548080444e-10
+        }
+      },
+      "linux": {
+        "sha256": {
+          "brick_modes.json": "794729e224695297a76f53d2cbfa97207cde93911abc87c279d4f1868903840b",
+          "stiffness.json": "a97e18dfa3518d53e27205b940e8c9db06b100ec5afa20ec2b60cd2805bedf82",
+          "mixed_patches.json": "a25dbcb9b0a0ce6876e174b6e274ae21bf0d8ccebf0f5db9f18f77731a4c5f60"
+        },
+        "prescribed_max": {
+          "du_m": 4.235164736271502e-22,
+          "dp_Pa": 2.9103830456733704e-10
+        }
+      },
+      "windows_default": {
+        "sha256": {
+          "brick_modes.json": "2c0ef8edee23a9eee7a28b59dae26b0816d99c44893763395834689d5efecdc4",
+          "stiffness.json": "bf2501b27bf8385dbaf5207bc288c260a8fb088c57b8c73563b735b8a82fe758",
+          "mixed_patches.json": "1b7bb9f29b7474ac05c52aa4dddf5bd111465e4f022fd980480c440dbea31422",
+          "mixed-fields.npz": "811f52b0b575f43801134cb2aef8f1431e01deb57c6787de2183e17030abbe40"
+        },
+        "templates": 7,
+        "prescribed_max": {
+          "du_m": 4.235164736271502e-22,
+          "dp_Pa": 3.7834979593753815e-10
+        }
+      },
+      "windows_mirror": {
+        "sha256": {
+          "brick_modes.json": "2c0ef8edee23a9eee7a28b59dae26b0816d99c44893763395834689d5efecdc4",
+          "stiffness.json": "bf2501b27bf8385dbaf5207bc288c260a8fb088c57b8c73563b735b8a82fe758",
+          "mixed_patches.json": "1b7bb9f29b7474ac05c52aa4dddf5bd111465e4f022fd980480c440dbea31422",
+          "mixed-fields.npz": "811f52b0b575f43801134cb2aef8f1431e01deb57c6787de2183e17030abbe40"
+        },
+        "templates": 7,
+        "prescribed_max": {
+          "du_m": 4.235164736271502e-22,
+          "dp_Pa": 3.7834979593753815e-10
+        }
+      }
+    },
+    "macos_additional": {
+      "affine_shear_distortion_units_and_support_translation": {
+        "aff-petsc1": {
+          "solutions": 24,
+          "du_m": 3.236100623582594e-16,
+          "dp_Pa": 0.00020567550382111222
+        },
+        "aff-petsc2": {
+          "solutions": 24,
+          "du_m": 9.740878893424454e-20,
+          "dp_Pa": 3.3716787584125996e-8
+        },
+        "aff-emulate1": {
+          "solutions": 24,
+          "du_m": 3.922643460052555e-19,
+          "dp_Pa": 1.1937673072281996e-7
+        }
+      },
+      "petsc_requested_mumps": {
+        "actual": [
+          "mumps"
+        ],
+        "field_pairs": 6,
+        "max_du_m": 4.902609758048945e-16,
+        "max_dp_Pa": 0.000033343545510433614
+      },
+      "archived_projects": {
+        "conduction": {
+          "case_sha256": "81b97a9ef93c119b42df8c51b15617f182b441accf49912caf03722feac9f802",
+          "runs": {
+            "recheck": {
+              "args": "-- --input ther3",
+              "exit": 3,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": [
+                "convection_power",
+                "convection_profile_error",
+                "flux_profile_error"
+              ],
+              "flux_W": 60.0000000000009,
+              "flux_top_C": 11.20294726309201
+            },
+            "double": {
+              "args": "-- --input ther3 --flux 40",
+              "exit": 3,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": [
+                "convection_power",
+                "convection_profile_error",
+                "flux_profile_error"
+              ],
+              "flux_W": 120.00000000000058,
+              "flux_top_C": 12.405894526184019
+            },
+            "split": {
+              "args": "-- --input ther3 --split",
+              "exit": 0,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": [],
+              "flux_W": 60.00000000000057,
+              "flux_top_C": 11.200000000000005
+            },
+            "doubleok": {
+              "args": "-- --input ther3 --split --flux 40",
+              "exit": 0,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": [],
+              "flux_W": 120.0000000000002,
+              "flux_top_C": 12.400000000000006
+            },
+            "nosourcesplit": {
+              "args": "-- --input ther3 --split --omit-source",
+              "exit": 3,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": [
+                "source_top",
+                "source_power",
+                "source_mean_rise"
+              ],
+              "flux_W": 60.00000000000057,
+              "flux_top_C": 11.200000000000005
+            },
+            "nosource": {
+              "args": "-- --input ther3 --omit-source",
+              "exit": 3,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": [
+                "convection_power",
+                "convection_profile_error",
+                "flux_profile_error",
+                "source_top",
+                "source_power"
+              ],
+              "flux_W": 60.0000000000009,
+              "flux_top_C": 11.20294726309201
+            }
+          }
+        },
+        "dyna8": {
+          "case_sha256": "bdca6d610357de4802a28b3755fe7048a0139cf785ac8504ebc5cb4453cb1ff0",
+          "runs": {
+            "recheck": {
+              "args": "",
+              "exit": 3,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": [
+                "f2",
+                "f3",
+                "f4",
+                "f5",
+                "f6"
+              ]
+            }
+          }
+        },
+        "testICT3": {
+          "case_sha256": "f68e36c2bd4855162080e1b03b10ae95a2229496538a75aa206e9de17120d5f1",
+          "runs": {
+            "recheck": {
+              "args": "",
+              "exit": 0,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": []
+            }
+          }
+        },
+        "limitT3": {
+          "case_sha256": "0fa45d4966ffd75ff911e5221bdffbaad47dcba6e513384117aae4f45f783074",
+          "runs": {
+            "recheck": {
+              "args": "",
+              "exit": 3,
+              "integrity": "verified",
+              "status": "completed",
+              "failed": [
+                "max_mean_stress"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "jobs": {
+      "package": 163065585560,
+      "install_conda_forge": 163069024858,
+      "install_tuna": 163069024718,
+      "clean_conda_forge": 163069024709,
+      "clean_tuna": 163069024735,
+      "conclusion": "Package and both install and clean pairs passed. Exchange was skipped."
+    }
+  },
   "baseline": "2fd234cca68781f54a3756450126b2d379321d37",
   "version": "0.6.3.dev0",
   "scope": "Installed probes, not all projects. Static CEA source reconstruction, not an execution of Cast3M. No replacement of rejected physics checks.",
