@@ -30,6 +30,21 @@ def _readings(report):
             if load == "convection" and abs(row["installed_W"] / 4500. - 1.) <= 1.e-9:
                 raise ValueError("Lost nonmatching-interface power control")
 
+    # Earlier receipts predate this independent, opt-in interface control.
+    if "trace_controls" in report["ther3"]:
+        controls = report["ther3"]["trace_controls"]
+        for kind in ("affine", "split", "surf_affine"):
+            for load, top, power in (("flux", 11.2, 60.), ("convection", 100., 4500.)):
+                if kind == "surf_affine" and load == "flux":
+                    continue
+                item = controls[kind+"_"+load]
+                take("F4_K", item["F4_C"])
+                take("power_W", item["power_W"])
+                take("F4_K", item["max_error_K"])
+                if (abs(item["F4_C"]-top) > 1.e-9 or abs(item["power_W"]-power) > 1.e-9
+                        or not 0 <= item["max_error_K"] <= 1.e-9):
+                    raise ValueError(f"Incorrect trace control: {kind}/{load}")
+
     def observe(row, nu, expected, mixed=False):
         uy, peak = row["uy_m"], row["peak_Pa"]
         take("uy_m", uy)

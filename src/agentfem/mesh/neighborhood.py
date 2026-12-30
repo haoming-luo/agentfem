@@ -18,16 +18,19 @@ import numpy as np
 
 
 def _split_quad_faces(spaces):
-    """Find Q1 volume faces opposed by P1 triangles with common input IDs.
+    """Find split Q1 faces among volumes and their load skins by input ID.
 
     The diagonals may run either way. This topological check does not detect
     hanging vertices or infer ties between coincident but distinct nodes.
     """
     import basix
 
+    spaces = tuple(spaces)
+    if not any(s.mesh.topology.dim == 3 for s in spaces):
+        return []
     layouts = []
     for space in spaces:
-        if space.mesh.topology.dim == 3:
+        if space.mesh.topology.dim in (2, 3):
             geometry = space.mesh.geometry
             ids = geometry.input_global_indices[geometry.dofmaps[0]]
             layouts.append((ids, basix.cell.topology(space.element.basix_element.cell_type)[2]))
@@ -35,7 +38,7 @@ def _split_quad_faces(spaces):
 
 
 def _split_face_layouts(layouts):
-    """Check volume faces supplied in Basix corner order, independent of degree."""
+    """Check cell or facet layouts in Basix corner order, independent of degree."""
     if {len(face) for _, faces in layouts for face in faces} != {3, 4}:
         return []
     triangles, quads = set(), []
@@ -52,6 +55,31 @@ def _split_face_layouts(layouts):
     # Even a single triangle creates a hanging trace along the diagonal.
     return [(int(a), int(b), int(c), int(d)) for a, b, c, d in quads
             if tri(a, b, d) or tri(a, c, d) or tri(a, b, c) or tri(b, c, d)]
+
+
+def _affine_trace_rows(points, faces):
+    """Equalize the two diagonal interpolants on a planar convex Q1 face.
+
+    The intersection of a bilinear trace and two linear triangle traces
+    consists of physical affine fields. Use the actual intersection, not
+    diagonal midpoints: those agree only on parallelograms.
+    """
+    from scipy.sparse import csr_matrix
+
+    rows = {}
+    for face in faces:
+        a, b, c, d = np.asarray(points[list(face)], dtype=float)
+        diagonals = np.column_stack((d-a, b-c))
+        (t, s), _, rank, _ = np.linalg.lstsq(diagonals, b-a, rcond=None)
+        gap = np.linalg.norm(diagonals @ [t, s] - (b-a))
+        if (rank != 2 or not (0 < t < 1 and 0 < s < 1)
+                or gap > 128*np.finfo(float).eps*np.linalg.norm(diagonals)):
+            raise ValueError(f"AFM-BLOCK-TRACE: expected a planar convex face at {face}.")
+        # A surface and a volume may describe the same face in different orders.
+        rows[tuple(sorted(face))] = (face, (1-t, s-1, -s, t))
+    ids, weights = map(np.asarray, zip(*rows.values()))
+    return csr_matrix((weights.ravel(), ids.ravel(), np.arange(0, ids.size+1, 4)),
+                      shape=(len(rows), len(points)))
 
 
 @dataclass(frozen=True)

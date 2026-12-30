@@ -84,6 +84,21 @@ def test_band_selection_checks_omitted_modes_and_reports_corrected_poles(monkeyp
         dynamics.search_modes(SimpleNamespace(modes=1), **opts)
 
 
+@pytest.mark.parametrize("selection,positions", [("lowest", [0, 1]), ("highest", [2, 3])])
+def test_band_reports_truncated_doublet_without_adding_or_moving_modes(monkeypatch, selection, positions):
+    space = SimpleNamespace(dofmap=SimpleNamespace(index_map=SimpleNamespace(size_local=4), index_map_bs=1))
+    K = np.diag([1., 2., 2., 4.])
+    monkeypatch.setattr(_modal_search, "_dense_step", lambda *_: (space, np.arange(4), K, np.eye(4)))
+    options = dict(method="interval", frequencies_hz=(0., 1.), interval_selection=selection)
+    cut = dynamics.search_modes(SimpleNamespace(modes=2), **options)
+    np.testing.assert_allclose(cut.eigenvalues, K.diagonal()[positions], rtol=1.e-13)
+    info = cut.to_result().metadata["modal_basis"]
+    assert info["selected_positions"] == positions
+    assert info["selected_clusters_complete"] is False
+    whole = dynamics.search_modes(SimpleNamespace(modes=3), **options)
+    assert whole.metadata["selected_clusters_complete"] is True
+
+
 def test_dense_modes_verify_reciprocal_pencil_against_original_equations(monkeypatch):
     K, M = np.diag([2., 12., 1.e12]), np.diag([2., 3., 1.])
     solve = dynamics._dense_eigh

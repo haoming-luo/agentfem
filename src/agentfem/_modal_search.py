@@ -124,6 +124,9 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     Intervals require the exact count by default;
     explicit 'lowest' or 'highest' retains all candidates and omitted
     frequencies in metadata, with no shift toward a reference answer.
+    selected_positions indexes the candidates in this interval (zero based).
+    selected_clusters_complete concerns only those candidates, not modes
+    outside the interval.
     """
     from scipy.linalg import eigh, null_space
     from scipy.sparse.linalg import eigs, eigsh
@@ -218,10 +221,20 @@ def search_modes(step, *, method, frequencies_hz, relations=None, max_free_dofs=
     if method == "interval":
         start = len(vals)-k if interval_selection == "highest" else 0
         keep = slice(start, start+k)
+        from ._modal import selected_clusters_are_complete
+
+        if not np.all((vals > shifts[0]) & (vals <= shifts[1])):
+            raise ValueError("Eigenpair outside the requested frequency interval.")
         candidates = np.sqrt(vals)/(2*np.pi)
-        interval_info = dict(interval_selection=interval_selection, available=len(vals),
-                             candidates_hz=candidates.tolist(),
-                             omitted_hz=np.delete(candidates, keep).tolist())
+        positions = list(range(start, start+k))
+        cluster_tolerance = 1.e-8  # same relative eigenvalue gap as solve_dense_modes
+        interval_info = dict(
+            interval_selection=interval_selection, available=len(vals),
+            candidates_hz=candidates.tolist(), omitted_hz=np.delete(candidates, keep).tolist(),
+            selected_positions=positions, cluster_relative_tolerance=cluster_tolerance,
+            selected_clusters_complete=selected_clusters_are_complete(
+                vals, positions, relative_tolerance=cluster_tolerance),
+        )
         vals, X, res = vals[keep], X[:, keep], res[keep]
         corrections = {str(int(i) - start): row for i, row in corrections.items()
                        if start < int(i) <= start+k}

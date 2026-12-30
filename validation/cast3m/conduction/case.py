@@ -90,7 +90,7 @@ def nodal_power(T, density):
     return q
 
 
-def mixed(input_name, load, flux, density, nodal, split):
+def mixed(input_name, load, flux, density, nodal, split, *, affine=False):
     points, volumes, surface, probe = plate() if input_name == "ther1" else solid(split)
     blocks = []
     axis = points.shape[1]-1
@@ -117,8 +117,11 @@ def mixed(input_name, load, flux, density, nodal, split):
     base = {i: BASE for i in np.flatnonzero(points[:, -1] == 0.)}
     tol = 1.e-9
     # Original ther3 shares vertices but not face traces. Its power and
-    # profile discrepancies are real; --split is a separate diagnostic.
-    interface = "vertices_only" if input_name == "ther3" and not split else "matching"
+    # profile discrepancies are real. The controls change the mesh (--split)
+    # or impose continuity on the original faces (--affine), never both.
+    interface = "matching"
+    if input_name == "ther3" and not split:
+        interface = "affine" if affine else "vertices_only"
     values, reactions, residual = problems.solve_nodal_blocks(
         blocks, coordinates=points, prescribed=base, residual_tolerance=tol, interface=interface)
     return (points, values, float(values[probe]), -float(reactions.sum()),
@@ -157,10 +160,12 @@ def main():
     parser.add_argument("--omit-source", action="store_true", help="Remove heat generation only, keeping its targets")
     parser.add_argument("--source", choices=("nodes", "cells"), default="nodes",
                         help="Full-model SOURCE interpolation or a cell-restricted control")
-    parser.add_argument("--split", action="store_true", help="Match three ther3 face diagonals")
+    control = parser.add_mutually_exclusive_group()
+    control.add_argument("--split", action="store_true", help="Match three ther3 face diagonals")
+    control.add_argument("--affine", action="store_true", help="Enforce common affine traces on ther3")
     args = parser.parse_args()
-    if args.split and args.input != "ther3":
-        parser.error("--split only applies to the mixed solid")
+    if (args.split or args.affine) and args.input != "ther3":
+        parser.error("Interface controls only apply to the mixed solid")
     nodal = args.source == "nodes"
     run = project.current_run(project_root=Path(__file__).resolve().parent)
     area = {"ther1": WIDTH, "ther3": DEPTH * WIDTH, "ther4": DEPTH * Q2_WIDTH}[args.input]
@@ -168,7 +173,8 @@ def main():
     applied_density = 0. if args.omit_source else density
     result = results.SimulationResult(args.input, metadata={
         "mesh": {"ther1": "matching mixed linear plate",
-                 "ther3": "split interface control" if args.split else "nonmatching quad/triangle traces",
+                 "ther3": ("split interface control" if args.split else
+                           "affine trace control" if args.affine else "nonmatching quad/triangle traces"),
                  "ther4": "regular Q2 control"}[args.input],
     })
     result.add_scientific_inputs(case_file=Path(__file__), **vars(args))
@@ -187,7 +193,7 @@ def main():
         else:
             points, values, top, power, solve = mixed(
                 args.input, load, flux=args.flux, density=applied_density, nodal=nodal,
-                split=args.split)
+                split=args.split, affine=args.affine)
         result.metadata[load] = solve
         columns = "x,y,T_C" if points.shape[1] == 2 else "x,y,z,T_C"
         result.add_table(load, run.artifact(load + ".csv"), np.c_[points, values],
@@ -215,7 +221,7 @@ def main():
             # for matching traces, independent of the interior temperature.
             if args.input == "ther1":
                 mean = values[[9, 10, 11]] @ [.25, .5, .25]
-            elif args.split:
+            elif args.split or args.affine:
                 # Half quadrilateral, half two equal triangles.
                 quad_mean = values[[18, 19, 20, 21]].mean()
                 triangle_mean = values[[23, 20, 21, 23, 20, 22]].mean()

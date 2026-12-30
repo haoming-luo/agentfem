@@ -13,6 +13,29 @@ from pathlib import Path
 import sys
 
 
+# Same clamped 10×1×1 S2 solid, computed independently by
+# validation/cast3m/diagnostics/dyna8/solid.py (not the six beam targets).
+_SOLID = (8.471963456765659, 16.51678775211641, 51.02866234235588,
+          65.70212406386553, 90.11612234757808, 130.4885179246055,
+          135.2400889115441, 197.6815561115517, 216.61392319497023)
+_FAMILIES = "YZYTZXYTZ"  # X axial, Y/Z bending, T torsion
+_BANDS = ((0., 50.), (50., 100.), (100., 150.))
+_THEORY = (8.391, 16.78, 52.52, 59.75, 105., 129.6)
+
+
+def _tip_families(yz, tip):
+    """Project each end trace onto rigid translations and unit-RMS twist about X."""
+    import numpy as np
+
+    y, z = (yz - yz.mean(axis=0)).T
+    twist = y @ tip[:, 2, :] - z @ tip[:, 1, :]
+    motions = np.vstack((tip.mean(axis=0), twist / (len(y)*np.sqrt(np.mean(y*y + z*z)))))
+    peak = np.max(abs(tip), axis=(0, 1))
+    if not np.all(np.max(abs(motions), axis=0) > .5*peak):
+        raise AssertionError("Unresolved tip motion")
+    return "".join("XYZT"[i] for i in np.argmax(abs(motions), axis=0))
+
+
 def measure(mode):
     if mode != "petsc":
         from verify_installed import guard
@@ -45,55 +68,86 @@ def measure(mode):
 
     bands = []
     pair = modes(2, steel.density)
-    for low in (0., 50., 100.):
-        high = low + 50.
+    for low, high in _BANDS:
         found = dynamics.search_modes(pair, method="interval", frequencies_hz=(low, high),
                                       interval_selection="lowest")
+        if (found.metadata["selected_positions"] != [0, 1]
+                or not found.metadata["selected_clusters_complete"]):
+            raise AssertionError("Wrong positions or incomplete modal cluster in this band")
         inside = hz[(hz > low) & (hz <= high)]
         np.testing.assert_allclose(found.metadata["candidates_hz"], inside, rtol=2.e-7, atol=0.)
+        np.testing.assert_allclose(found.metadata["omitted_hz"], inside[2:], rtol=2.e-7, atol=0.)
         np.testing.assert_allclose(found.frequencies, inside[:2], rtol=2.e-7, atol=0.)
         bands.append(found.metadata["candidates_hz"])
     np.testing.assert_equal([len(b) for b in bands], [2, 3, 2])
     xyz, shapes = basis.nodal_values(motion)
-    tip = shapes[np.isclose(xyz[:, 0], 10.)]
+    end = np.isclose(xyz[:, 0], 10.)
+    tip = shapes[end]
     np.testing.assert_equal(tip.shape, (8, 3, 9))
-    # Distinguish the omitted second strong-axis bend from the axial pole.
-    for pole, axis in ((5, 2), (6, 0)):
-        v = tip[:, :, pole-1]
-        if abs(v[:, axis].mean()) <= .5*np.max(abs(v)):
-            raise AssertionError(f"Unexpected tip motion at pole {pole}.")
+    families = _tip_families(xyz[end, 1:3], tip)
 
     selected = np.array([f for band in bands for f in band[:2]])
-    targets = np.array([8.391, 16.78, 52.52, 59.75, 105., 129.6])
+    targets = np.array(_THEORY)
     errors = abs(selected - targets) / targets
-    np.testing.assert_equal(errors < .01, [True, False, False, False, False, False])
-    return dict(version=__version__, platform=sys.platform, assembly=mode, spectrum_hz=hz.tolist(),
-                bands_hz=bands, selected_hz=selected.tolist(), max_residual=float(max(basis.residual_norms)),
-                theory_hz=targets.tolist(), relative_errors=errors.tolist(),
-                theory_passed=(errors < .01).tolist())
+    row = dict(version=__version__, platform=sys.platform, assembly=mode, spectrum_hz=hz.tolist(),
+               tip_families=families, bands_hz=bands, selected_hz=selected.tolist(),
+               max_residual=float(max(basis.residual_norms)), theory_hz=targets.tolist(),
+               relative_errors=errors.tolist(), theory_passed=(errors < .01).tolist())
+    _validate(row)
+    return row
+
+
+def _validate(row):
+    """Check each receipt independently: two identical mistakes are not parity."""
+    def finite(value):
+        return type(value) in (int, float) and math.isfinite(value)
+
+    def matches(actual, expected, rtol):
+        return len(actual) == len(expected) and all(
+            finite(x) and math.isclose(x, y, rel_tol=rtol) for x, y in zip(actual, expected)
+        )
+
+    hz = row["spectrum_hz"]
+    if not matches(hz, _SOLID, 1.e-9):
+        raise AssertionError("Spectrum differs from the independent solid modes")
+    if "tip_families" in row and row["tip_families"] != _FAMILIES:
+        raise AssertionError("Unexpected tip modes")
+    if not finite(row["max_residual"]) or not 0 <= row["max_residual"] <= 1.e-7:
+        raise AssertionError("Invalid eigenpair residual")
+    bands = row["bands_hz"]
+    if len(bands) != len(_BANDS):
+        raise AssertionError("Expected three frequency bands")
+    for (low, high), band in zip(_BANDS, bands):
+        inside = [f for f in hz if low < f <= high]
+        if not matches(band, inside, 2.e-7):
+            raise AssertionError(f"Wrong candidates in ({low}, {high}] Hz")
+    selected = [f for band in bands for f in band[:2]]
+    if row["selected_hz"] != selected:
+        raise AssertionError("Expected the two lowest poles per band")
+    if row["theory_hz"] != list(_THEORY):
+        raise AssertionError("Changed beam targets")
+    errors = [abs(f-t)/t for f, t in zip(selected, _THEORY, strict=True)]
+    if not matches(row["relative_errors"], errors, 0.):
+        raise AssertionError("Inconsistent theoretical errors")
+    verdict = [e < .01 for e in errors]
+    if (any(type(v) is not bool for v in row["theory_passed"])
+            or row["theory_passed"] != verdict or verdict != [True] + [False]*5):
+        raise AssertionError("Unexpected theoretical verdict")
 
 
 def compare(paths):
     reports = [json.loads(Path(p).read_text(encoding="utf-8")) for p in paths]
     if len(reports) < 2:
         raise ValueError("Supply a reference and at least one other report.")
-    reference = reports[0]
     for row in reports:
-        if row["version"] != reference["version"] or len(row["spectrum_hz"]) != 9:
-            raise AssertionError("Version or pole count mismatch.")
-        for i, (a, b) in enumerate(zip(reference["spectrum_hz"], row["spectrum_hz"], strict=True), 1):
-            if not math.isfinite(b) or b <= 0. or not math.isclose(a, b, rel_tol=1.e-9):
-                raise AssertionError(f"Pole {i}: {a} vs {b} Hz")
-        if [len(b) for b in row["bands_hz"]] != [2, 3, 2] or not 0 <= row["max_residual"] <= 1.e-7:
-            raise AssertionError("Unexpected band counts or eigenpair residual.")
-        for i, band in enumerate(row["bands_hz"]):
-            for value, expected in zip(band, reference["bands_hz"][i], strict=True):
-                if not math.isclose(value, expected, rel_tol=2.e-7):
-                    raise AssertionError(f"Band {i+1}: {value} vs {expected} Hz")
-        if row["selected_hz"] != [f for band in row["bands_hz"] for f in band[:2]]:
-            raise AssertionError("Expected the two lowest poles per band.")
-        if row["theory_passed"] != [True, False, False, False, False, False]:
-            raise AssertionError("Unexpected theoretical verdict.")
+        _validate(row)
+        if row["version"] != reports[0]["version"]:
+            raise AssertionError("Version mismatch")
+    for key, tol in (("spectrum_hz", 1.e-9), ("bands_hz", 2.e-7)):
+        arrays = [r[key] if key == "spectrum_hz" else [f for b in r[key] for f in b] for r in reports]
+        for i, column in enumerate(zip(*arrays, strict=True), 1):
+            if not math.isclose(min(column), max(column), rel_tol=tol):
+                raise AssertionError(f"{key}[{i}]: {min(column)} vs {max(column)} Hz")
     print(f"{len(reports)} reports: nine poles agree; one of six theoretical checks passes.")
 
 

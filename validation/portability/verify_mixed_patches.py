@@ -17,7 +17,7 @@ from triangle_reference import solve
 from verify_installed import guard
 
 
-def surf_convection(case):
+def surf_convection(case, *, interface="vertices_only"):
     """Use the inferred SURF triangles for MOD2 only, retaining the frozen solid."""
     import ufl
     from agentfem import fields, mesh, operators, problems
@@ -37,7 +37,7 @@ def surf_convection(case):
                    operators.robin_source_vector(skin, case["FILM"], case["AMBIENT"], measure=ufl.dx)))
     base = {i: case["BASE"] for i in np.flatnonzero(points[:, 2] == 0.)}
     values, reactions, residual = problems.solve_nodal_blocks(
-        blocks, coordinates=points, prescribed=base, interface="vertices_only")
+        blocks, coordinates=points, prescribed=base, interface=interface)
     return (points, values, float(values[f4]), -float(reactions.sum()),
             {"converged": residual <= 1.e-9, "relative_residual": residual})
 
@@ -68,9 +68,18 @@ def heat():
                 row.update(installed_F4_C=top, installed_W=power,
                            installed_max_difference_K=float(abs(actual-u).max()))
     for load, gradient in [("convection", 15.), ("flux", .2)]:
-        x, actual, top, power, info = mixed("ther3", load, 20., 2., True, True)
-        np.testing.assert_allclose(actual, 10. + gradient*x[:, 2], atol=1e-9, rtol=0.)
-        np.testing.assert_allclose(power, 300*gradient, atol=1e-9, rtol=0.)
+        for control in ("split", "affine", "surf_affine"):
+            if control == "surf_affine":
+                if load != "convection":
+                    continue
+                run = surf_convection(case, interface="affine")
+            else:
+                run = mixed("ther3", load, 20., 2., True, control == "split", affine=control == "affine")
+            x, actual, top, power, info = run
+            np.testing.assert_allclose(actual, 10. + gradient*x[:, 2], atol=1e-9, rtol=0.)
+            np.testing.assert_allclose(power, 300*gradient, atol=1e-9, rtol=0.)
+            reports.setdefault("trace_controls", {})[control+"_"+load] = dict(
+                F4_C=top, power_W=power, max_error_K=float(abs(actual-10.-gradient*x[:, 2]).max()))
     return reports
 
 

@@ -102,3 +102,100 @@ def test_ther3_separate_convection_skin_keeps_flux_on_volume_faces():
         assert rows[load]["max_profile_K"] > 1.e-3
         assert rows[load]["affine_max_profile_K"] < 1.e-9
         assert rows[load]["affine_power_W"] == pytest.approx(power, rel=0., abs=1.e-9)
+
+
+@pytest.mark.parametrize("skin", [[[4, 5, 7], [4, 7, 6]], [[4, 5, 6], [5, 7, 6]]])
+@pytest.mark.parametrize("film", [False, True])
+def test_skin_must_share_the_trace_not_just_the_four_corner_ids(skin, film):
+    import ufl
+
+    xyz = np.array([[x, y, z] for z in (0., 1.) for y in (0., 1.) for x in (0., 1.)])
+    solid = patch(xyz, [list(range(8))], "hexahedron")
+    top = patch(xyz, skin, "triangle")
+    terms = [(solid, operators.conduction_operator(solid, 1.), None)]
+    if film:
+        terms.append((top, operators.robin_operator(top, 1., measure=ufl.dx),
+                      operators.robin_source_vector(top, 1., 2., measure=ufl.dx)))
+    else:
+        terms.append((top, None, operators.source_vector(1., top)))
+    data = dict(coordinates=xyz, prescribed=dict.fromkeys(range(4), 0.))
+    with pytest.raises(ValueError, match="AFM-BLOCK-TRACE"):
+        problems.solve_nodal_blocks(terms, **data)
+    assert not any(np.any(t.value.x.array) for t in (solid, top))
+    old, _, residual = problems.solve_nodal_blocks(terms, **data, interface="vertices_only")
+    assert residual < 1.e-12  # A converged, nonconforming negative control.
+    low, high = (16/23, 28/23) if film else (2/3, 4/3)
+    np.testing.assert_allclose(sorted(old[4:]), [low, low, high, high], atol=1.e-12, rtol=0.)
+    # Two load blocks on the same face must not duplicate the constraint.
+    values, reactions, error = problems.solve_nodal_blocks(terms, **data, interface="affine")
+    np.testing.assert_allclose(values, xyz[:, 2], rtol=0., atol=1.e-12)
+    np.testing.assert_allclose(reactions[:4], -.25, rtol=0., atol=1.e-12)
+    assert error < 1.e-12
+    values, _, _ = problems.solve_nodal_blocks(terms + terms[-1:], **data, interface="affine")
+    np.testing.assert_allclose(values[4:], 4/3 if film else 2., rtol=0., atol=1.e-12)
+
+
+def test_affine_trace_lifts_values_and_accounts_for_support_force():
+    # Non-parallelogram: diagonal averages differ for T = 1 + x.
+    pts = np.array([[x, y, z] for z in (0., 1.) for x, y in
+                    ((0., 0.), (2., 0.), (0., 1.), (1., 1.))])
+    vol = patch(pts, [list(range(8))], "hexahedron")
+    skin = patch(pts, [[4, 5, 7], [4, 7, 6]], "triangle")
+    terms = [(vol, operators.conduction_operator(vol, 1.), None),
+             (skin, None, operators.source_vector(1., skin))]
+    target = 1 + pts[:, 0]
+    fixed = dict(enumerate(target))
+    del fixed[7]
+    values, reactions, error = problems.solve_nodal_blocks(
+        terms, coordinates=pts, prescribed=fixed, interface="affine")
+    np.testing.assert_allclose(values, target, atol=1.e-12, rtol=0.)
+    assert -sum(reactions) == pytest.approx(1.5, abs=1.e-12)
+    assert error < 1.e-12
+    fixed[7] = target[7] + 1.
+    with pytest.raises(ValueError, match="AFM-BLOCK-TRACE"):
+        problems.solve_nodal_blocks(terms, coordinates=pts, prescribed=fixed, interface="affine")
+    fixed[7] = target[7]
+    values, _, _ = problems.solve_nodal_blocks(
+        terms, coordinates=pts, prescribed=fixed, interface="affine")
+    np.testing.assert_array_equal(values, target)
+
+
+def test_warped_trace_does_not_become_a_planar_tie():
+    pts = np.array([[x, y, z] for z in (0., 1.) for y in (0., 1.) for x in (0., 1.)])
+    pts[-1, 2] += .01
+    vol = patch(pts, [list(range(8))], "hexahedron")
+    top = patch(pts, [[4, 5, 7], [4, 7, 6]], "triangle")
+    terms = [(vol, operators.conduction_operator(vol, 1.), None),
+             (top, None, operators.source_vector(1., top))]
+    with pytest.raises(ValueError, match="planar convex"):
+        problems.solve_nodal_blocks(terms, coordinates=pts, prescribed={0: 1.}, interface="affine")
+
+
+def test_quadrilateral_skin_over_tetrahedra_requires_explicit_transfer():
+    # Unit square split into two triangles, pyramid tip below the loaded area.
+    points = np.array([[0., 0., 1.], [1., 0., 1.], [0., 1., 1.], [1., 1., 1.], [.5, .5, 0.]])
+    solid = patch(points, [[0, 1, 2, 4], [1, 3, 2, 4]], "tetrahedron")
+    face = patch(points, [[0, 1, 2, 3]], "quadrilateral")
+    data = dict(coordinates=points, prescribed={4: 0.})
+    terms = [(solid, operators.conduction_operator(solid, 1.), None),
+             (face, None, operators.source_vector(2., face))]
+    with pytest.raises(ValueError, match="AFM-BLOCK-TRACE"):
+        problems.solve_nodal_blocks(terms, **data)
+    values, reaction, _ = problems.solve_nodal_blocks(terms, **data, interface="affine")
+    assert reaction[4] == pytest.approx(-2., abs=1.e-12)
+    assert values[0] + values[3] == pytest.approx(values[1] + values[2], abs=1.e-12)
+
+
+@pytest.mark.parametrize("load", ["flux", "convection", "source"])
+def test_common_trace_keeps_the_original_solid_and_recovers_independent_balance(load):
+    from validation.cast3m.conduction.case import mixed
+    from validation.portability.thermal_reference import probe
+
+    xyz, t, top, power, solve = mixed("ther3", load, 20., 2., True, False, affine=True)
+    ref = {k: row for k, _, row in probe(xyz, "full")}[load]
+    assert solve["converged"]
+    assert top == pytest.approx(ref["affine_F4_C"], rel=0., abs=1.e-9)
+    assert power == pytest.approx(ref["affine_power_W"], rel=0., abs=1.e-9)
+    if load != "source":
+        slope = .2 if load == "flux" else 15.
+        np.testing.assert_allclose(t, 10. + slope*xyz[:, 2], atol=1.e-9, rtol=0.)

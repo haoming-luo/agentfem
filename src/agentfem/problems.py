@@ -733,16 +733,18 @@ def solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance=1.
     Fields are updated only after equilibrium is verified.
 
     Serial real sparse direct solution. The caller supplies conforming
-    interfaces, including matching traces. Split quadrilateral volume faces
-    are rejected unless interface="vertices_only" is explicitly requested
-    for a nonconforming comparison. No proximity merge or mortar tie.
+    interfaces, including load skins. Split quadrilateral faces are
+    rejected by default. For linear blocks only, interface="affine"
+    restricts planar convex split faces to a common affine trace, changing
+    the approximation space. Choose "vertices_only" only for a deliberately
+    nonconforming comparison. No proximity merge or mortar tie.
 
     Alternatively, pass only operators.scalar_nodal_block objects. These
     include edge nodes. For a deliberately nonmatching quadrilateral vs
     triangle trace, interface="shared_nodes" ties only identical node IDs.
     """
     from .backends._conforming import solve_blocks
-    from .mesh.neighborhood import _split_quad_faces
+    from .mesh.neighborhood import _affine_trace_rows, _split_quad_faces
     from .mesh._quadratic import _check_traces
     from .operators._nodal_block import ScalarNodalBlock
     from .spaces import locate_input_nodes
@@ -763,9 +765,9 @@ def solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance=1.
         fixed[int(node)] = float(value)
     blocks = tuple(blocks)
     quadratic = any(isinstance(block, ScalarNodalBlock) for block in blocks)
-    comparison = "shared_nodes" if quadratic else "vertices_only"
-    if interface not in ("matching", comparison):
-        raise ValueError(f"Choose matching or {comparison} for the block interface.")
+    choices = ("matching", "shared_nodes") if quadratic else ("matching", "affine", "vertices_only")
+    if interface not in choices:
+        raise ValueError(f"Choose {' or '.join(choices)} for the block interface.")
     terms, updates = [], []
     covered = np.zeros(len(points), dtype=bool)
     for block in blocks:
@@ -810,16 +812,17 @@ def solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance=1.
     split = []
     if quadratic:
         split = _check_traces(blocks, matching=interface == "matching")
-    elif interface == "matching":
+    elif interface != "vertices_only":
         split = _split_quad_faces(function.function_space for function, _ in updates)
-    if split:
+    if split and interface == "matching":
         raise ValueError(
             f"AFM-BLOCK-TRACE: {len(split)} quadrilateral face(s) meet triangular "
             f"traces, starting at input nodes {split[0]}. Match the face diagonals; "
             "sharing corner values alone does not enforce continuity."
         )
+    trace = _affine_trace_rows(points, split) if split else None
     values, _, reactions, _, error = solve_blocks(
-        terms, len(points), fixed, residual_tolerance, check_constant_mode=True)
+        terms, len(points), fixed, residual_tolerance, check_constant_mode=True, trace=trace)
     for function, mapping in updates:
         function.x.array[:] = values[mapping]
     return values, reactions, error

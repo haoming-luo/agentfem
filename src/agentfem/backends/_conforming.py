@@ -30,7 +30,39 @@ def _vector(op):
         b.destroy()
 
 
-def solve_blocks(blocks, size, prescribed, tolerance, *, check_constant_mode=False):
+def _trace_solve(K, free, U, rhs, trace, tolerance):
+    """Exact homogeneous trace constraints after lifting prescribed values."""
+    from scipy.sparse import bmat
+
+    active = trace[:, free].getnnz(axis=1) > 0
+    dual = np.zeros_like(U)
+    lift_norm = 0.
+    if len(free):
+        A = K[free][:, free]
+        if active.any():
+            # Express both unknowns in field units. The same scale multiplies
+            # both constraint blocks; this is not a penalty.
+            rows = trace[active]
+            weights = abs(rows[:, free]) @ np.abs(A.diagonal())
+            C = rows.multiply(weights[:, None]).tocsr()
+            B = C[:, free]
+            system = bmat([[A, B.T], [B, None]], format="csc")
+            lift = -(C @ U)
+            lift_norm = np.linalg.norm(lift)
+            x = factorize(system).solve(np.concatenate((rhs, lift)))
+            U[free] = x[:len(free)]
+            dual = C.T @ x[len(free):]
+        else:
+            U[free] = factorize(A).solve(rhs)
+    # Include rows entirely prescribed by the caller. A reaction cannot
+    # repair incompatible Dirichlet data.
+    gap = np.abs(trace @ U)
+    if not np.all(gap <= tolerance * (abs(trace) @ np.abs(U))):
+        raise ValueError("AFM-BLOCK-TRACE: incompatible prescribed values or trace residual.")
+    return dual, lift_norm
+
+
+def solve_blocks(blocks, size, prescribed, tolerance, *, check_constant_mode=False, trace=None):
     """Identify DOFs by injection and lift strong conditions before factoring."""
     from scipy.sparse import coo_matrix, csr_matrix
 
@@ -67,11 +99,14 @@ def solve_blocks(blocks, size, prescribed, tolerance, *, check_constant_mode=Fal
     U = np.zeros(size)
     U[fixed] = list(prescribed.values())
     rhs = (F-K@U)[free]
-    if len(free):
+    dual = lift_norm = 0.
+    if trace is not None:
+        dual, lift_norm = _trace_solve(K, free, U, rhs, trace, tolerance)
+    elif len(free):
         U[free] = factorize(K[free][:, free]).solve(rhs)
     internal = K@U
-    residual = internal-F
-    scale = max(np.linalg.norm(rhs), np.linalg.norm(F), np.finfo(float).tiny)
+    residual = internal-F+dual
+    scale = max(np.linalg.norm(rhs), np.linalg.norm(F), lift_norm, np.finfo(float).tiny)
     error = float(np.linalg.norm(residual[free])/scale)
     if (not np.isfinite(U).all() or not np.isfinite(residual).all()
             or not np.isfinite(scale) or not np.isfinite(error) or error > tolerance):
