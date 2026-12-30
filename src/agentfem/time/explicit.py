@@ -432,7 +432,13 @@ def _prescribed_kinematics(prescribed, *, time, dt: float, stationary_dofs=()):
         elif hasattr(item, "bc"):
             bcs.append(item.bc)
         amplitude = getattr(item, "amplitude", None)
-        values = _prescribed_rates(amplitude, selected_time, dt)
+        if getattr(item, "explicit_rates", "centered") == "velocity_control":
+            values = (amplitude.velocity(selected_time - dt/2), 0.0,
+                      amplitude.velocity(selected_time))
+            if not np.isfinite(values).all():
+                raise ValueError("Prescribed kinematics must be finite.")
+        else:
+            values = _prescribed_rates(amplitude, selected_time, dt)
         selected = _owned_dirichlet_dofs(bcs)
         indices.append(selected)
         components.append(np.broadcast_to(values, (len(selected), 3)))

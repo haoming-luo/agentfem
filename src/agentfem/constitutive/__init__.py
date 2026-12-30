@@ -5,6 +5,7 @@
 
 from ._barlat_lian import BarlatLianPlasticity
 from ._hill48 import HillPointMaterial as Hill48Plasticity
+from .jaumann import JaumannPlaneStress
 from . import catalog
 from . import corotational
 from . import creep
@@ -272,6 +273,7 @@ from .._material_history import (
 )
 
 __all__ = [
+    "JaumannPlaneStress",
     "SmallStrainExplicitMaterial", "explicit_small_strain_j2",
     "CreepPlasticityMaterial",
     "CreepPlasticityState",

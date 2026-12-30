@@ -19,6 +19,7 @@ from petsc4py import PETSc
 from . import fields as field_api
 from . import interfaces as interface_api
 from .cohesive_path import MonotonicCohesivePath, damage_lengths, damage_weighted_mode_ii
+from ._normal_boundary import ExponentialNormalLaw, P1NormalBoundary, SegmentArrival
 from . import operators
 from .constitutive import hyperelasticity
 from .operators.core import OperatorForm
@@ -84,6 +85,9 @@ from ._dynamic_energy import DynamicEnergyLedger as DynamicEnergyLedger
 # while their implementation belongs to the backend-neutral evidence module.
 # The documentation builder reads this literal map without importing FEniCSx.
 _DOCUMENTED_REEXPORTS = {
+    "ExponentialNormalLaw": "_normal_boundary",
+    "P1NormalBoundary": "_normal_boundary",
+    "SegmentArrival": "_normal_boundary",
     "DynamicEnergyLedger": "_dynamic_energy",
     "CohesiveInterfaceTrace": "fracture_evidence",
     "DynamicFractureEvidenceBundle": "fracture_evidence",
@@ -5159,6 +5163,9 @@ def minimum_cell_nodal_spacing(domain) -> float:
 
 
 __all__ = [
+    "ExponentialNormalLaw",
+    "P1NormalBoundary",
+    "SegmentArrival",
     "MonotonicCohesivePath",
     "damage_lengths",
     "damage_weighted_mode_ii",

@@ -151,6 +151,9 @@ def explicit_dynamics(
     selected_state = (
         state if state is not None else state_api.second_order_state(target)
     )
+    from .operators import IncrementalResidual
+    if isinstance(residual, IncrementalResidual):
+        residual.validate_binding(selected_state, model, checkpoint)
     selected_mass = (
         model.lumped_mass(target) if mass is None else _explicit_inertia(mass, selected_state)
     )

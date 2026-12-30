@@ -127,7 +127,10 @@ from .poroelastic import Biot
 assemble_lumped_mass = lumped_mass
 assemble_lumped_operator = lumped_operator
 
+from ._incremental import IncrementalResidual
+
 __all__ = [
+    "IncrementalResidual",
     "scalar_nodal_block",
     "elastic_joint",
     "linear_shell_operator",

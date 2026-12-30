@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 _NAMES = frozenset("agentfem." + name for name in (
-    "_hex_native", "_hill_surface", "_body_pipeline", "_q1_native"))
+    "_hex_native", "_hill_surface", "_body_pipeline", "_q1_native", "_plane_triangle"))
 
 
 def _verify(prefix, package, version, path):

@@ -13,6 +13,11 @@ mode = os.environ.get('AGENTFEM_BUILD_NATIVE', '1')
 optional = mode != 'required'
 if mode != '0':
     extensions.append(Extension(
+        'agentfem._plane_triangle', ['src/agentfem/_plane_triangle.cpp'],
+        extra_compile_args=['/O2','/fp:strict'] if os.name == 'nt' else
+                           ['-std=c++17','-O3','-ffp-contract=off'], optional=optional,
+    ))
+    extensions.append(Extension(
         'agentfem._hill_surface', ['src/agentfem/_hill_surface.cpp'],
         extra_compile_args=['/O2','/fp:strict'] if os.name == 'nt' else
                            ['-std=c++17','-O3','-ffp-contract=off'], optional=optional,

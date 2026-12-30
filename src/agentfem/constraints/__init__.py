@@ -591,6 +591,13 @@ class TimeDependentDirichlet:
     amplitude: amplitudes.Amplitude
     name: str = "time_dependent_dirichlet"
     location: object | None = None
+    explicit_rates: str = "centered"
+
+    def __post_init__(self):
+        if self.explicit_rates not in ("centered", "velocity_control"):
+            raise ValueError("Use explicit_rates='centered' or 'velocity_control'.")
+        if self.explicit_rates == "velocity_control" and not self.amplitude.derivatives:
+            raise ValueError("Velocity control requires a declared displacement derivative.")
 
     @property
     def _time_binding(self):
@@ -615,6 +622,7 @@ class TimeDependentDirichlet:
         return {
             "name": self.name,
             "kind": "time_dependent_dirichlet",
+            **({"explicit_rates": self.explicit_rates} if self.explicit_rates != "centered" else {}),
             "location": getattr(self.location, "name", None),
             "amplitude": self.amplitude.summary(),
             "time_effects": self.time_effects,
@@ -907,8 +915,15 @@ def time_dependent_component_dirichlet(
     location=None,
     on=None,
     name: str = "time_dependent_dirichlet",
+    explicit_rates: str = "centered",
 ) -> TimeDependentDirichlet:
-    """Create a component-wise Dirichlet constraint driven by an amplitude."""
+    """Create a component-wise Dirichlet constraint driven by an amplitude.
+
+    Central differences normally differentiate displacement numerically.
+    With velocity_control use the declared velocity at half and full time
+    and zero the *algorithmic* acceleration on the driven DOFs. Do not
+    interpret this elimination convention as the physical support acceleration.
+    """
 
     selected_location = _select_location(location=location, on=on)
     selected_amplitude = amplitude if amplitude is not None else value
@@ -930,6 +945,7 @@ def time_dependent_component_dirichlet(
         amplitude=history,
         name=name,
         location=selected_location,
+        explicit_rates=explicit_rates,
     )
 
 

@@ -29,6 +29,7 @@ from ._bulk_viscosity import BulkViscosityResponse
 from .explicit_execution import ExplicitHexBodyKernel, ExplicitHexBodyOutput, ExplicitHexGeometry
 from .body_execution import explicit_hex_kernel
 from .native_material_execution import native_explicit_hex_kernel
+from .plane_triangle import PlaneStressTriangle
 
 if TYPE_CHECKING:
     from agentfem.mesh.quality import GeometryIdentity, MeshQualityReport
@@ -612,6 +613,7 @@ def simplex_cubic_quadrature(cell: str) -> dict[str, object]:
 
 
 __all__ = [
+    "PlaneStressTriangle",
     "quad8_displacement_element",
     "quad8_plate_element",
     "hex20_displacement_element",
