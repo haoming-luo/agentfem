@@ -1887,6 +1887,14 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `create_feedback_archive(path: str \| Path \| None = None, *, project: str \| Path \| None = None, destination: str \| Path \| None = None) -> dict[str, object]` | Create a portable local support archive without sending it. |
 | function | `submit_github_issue(path: str \| Path \| None = None, *, project: str \| Path \| None = None) -> dict[str, object]` | Submit a sanitized issue after an explicit ``--github`` user action. |
 
+## `agentfem.finite_volume`
+
+| Kind | Public object | Purpose |
+| --- | --- | --- |
+| function | `solve_diamond(points, cells, *, conductivity, source, boundary, vertex_temperatures = None)` | Solve div(k grad T) = source, constant isotropic k > 0. No JIT. |
+| function | `solve_mpfa(points, cells, *, conductivity, source, boundary, velocity = None)` | Solve div(K grad T - velocity T) = source on a conforming mesh. |
+| function | `solve_symmetric(points, cells, *, conductivity, source, boundary)` | Solve div(K grad T) = source at simplex centres. No JIT, serial float64. |
+
 ## `agentfem.forms`
 
 | Kind | Public object | Purpose |

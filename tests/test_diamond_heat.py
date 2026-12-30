@@ -1,0 +1,74 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Independent affine, conservation, sign, and mesh controls."""
+
+import numpy as np
+import pytest
+
+from agentfem.finite_volume import solve_diamond
+from validation.portability import verify_diamond_heat as verify
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [
+        verify.graded_square(),
+        verify.cube(2),
+        verify.sector(8, 3),
+    ],
+)
+def test_physical_flux_and_translation(grid):
+    p, cells = grid
+    d = p.shape[1]
+    gradient = np.arange(1.0, d + 1)
+    shift = np.arange(d) * 9.0 + 17.0
+    k = 3.5
+
+    def boundary(x, normal):
+        anchor = normal[:, 0] < -0.1
+        return np.where(anchor, "temperature", "flux"), np.where(
+            anchor, 2.0 + (x - shift) @ gradient, -k * normal @ gradient
+        )
+
+    result = solve_diamond(p + shift, cells, conductivity=k, source=0.0, boundary=boundary)
+    np.testing.assert_allclose(
+        result.values, 2.0 + p[cells].mean(axis=1) @ gradient, atol=1.0e-10, rtol=0.0
+    )
+    np.testing.assert_allclose(result.vertex_values, 2.0 + p @ gradient, atol=1.0e-10, rtol=0.0)
+    np.testing.assert_allclose(result.outward_heat.sum(axis=1), 0.0, atol=1.0e-11)
+
+
+def test_conservation_with_generation():
+    p, cells = verify.graded_square()
+    result = solve_diamond(
+        p, cells, conductivity=6.0, source=-3.0, boundary=lambda x, n: ("temperature", 2.0)
+    )
+    np.testing.assert_allclose(result.outward_heat.sum(axis=1), 3.0 * result.volumes, atol=1.0e-12)
+    face_ids = result.cell_faces.ravel()
+    rate = np.bincount(face_ids, result.outward_heat.ravel())
+    np.testing.assert_array_equal(rate[np.bincount(face_ids) == 2], 0.0)
+    assert rate.sum() == pytest.approx(3.0)
+    assert result.values.min() > 2.0
+
+
+def test_unanchored_and_warped_mesh_rejected():
+    p, cells = verify.sector(5, 3)
+    with pytest.raises(ValueError, match="prescribed temperature"):
+        solve_diamond(p, cells, conductivity=1.0, source=0.0, boundary=lambda x, n: ("flux", 0.0))
+    p[-1, 2] += 0.1
+    with pytest.raises(ValueError, match="planar faces"):
+        solve_diamond(
+            p, cells, conductivity=1.0, source=0.0, boundary=lambda x, n: ("temperature", 0.0)
+        )
+
+
+def test_full_refinement_sequences():
+    cases = verify.run()
+    assert len(cases) == 5 and all(row["passed"] for row in cases.values())
+
+
+def test_continuous_projection_not_point_regression():
+    h = 10.0 ** (-np.arange(4.0))
+    y = np.array([0.0, -1.0, -3.0, -5.0])
+    assert verify.pomi_order(h, 10.0**y) == pytest.approx(47 / 27)
