@@ -70,10 +70,13 @@ def _affine_trace_rows(points, faces):
     for face in faces:
         a, b, c, d = np.asarray(points[list(face)], dtype=float)
         diagonals = np.column_stack((d-a, b-c))
-        (t, s), _, rank, _ = np.linalg.lstsq(diagonals, b-a, rcond=None)
+        (t, s), _, rank, sv = np.linalg.lstsq(diagonals, b-a, rcond=None)
         gap = np.linalg.norm(diagonals @ [t, s] - (b-a))
-        if (rank != 2 or not (0 < t < 1 and 0 < s < 1)
-                or gap > 128*np.finfo(float).eps*np.linalg.norm(diagonals)):
+        # A collinear corner can round just inside (0, 1). Resolve each
+        # endpoint relative to the conditioning of the diagonal solve.
+        resolution = 128*np.finfo(float).eps*sv[0]
+        if (rank != 2 or min(t, 1-t, s, 1-s)*sv[-1] <= resolution
+                or gap > resolution):
             raise ValueError(f"AFM-BLOCK-TRACE: expected a planar convex face at {face}.")
         # A surface and a volume may describe the same face in different orders.
         rows[tuple(sorted(face))] = (face, (1-t, s-1, -s, t))

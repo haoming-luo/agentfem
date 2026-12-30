@@ -36,6 +36,7 @@ def _trace_solve(K, free, U, rhs, trace, tolerance):
 
     active = trace[:, free].getnnz(axis=1) > 0
     dual = np.zeros_like(U)
+    multiplier = np.zeros(len(active))
     lift_norm = 0.
     if len(free):
         A = K[free][:, free]
@@ -51,13 +52,21 @@ def _trace_solve(K, free, U, rhs, trace, tolerance):
             lift_norm = np.linalg.norm(lift)
             x = factorize(system).solve(np.concatenate((rhs, lift)))
             U[free] = x[:len(free)]
-            dual = C.T @ x[len(free):]
+            multiplier[active] = x[len(free):]
+            dual = C.T @ multiplier[active]
         else:
             U[free] = factorize(A).solve(rhs)
     # Include rows entirely prescribed by the caller. A reaction cannot
     # repair incompatible Dirichlet data.
-    gap = np.abs(trace @ U)
-    if not np.all(gap <= tolerance * (abs(trace) @ np.abs(U))):
+    # A shared temperature offset must not loosen the relative test.
+    # Only roundoff scales with absolute values. Scaled multipliers also
+    # carry field units when a loaded face is constrained to zero.
+    corners = U[trace.indices]
+    starts = trace.indptr[:-1]
+    span = np.maximum.reduceat(corners, starts) - np.minimum.reduceat(corners, starts)
+    roundoff = 32*np.finfo(float).eps*(abs(trace) @ np.abs(U) + np.abs(multiplier))
+    bound = roundoff + tolerance * np.where(active, span, 0.)
+    if not np.all(np.isfinite(bound) & (np.abs(trace @ U) <= bound)):
         raise ValueError("AFM-BLOCK-TRACE: incompatible prescribed values or trace residual.")
     return dual, lift_norm
 

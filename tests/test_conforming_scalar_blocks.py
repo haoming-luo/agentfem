@@ -135,6 +135,25 @@ def test_skin_must_share_the_trace_not_just_the_four_corner_ids(skin, film):
     np.testing.assert_allclose(values[4:], 4/3 if film else 2., rtol=0., atol=1.e-12)
 
 
+def test_constrained_zero_and_incompatible_shifted_face():
+    pts = np.array([[x, y, z] for z in (0., 1.) for y in (0., 1.) for x in (0., 1.)])
+    vol = patch(pts, [list(range(8))], "hexahedron")
+    skin = patch(pts, [[4, 5, 7], [4, 7, 6]], "triangle")
+    terms = [(vol, operators.conduction_operator(vol, 1.), None),
+             (skin, None, operators.source_vector(1., skin))]
+    fixed = {i: 0. for i in range(8) if i != 4}
+    t, r, error = problems.solve_nodal_blocks(
+        terms, coordinates=pts, prescribed=fixed, interface="affine")
+    np.testing.assert_allclose(t, 0., rtol=0., atol=1.e-14)
+    assert r.sum() == pytest.approx(-1., abs=1.e-13)
+    assert error < 1.e-13
+    for offset in (0., 1.e8):
+        fixed = dict.fromkeys(range(8), offset)
+        fixed[7] += .1
+        with pytest.raises(ValueError, match="AFM-BLOCK-TRACE"):
+            problems.solve_nodal_blocks(terms, coordinates=pts, prescribed=fixed, interface="affine")
+
+
 def test_affine_trace_lifts_values_and_accounts_for_support_force():
     # Non-parallelogram: diagonal averages differ for T = 1 + x.
     pts = np.array([[x, y, z] for z in (0., 1.) for x, y in
@@ -160,9 +179,10 @@ def test_affine_trace_lifts_values_and_accounts_for_support_force():
     np.testing.assert_array_equal(values, target)
 
 
-def test_warped_trace_does_not_become_a_planar_tie():
+@pytest.mark.parametrize("corner", [(1., 1., 1.01), (.5, .5, 1.), (.1, .9, 1.)])
+def test_warped_or_degenerate_trace_does_not_become_a_planar_tie(corner):
     pts = np.array([[x, y, z] for z in (0., 1.) for y in (0., 1.) for x in (0., 1.)])
-    pts[-1, 2] += .01
+    pts[-1] = corner
     vol = patch(pts, [list(range(8))], "hexahedron")
     top = patch(pts, [[4, 5, 7], [4, 7, 6]], "triangle")
     terms = [(vol, operators.conduction_operator(vol, 1.), None),
