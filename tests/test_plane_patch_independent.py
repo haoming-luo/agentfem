@@ -68,6 +68,17 @@ def test_mixed_si_units_reuse_and_refresh(degree):
         assert prepared.closed
 
 
+def test_cancelling_row_must_be_at_roundoff_not_merely_small_relative_to_other_rows():
+    from agentfem._linear_roundoff import row_roundoff
+    rhs = np.zeros(2)
+    action = np.array([2.e5, 1.e-6])
+    sizes = np.array([4, 4])
+    assert row_roundoff(np.array([4.e-11, 0.]), rhs, action, sizes) < 1.e-15
+    for wrong in (np.array([4.e-11, 1.e-17]), np.array([np.nan, 0.])):
+        assert np.isinf(row_roundoff(wrong, rhs, action, sizes))
+    assert np.isinf(row_roundoff(np.array([1.e-25, 0.]), rhs, rhs, sizes))
+
+
 def test_quadratic_patch_with_finite_bulk_compliance():
     # Length in m, stresses in MPa. The traction field is self-equilibrated.
     length, young, nu, p, k = 100., 2.e5, .485, .1, .0002

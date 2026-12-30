@@ -176,8 +176,19 @@ the locked displacement field. Separately, with SI units the pressure
 block has tiny entries relative to the elastic block. Unscaled direct
 solves could reject a well-posed mixed system. Default mixed LU now solves
 `D A D y = D b`, `x = D y`, with `Dᵢ = 1/√|Aᵢᵢ|`. Both original and scaled
-relative residuals must be at most 1e−9. No pressure pin, fitted bulk
+relative residuals are checked at 1e−9. No pressure pin, fitted bulk
 modulus or automatic element substitution.
+
+**Additional cancellation regression.** For a unit right triangle with
+prescribed displacement and no external force, the free mechanical RHS
+cancels while its internal terms are of order 10⁵. For imposed vertical
+strain −2a, zero horizontal stress requires pressure `2a E / (3 (1 − ν))`.
+A residual divided by the tiny lifted load alone can reject this solution.
+PETSc first reuses the existing factors for one correction. If the physical
+load-relative check still fails, both backends require every row to fit
+the [LAPACK roundoff bound](https://www.netlib.org/lapack/double/dgerfs.f)
+`(row entries + 1) ε (|A| |x| + |b|)`. The scaled check remains mandatory.
+This additional control postdates the 60397fe1 receipts.
 
 ## Installed comparison at 60397fe1
 

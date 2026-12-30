@@ -263,12 +263,19 @@ class PreparedSerialLinear:
             x[free] = self.factor.solve(lifted)
         else:
             lifted = T.T @ rhs
-            correction = T @ self.factor.solve(lifted)
+            reduced = self.factor.solve(lifted)
+            correction = T @ reduced
             x += correction
         residual = self.matrix @ x - b
         # Project before subtracting. Opposite face loads can cancel down
         # to roundoff; test the reduced equation against its own RHS.
         defect = residual[free] if T is None else T.T @ (self.matrix @ correction) - lifted
+        if isinstance(self.factor, EquilibratedLU) and T is None and x[self.fixed].any():
+            # Check the actual reduced equation. Including the prescribed
+            # terms a second time can swamp a small lifted load.
+            trial = x.copy()
+            trial[self.fixed] = 0.
+            defect = (self.matrix @ trial)[free] - lifted
         norm = residual_norm(defect)
         scale = max(residual_norm(lifted), np.finfo(float).tiny)
         relative = norm / scale if np.isfinite(scale) else np.inf
@@ -279,6 +286,11 @@ class PreparedSerialLinear:
             balanced = residual_norm(d * defect) / max(weighted, np.finfo(float).tiny)
             if not np.isfinite(weighted) or not balanced <= 1.e-9:
                 raise RuntimeError("AFM-SERIAL-RESIDUAL: mixed solution failed the scaled residual check.")
+            if relative > 1.e-9 and np.isfinite(relative):
+                from .._linear_roundoff import row_roundoff
+                A = (self.matrix[free][:, free] if T is None else T.T @ self.matrix @ T).tocsr()
+                action = abs(A) @ abs(x[free] if T is None else reduced)
+                relative = row_roundoff(defect, lifted, action, np.diff(A.indptr))
             relative = max(relative, balanced)
         if not np.isfinite(x).all() or not np.isfinite(residual).all() or not relative <= 1e-9:
             raise RuntimeError("AFM-SERIAL-RESIDUAL: sparse solution failed the free residual check.")

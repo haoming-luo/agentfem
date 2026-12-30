@@ -183,6 +183,36 @@ def mixed_plane(nu, degree, *, n=10, alternate=True, hydrostatic=True):
     return dict(uy_m=uy, peak_Pa=peak, minimum_Pa=float(mean.min()), errors=errors)
 
 
+def prescribed_triangle(nu):
+    """Zero applied load, nonzero essential data: free force terms cancel."""
+    from agentfem import constraints, constitutive, fields, forms, mesh, operators, problems, results, studies
+    from dolfinx import fem
+    from mpi4py import MPI
+
+    domain = mesh.from_arrays(cells=[[0, 1, 2]], coordinates=[[0., 0.], [1., 0.], [0., 1.]],
+                              cell_type="triangle", comm=MPI.COMM_SELF)
+    a, young = 1.e-6, 2.e11
+    pair = fields.displacement_pressure(domain, displacement_degree=1,
+                                        pressure_degree=1, pressure_family="CG")
+    u = pair.displacement
+    material = constitutive.isotropic_elastic(young=young, poisson=nu, density=1.)
+    study = studies.static_solid(dimension=2, assumption="plane_strain")
+    k = operators.mixed_elastic_stiffness(pair, material, study=study)
+    bcs = [constraints.fixed(u, components=0, on=lambda z: np.isclose(z[0], 0.), value=a),
+           constraints.fixed(u, components=1, on=lambda z: np.isclose(z[1], 0.)),
+           constraints.fixed(u, components=1, on=lambda z: np.isclose(z[1], 1.), value=-2*a)]
+    f = operators.from_ufl(forms.body_load_form(fem.Constant(domain, np.zeros(2)), u.test), name="F")
+    result = problems.linear_system(k, f, unknown=pair, constraints=bcs).solve_result()
+    xy, U = results.nodal_values(result.field("U"))
+    _, P = results.nodal_values(result.field("P"))
+    # sigma_xx = 0 and eps_yy = -2a in plane strain.
+    exact = a * np.column_stack((1 + 2*nu/(1-nu)*xy[:, 0], -2*xy[:, 1]))
+    target = 2*a*young/(3*(1-nu))
+    np.testing.assert_allclose(U, exact, atol=1.e-18, rtol=1.e-10)
+    np.testing.assert_allclose(P, target, atol=1.e-8, rtol=1.e-10)
+    return dict(max_du_m=float(abs(U-exact).max()), max_dp_Pa=float(abs(P-target).max()))
+
+
 def mixed_controls():
     checks = {}
     for nu in (.485, .4999):
@@ -219,5 +249,6 @@ if __name__ == "__main__":
     report = dict(mode=mode, ther3=heat(), testICT3=plane(.485), limitT3=plane(.4999),
                   alternating=dict(testICT3=plane(.485, alternate=True), limitT3=plane(.4999, alternate=True)))
     report["mixed"] = mixed_controls()
+    report["prescribed"] = {str(nu): prescribed_triangle(nu) for nu in (.485, .4999, .499999)}
     Path(output).write_text(json.dumps(report, allow_nan=False, indent=2) + "\n", encoding="utf-8")
     print(report["ther3"]["full"], report["testICT3"], report["limitT3"])

@@ -864,7 +864,7 @@ class PreparedLinearProblem:
     def _solve_equilibrated(self, rhs, solution):
         d = self._scale
         work = rhs.duplicate()
-        trial = None
+        trial = correction = None
         try:
             trial = solution.duplicate()
             work.pointwiseMult(d, rhs)
@@ -877,6 +877,23 @@ class PreparedLinearProblem:
             work.axpy(-1., rhs)
             norm = rhs.norm()
             physical = work.norm() / max(norm, np.finfo(float).tiny)
+            if physical > 1.e-9 and isfinite(physical):
+                # With cancelling displacement loads even the pressure
+                # compliance may dominate the RHS. Refine once with the
+                # existing factors, then recompute both residuals from A.
+                correction = trial.duplicate()
+                work.pointwiseMult(d, work)
+                self.ksp.solve(work, correction)
+                if self.ksp.getConvergedReason() <= 0:
+                    return
+                correction.pointwiseMult(d, correction)
+                trial.axpy(-1., correction)
+                self.matrix.mult(trial, work)
+                work.axpy(-1., rhs)
+                physical = work.norm() / max(norm, np.finfo(float).tiny)
+                if physical > 1.e-9 and isfinite(physical):
+                    from ._linear_roundoff import distributed_roundoff
+                    physical = distributed_roundoff(self.matrix, trial, rhs, work)
             work.pointwiseMult(d, work)
             balanced = work.norm() / max(scale, np.finfo(float).tiny)
             if not (isfinite(scale) and isfinite(norm) and physical <= 1.e-9 and balanced <= 1.e-9):
@@ -886,6 +903,8 @@ class PreparedLinearProblem:
             work.destroy()
             if trial is not None:
                 trial.destroy()
+            if correction is not None:
+                correction.destroy()
 
     def solve(self):
         """Assemble the current right-hand side and reuse the prepared solve."""
