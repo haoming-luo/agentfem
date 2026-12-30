@@ -122,4 +122,6 @@ if ($Candidate -and !$CleanHost) {
         & $python -E -s "$controls\verify_$probe.py" windows "$Root\$probe.json"
         if ($LASTEXITCODE) { throw "Installed comparison failed: $probe" }
     }
+    & $python -E -s "$controls\check_mixed_fields.py" windows "$Root\mixed-fields.npz"
+    if ($LASTEXITCODE) { throw 'Mixed-field capture failed.' }
 }

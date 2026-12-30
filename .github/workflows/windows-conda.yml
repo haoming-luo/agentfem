@@ -227,7 +227,9 @@ jobs:
         if: always()
         with:
           name: conda-evidence-${{ matrix.channel }}
-          path: D:/audit/*.json
+          path: |
+            D:/audit/*.json
+            D:/audit/mixed-fields.npz
           if-no-files-found: warn
           retention-days: 7
 

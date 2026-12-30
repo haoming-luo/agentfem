@@ -13,6 +13,31 @@ from tools.verify_portable_results import compare_catalogs, compare_operators
 from validation.portability.verify_stiffness import required_patches
 
 
+def test_mixed_comparison_rejects_common_wrong_answers_and_individual_drift():
+    from copy import deepcopy
+    from validation.portability.compare_mixed_patches import compare
+
+    folder = Path(__file__).resolve().parents[1] / "validation/cast3m/evidence/2026-12-30"
+    receipt = json.loads((folder / "mixed-plane-installed.json").read_text(encoding="utf-8"))
+    baseline = receipt["macos_arm64_petsc_readings"]
+    assert not any(compare([baseline, baseline]).values())
+    row = deepcopy(baseline)
+    row["alternating"]["limitT3"]["peak_Pa"] = -100000.
+    with pytest.raises(ValueError, match="physical verdict"):
+        compare([row, row])
+    row = deepcopy(baseline)
+    row["mixed"]["0.499999"]["refinement"]["P2_P1"]["40"]["peak_Pa"] += .02
+    with pytest.raises(ValueError, match="mean_Pa spread"):
+        compare([baseline, row])
+    row = deepcopy(baseline)
+    row["ther3"]["surf"]["convection"]["installed_W"] = 4500.
+    with pytest.raises(ValueError, match="power control"):
+        compare([row, row])
+    row["ther3"]["surf"]["convection"]["installed_W"] = float("nan")
+    with pytest.raises(ValueError, match="Invalid reading"):
+        compare([baseline, row])
+
+
 def test_form_pack_comparison_uses_physical_keys_not_platform_names(tmp_path):
     a, b = tmp_path / "mac", tmp_path / "windows"
     for root, suffix in ((a, ".so"), (b, ".pyd")):

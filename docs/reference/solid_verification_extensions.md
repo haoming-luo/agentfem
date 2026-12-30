@@ -26,13 +26,12 @@ and all displacement-only models remain unchanged.
 
 ```python
 up = model.field(fields.displacement_pressure(
-    domain, displacement_degree=1, pressure_degree=1, pressure_family="CG"))
+    domain, displacement_degree=2, pressure_degree=1, pressure_family="CG"))
 u = up.displacement
 # Apply model.fix(u, ...) and surface or body loads before solving.
 K = operators.mixed_elastic_stiffness(up, material, study=model.study)
 problem = problems.linear_system(K, model.external_force(u), unknown=up,
-                                 constraints=model.constraints,
-                                 solver_options=solvers.direct_solver(package="mumps"))
+                                 constraints=model.constraints)
 result = problem.solve_result()
 U, P = result.field("U"), result.field("P")
 results.write_result_fields(result, "fields.xdmf")
@@ -47,6 +46,16 @@ and centroid mass rules give this difference exactly. This is local pressure
 projection stabilization (see [Dohrmann & Bochev](https://doi.org/10.1002/fld.752)).
 For P2/P1 use Taylor–Hood without this correction. Do not recover mixed
 pressure by differentiating displacement.
+
+Start with P2/P1 when accuracy near incompressibility matters. To keep linear
+displacements, change only `displacement_degree` to 1. In either case, the
+default direct solve balances the displacement and pressure units by scaling
+the rows and columns together, then checks the residual in both systems.
+This scaling changes neither the weak form nor the material. It cannot cure
+locking in a displacement-only triangle. For a specific solver, pass e.g.
+`solver_options=solvers.direct_solver(package="mumps")`; the requested
+backend must be available. The finite-bulk formulation does not cover
+exact incompressibility (ν = 0.5).
 
 For displacement-only **straight T6** and **affine nodal Q8**, select
 `operators.elastic_stiffness(u, material, study=model.study, mean_dilatation="in_plane")`.

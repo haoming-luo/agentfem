@@ -1,6 +1,6 @@
 # Three installed checks: why reproducible results still fail
 
-Numerical revision `888f2f0256a1290a48ed955f838b262869bedd8a` · [machine-readable measurements](../evidence/2026-12-30/installed-patches.json).
+Current [mixed and cross-platform checks](../evidence/2026-12-30/mixed-plane-installed.json) · [baseline measurements](../evidence/2026-12-30/installed-patches.json).
 The comparisons below use [pinned CEA inputs and sources](https://github.com/cast3m/cast3m/tree/66c53ced90cd00ae9cda59f99693a7b8d7daca39).
 They do **not** substitute a Cast3M binary run. No current Cast3M result file was available for these problems.
 
@@ -142,11 +142,68 @@ For this affine linear plane-strain triangle only, the ICT3 volumetric
 B-bar correction is zero: the constant gradient equals its element mean
 (`rigi2`, `sigma1`, `bbcal2`, `bmatst`, `bbar`, branch 691).
 Changing diagonal orientation changes locking and oscillations, not the
-target. These additional surface and alternating-grid controls were
-replayed on installed macOS and Linux wheels. The Mac no-JIT run is not
-a Windows run. The Windows evidence below predates these controls.
+target. The following comparison includes both grid orientations and
+the reconstructed thermal surface on all three platforms.
 
-## What ran on each system
+## Mixed plane strain on the reconstructed grid
+
+At ν = 0.4999 the corner and signed mean targets are 14.999 μm and −100 kPa.
+Hold the alternating 10 × 10 grid, supports, traction, elastic constants
+and both thresholds fixed. Change only the interpolation:
+
+| Approximation | Corner μm (error) | Signed peak kPa (error) |
+| --- | ---: | ---: |
+| Displacement T3 | 2.813769 (81.24%) | +324.5606 (424.56%) |
+| P1/P1 with local pressure projection | 14.862889 (0.907%) | −99.0790 (0.921%) |
+| Taylor–Hood P2/P1 | 14.980500 (0.123%) | −99.9711 (0.0289%) |
+
+The mixed fields use compression-positive pressure, so the signed peak is
+`max(-P)`, not an absolute maximum or a gradient recovered from displacement.
+Both mixed runs pass. **Neither is a passing result for the original T3.**
+See [how to select a mixed pair](../../../docs/reference/solid_verification_extensions.md#plane-strain-close-to-incompressibility)
+and the [mixed elasticity formulation](https://ferrite-fem.github.io/Ferrite.jl/stable/tutorials/incompressible_elasticity/).
+
+With only the deviatoric load, the exact field is
+`u = (p β/G) ((y² − x²)/2, xy)`, with zero pressure. It satisfies both
+restraints at finite bulk modulus. At ν = 0.485 and 0.4999 the quadratic
+solution must match every displacement to 1e−13 m and pressure to 1e−4 Pa.
+For the full load at ν = 0.4999 and 0.499999, refine 5 → 10 → 20 → 40:
+P1/P1 must reduce both errors at each refinement and the last two P2/P1
+readings must agree to 1e−6 relative. These are extra tests, not CEA gates.
+
+Two mechanisms matter. Independent constant-strain assembly reproduces
+the locked displacement field. Separately, with SI units the pressure
+block has tiny entries relative to the elastic block. Unscaled direct
+solves could reject a well-posed mixed system. Default mixed LU now solves
+`D A D y = D b`, `x = D y`, with `Dᵢ = 1/√|Aᵢᵢ|`. Both original and scaled
+relative residuals must be at most 1e−9. No pressure pin, fitted bulk
+modulus or automatic element substitution.
+
+## Installed comparison at 60397fe1
+
+The [native Windows workflow](https://github.com/haoming-luo/agentfem/actions/runs/52686961512)
+used one candidate with two dependency channels. Both ordinary installs ran
+seven templates and the same operator, thermal, modal and plane-strain probes
+as the two PETSc wheels on macOS and Linux. macOS additionally ran without JIT.
+The [receipts](../evidence/2026-12-30/mixed-plane-installed.json) record the
+package identities, controls and the scope of this comparison. The largest
+spread over the five reports was 1.99e−15 m for corner displacement and
+7.85e−6 Pa for the signed stress readings (rounded up). All nine solid
+frequencies agree within 5.89e−11 Hz; the six theoretical verdicts are unchanged.
+
+The [earlier Windows failure](https://github.com/haoming-luo/agentfem/actions/runs/52685036118)
+reported an element mismatch without its key. A separate Linux replay varied
+OpenBLAS dispatch and reproduced the mismatch for nodal Hex20. Tiny differences
+in the custom basis straddle a [Basix hash truncation boundary](https://github.com/FEniCS/basix/blob/v0.11.0/cpp/basix/finite-element.cpp#L1668-L1707).
+Keep the [DOLFINx identity check](https://github.com/FEniCS/dolfinx/blob/v0.11.0/cpp/dolfinx/fem/utils.h#L461-L475).
+For this specific mismatch on coefficient-free bilinear forms, assemble
+in the same serendipity space with edge moments, then transform the full
+matrix back to nodal coordinates before imposing any constraints. The
+new Windows runs matched the nodal hashes directly; only the separate
+Linux replay exercised this recovery. It does not prove which element
+failed in the original job.
+
+## Earlier comparison at 888f2f02
 
 The [Windows candidate job](https://github.com/haoming-luo/agentfem/actions/runs/52666006265)
 installed the native Python 3.13 Conda build. macOS arm64 and Linux x86-64
@@ -187,10 +244,26 @@ python -E -s validation/portability/verify_brick_modes.py petsc brick_modes.json
 python -I validation/cast3m/diagnostics/dyna8/solid.py brick_modes.json --enrich
 ```
 
-Use `verify_brick_modes.py --compare` with two or more such reports.
+Use `verify_brick_modes.py --compare` with two or more modal reports.
+Pass the paths of the mixed reports to `validation/portability/compare_mixed_patches.py`
+to check all pairs in physical units, including the expected T3 failures.
 The triangle control checks each displacement to 1e−13 m and each
 signed cell stress to 0.01 Pa against a separate solve. The thermal
 control compares every temperature to 1e−9 K and the actual signed
 power to 1e−9 W. The brick control checks each pole to 1e−9 relative,
 the band order, end displacement direction and density scaling.
 These are numerical parity tolerances, **not** new physical gates.
+
+For a separate full-field comparison, write the baseline once. Copy its NPZ
+to the comparison machine. Use a new output path per run.
+
+```sh
+python -E -s validation/portability/check_mixed_fields.py petsc reference.npz
+mpiexec -n 2 python -E -s validation/portability/check_mixed_fields.py petsc two.npz --reference reference.npz
+```
+
+On macOS and Linux, 1/2/4 ranks reproduced the 4,098 nodal values (six
+field pairs) within 1.78e−15 m and 5.22e−5 Pa of macOS single rank.
+The additional macOS no-JIT check used one rank. Windows CI checked the
+corner, pressure extrema, refinement and exact-solution controls, not
+these complete nodal arrays.
