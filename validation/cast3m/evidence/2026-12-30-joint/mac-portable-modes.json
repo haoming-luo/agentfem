@@ -1,0 +1,158 @@
+{
+  "route": "emulate",
+  "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+  "wheel_sha256": "12d20e5d7fc7a4300c012806ac246331fbcd152e2b4e7d5528f4fcece8e4ee86",
+  "pack_sha256": "d5c3d39c8dfc608657b6982560d70f10b236c8f08ee70a0849ac16b87ebd666e",
+  "keys": 669,
+  "projects": {
+    "r16-vibr11": {
+      "case_sha256": "cf30384bae7eacc204c2bff3024875a653ff54af0c75f565bd18e03968ced129",
+      "manifest_sha256": "502126f01f1996057f5bb01cce3c47abdef11fea8b3145d5cbf920bea9babfb6",
+      "exit": 0,
+      "path": "vibr11/outputs/r16-vibr11/nominalbase/result.json",
+      "sha256": "980148a6f456b9b00d6f571909c513667a1627fe6ef9604a7c93fbb925c4e37f",
+      "accepted": true,
+      "passed": 3,
+      "claims": 3,
+      "identifier": "sha256:7cc1aec3de4819d87d48334a290b832aab8f9b12a2f1eca265f79568e481694d",
+      "input_deltas": [
+        "/fingerprint",
+        "/record/modal_executable_identity/fingerprint",
+        "/record/modal_executable_identity/record/operators/mass/constants",
+        "/record/modal_executable_identity/record/operators/mass/ufl_signature",
+        "/record/modal_executable_identity/record/operators/stiffness/constants",
+        "/record/modal_executable_identity/record/operators/stiffness/ufl_signature"
+      ],
+      "reference_sha256": "82280d180d57e1441126e88a93597ad3bfec8409b26f32760b346de9750de7f2",
+      "solver": "scipy.sparse.linalg.eigsh",
+      "free_dofs": 30720,
+      "target_hz": 300.0,
+      "frequencies_hz": [
+        549.2502642071998,
+        549.2502642077835,
+        595.833553871798,
+        595.8335538734802,
+        604.1320073701236,
+        604.1320073723688
+      ],
+      "waves": [
+        6,
+        6,
+        5,
+        5,
+        7,
+        7
+      ],
+      "max_residual": 1.9672829959096803e-10,
+      "mass_orthogonality": 4.218847493575595e-15,
+      "stiffness_diagonalization": 1.0339615465147129e-11,
+      "max_frequency_delta_hz": 1.5733121472294442e-09,
+      "max_principal_angles_rad": {
+        "radial": 2.4994562101289267e-10,
+        "U": 2.475701057720931e-10,
+        "shapes": 2.456650665408913e-10
+      }
+    },
+    "r16-vibr11-solid": {
+      "case_sha256": "5c9a2f721052e198a537365e53c89a4776df95090403ac9f34f4230dcc1139ab",
+      "manifest_sha256": "91908268ed74685deb01cf4b83ad4e7bebcae3e7dbfcb1dc29a228b16b364bec",
+      "exit": 0,
+      "path": "vibr11-solid/outputs/r16-vibr11-solid/nominalbase/result.json",
+      "sha256": "003de62a723ef5c8120ca39ce12e933a9f78a13f60e83ad9e591d00abad71503",
+      "accepted": true,
+      "passed": 3,
+      "claims": 3,
+      "identifier": "sha256:da042fb8b51b5ac26c541e3356872334faa4d0bde24365e8c7438f4feb35563a",
+      "input_deltas": [
+        "/fingerprint",
+        "/record/modal_executable_identity/fingerprint",
+        "/record/modal_executable_identity/record/mesh/connectivity_sha256",
+        "/record/modal_executable_identity/record/mesh/coordinate_element/variant",
+        "/record/modal_executable_identity/record/mesh/mesh_sha256",
+        "/record/modal_executable_identity/record/operators/mass/constants",
+        "/record/modal_executable_identity/record/operators/mass/ufl_signature",
+        "/record/modal_executable_identity/record/operators/stiffness/constants",
+        "/record/modal_executable_identity/record/operators/stiffness/ufl_signature"
+      ],
+      "reference_sha256": "2ed4fd94e30d1663a3ac80b26f17fd1a33f10db6278d54f5c78f0ae5270a6611",
+      "solver": "scipy.sparse.linalg.eigsh",
+      "free_dofs": 29184,
+      "target_hz": 300.0,
+      "frequencies_hz": [
+        537.5358349878167,
+        537.5358351427107,
+        582.0149780588914,
+        582.0149781730365,
+        597.2550853025339,
+        597.2550853992879
+      ],
+      "waves": [
+        6,
+        6,
+        5,
+        5,
+        7,
+        7
+      ],
+      "max_residual": 9.09114470887748e-09,
+      "mass_orthogonality": 5.218048215738236e-15,
+      "stiffness_diagonalization": 2.3284180154366737e-09,
+      "max_frequency_delta_hz": 1.6303033589792904e-07,
+      "max_principal_angles_rad": {
+        "radial": 7.683728535139803e-09,
+        "U": 7.614735206060174e-09,
+        "shapes": 7.523475403394686e-09
+      }
+    },
+    "r16-vibr14_3d": {
+      "case_sha256": "b38efbd8a634a17762cacfb005b8c8f9067767d867cf8367f9c8d3eeef93335b",
+      "manifest_sha256": "7d5f3dcc9da65db2e1d1aac73676c5e8bde63eec038b53e1f18e8b244c4bc021",
+      "exit": 0,
+      "path": "vibr14_3d/outputs/r16-vibr14_3d/nominalbase/result.json",
+      "sha256": "441706002e79fb3c4673f6f632af0edd10758582a5f63b5ae4a577f08a809a01",
+      "accepted": true,
+      "passed": 4,
+      "claims": 4,
+      "identifier": "sha256:63840677dfcac16d7a1de8280d16a23715bc46c2211fc08d157ef1df60454359",
+      "input_deltas": [
+        "/fingerprint",
+        "/record/modal_executable_identity/fingerprint",
+        "/record/modal_executable_identity/record/operators/mass/constants",
+        "/record/modal_executable_identity/record/operators/mass/ufl_signature"
+      ],
+      "reference_sha256": "7b2b448e4a10858e3bae2fb1ea4552a8377b2aa1c377ad751ae0c3bcc76d83ee",
+      "solver": "scipy.sparse.linalg.eigsh",
+      "free_dofs": 30720,
+      "target_hz": 300.0,
+      "frequencies_hz": [
+        259.14214071668835,
+        259.14214071768856,
+        269.337273013462,
+        269.3372730140187,
+        288.6213343922354,
+        288.6213343927298,
+        305.67704627594884,
+        305.67704627663073
+      ],
+      "waves": [
+        6,
+        6,
+        7,
+        7,
+        5,
+        5,
+        8,
+        8
+      ],
+      "max_residual": 1.957566037501235e-10,
+      "mass_orthogonality": 9.43689570931383e-15,
+      "stiffness_diagonalization": 1.0242319864225215e-11,
+      "max_frequency_delta_hz": 1.2651071301661432e-09,
+      "max_principal_angles_rad": {
+        "radial": 8.924314477173577e-11,
+        "U": 8.897350344575487e-11,
+        "shapes": 8.830601403383024e-11
+      }
+    }
+  }
+}

@@ -1,0 +1,421 @@
+{
+  "version": "0.6.3.dev0",
+  "route": "petsc",
+  "problems": {
+    "equ_chaleur2D_VF": {
+      "levels": [
+        {
+          "cells": 22,
+          "h": 0.21320071635561044,
+          "error": 0.013906813639965732,
+          "residual": 7.15970071298003e-14
+        },
+        {
+          "cells": 88,
+          "h": 0.10660035817780522,
+          "error": 0.0037775296489923893,
+          "residual": 1.42737157809998e-12
+        },
+        {
+          "cells": 352,
+          "h": 0.05330017908890261,
+          "error": 0.0010445424044019617,
+          "residual": 5.133166860765237e-12
+        },
+        {
+          "cells": 1408,
+          "h": 0.026650089544451305,
+          "error": 0.00027047578892876336,
+          "residual": 3.9521835686783456e-11
+        }
+      ],
+      "order": 1.8857952793421682,
+      "minimum": 1.5,
+      "limit": 0.001,
+      "passed": true,
+      "deck_sha256": "4c32f850e70bee37cb2e8932b5fa100fb6576842f5c238946577e5aba104ac90"
+    },
+    "equ_chaleur2D_VF2": {
+      "levels": [
+        {
+          "cells": 224,
+          "h": 0.0668153104781061,
+          "error": 0.0012902870494817392,
+          "residual": 6.205958099777734e-12
+        },
+        {
+          "cells": 896,
+          "h": 0.03340765523905305,
+          "error": 0.0003000026976885283,
+          "residual": 2.062745780608201e-10
+        }
+      ],
+      "order": 2.1046446780477175,
+      "minimum": 1.5,
+      "limit": 0.001,
+      "passed": true,
+      "deck_sha256": "10908efaed9b84e0d0ac21f0ff30a6181d8766e92f4284132e7c9667124938e9"
+    },
+    "equ_chaleur3D_VF2": {
+      "levels": [
+        {
+          "cells": 750,
+          "h": 0.1100642416298209,
+          "error": 0.007589041156544686,
+          "residual": 5.859895901849666e-12
+        },
+        {
+          "cells": 1296,
+          "h": 0.09172020135818408,
+          "error": 0.0052984392791222456,
+          "residual": 9.874101536411206e-12
+        }
+      ],
+      "order": 1.9706553539524019,
+      "minimum": 1.1,
+      "limit": 0.01,
+      "passed": true,
+      "deck_sha256": "8675d1edc5128f9785b141f5883a5e29d96f1abb0fa90e8dcf8e54a0fdf235e2"
+    },
+    "equ_chaleur2D_VFcyl": {
+      "levels": [
+        {
+          "cells": 26,
+          "h": 0.047099765148278856,
+          "error": 0.0009056137801265011,
+          "residual": 1.330778978023379e-13
+        },
+        {
+          "cells": 27,
+          "h": 0.04535573593143563,
+          "error": 0.0008392718643706899,
+          "residual": 2.1489131485781922e-13
+        },
+        {
+          "cells": 28,
+          "h": 0.043736238984290764,
+          "error": 0.0007799617378625018,
+          "residual": 2.0760459535763624e-13
+        },
+        {
+          "cells": 29,
+          "h": 0.042228397055186995,
+          "error": 0.0007267236227651195,
+          "residual": 2.7561934155341327e-13
+        }
+      ],
+      "order": 2.015723663619735,
+      "minimum": 1.1,
+      "limit": 0.01,
+      "passed": true,
+      "deck_sha256": "1e6b4449b5216849720b3889fe10a17d75caa36df875b20ffdb8863cd7f06b3a"
+    },
+    "equ_chaleur3D_VFcyl": {
+      "levels": [
+        {
+          "cells": 26,
+          "h": 0.044023852537983806,
+          "error": 0.0009056137801316977,
+          "residual": 4.565311216274658e-13
+        },
+        {
+          "cells": 27,
+          "h": 0.042393592800942057,
+          "error": 0.0008392718643439476,
+          "residual": 3.6884559257381417e-13
+        },
+        {
+          "cells": 28,
+          "h": 0.0408797544859415,
+          "error": 0.0007799617378471947,
+          "residual": 3.538337742779541e-13
+        },
+        {
+          "cells": 29,
+          "h": 0.03947029736075614,
+          "error": 0.0007267236227671111,
+          "residual": 2.4908111731255323e-13
+        }
+      ],
+      "order": 2.015574813235592,
+      "minimum": 1.1,
+      "limit": 0.01,
+      "passed": true,
+      "deck_sha256": "9e126a7ae083aa1a0b4583ed88d943aef605bf1ef9ca5eff3f37803fc699de86"
+    },
+    "equ_chaleurVF2_dirneuvfsym": {
+      "levels": [
+        {
+          "cells": 30,
+          "h": 0.18257418583505536,
+          "error": 0.007235468671998754,
+          "peak": 0.012441924590823494,
+          "imbalance": 1.6896206656014101e-15,
+          "subface_defect": 1.4988010832439613e-15,
+          "second_update": 3.2582355346647263e-16
+        },
+        {
+          "cells": 120,
+          "h": 0.0912870929175277,
+          "error": 0.001909870230801724,
+          "peak": 0.004313807071840536,
+          "imbalance": 1.9142673557404066e-15,
+          "subface_defect": 1.4849232954361469e-15,
+          "second_update": 1.9453587044824484e-15
+        }
+      ],
+      "order": 1.9216118539004114,
+      "order_ok": true,
+      "limit": 0.004,
+      "precision_ok": true,
+      "correction_ok": true,
+      "passed": true,
+      "deck_sha256": "dc1327c2ab60741971c303515436aadec95c2a822063a84fb2b321bfc103501f"
+    },
+    "equ_chaleur3D_VFSYM": {
+      "levels": [
+        {
+          "cells": 48,
+          "h": 0.5928155507483438,
+          "error": 0.22574253029645805,
+          "peak": 0.25697084257397934,
+          "imbalance": 1.7763568394002505e-15,
+          "subface_defect": 2.2024829724110533e-15,
+          "second_update": 2.5254501365958534e-16
+        },
+        {
+          "cells": 384,
+          "h": 0.29640777537417196,
+          "error": 0.0529389083146393,
+          "peak": 0.054531407600182616,
+          "imbalance": 2.275957200481571e-15,
+          "subface_defect": 1.473430601600186e-15,
+          "second_update": 2.180649219933018e-15
+        },
+        {
+          "cells": 1296,
+          "h": 0.19760518358278129,
+          "error": 0.023167589892460358,
+          "peak": 0.023401129790412627,
+          "imbalance": 2.3592239273284576e-15,
+          "subface_defect": 9.868975229933137e-16,
+          "second_update": 2.8855158072049948e-15
+        },
+        {
+          "cells": 3072,
+          "h": 0.148203887687086,
+          "error": 0.012955394876987608,
+          "peak": 0.013007187727667669,
+          "imbalance": 2.1163626406917047e-15,
+          "subface_defect": 8.291978215169138e-16,
+          "second_update": 4.67514641015994e-15
+        },
+        {
+          "cells": 6000,
+          "h": 0.11856311014966876,
+          "error": 0.008268046383892136,
+          "peak": 0.008281376785687276,
+          "imbalance": 2.3314683517128287e-15,
+          "subface_defect": 8.885512416446417e-16,
+          "second_update": 6.998758883811794e-15
+        },
+        {
+          "cells": 10368,
+          "h": 0.09880259179139064,
+          "error": 0.005732699192188194,
+          "peak": 0.005735928818394109,
+          "imbalance": 2.1441182163073336e-15,
+          "subface_defect": 6.158268339717665e-16,
+          "second_update": 8.530835742750088e-15
+        }
+      ],
+      "order": 2.0491385652900433,
+      "order_ok": true,
+      "limit": 0.016605,
+      "precision_ok": true,
+      "correction_ok": true,
+      "passed": true,
+      "deck_sha256": "9220b8be9e443342180e30659457941585b9919f431309e43da87fb406161cfd"
+    },
+    "equ_chaleur3D_VF": {
+      "deck": "equ_chaleur3D_VF",
+      "deck_sha256": "fc198205d7b1e1bf3554f733af30323ab681a8aaee9749515046ce0a86fa00ca",
+      "literal": true,
+      "alternative_mesh": "Freudenthal tetrahedra",
+      "levels": [
+        {
+          "cells": 384,
+          "points": 125,
+          "h": 0.13758030203727614,
+          "L2": 0.015135010951911354,
+          "Linf": 0.01166668357804587,
+          "correction": 2.1196889395758092e-14
+        },
+        {
+          "cells": 1296,
+          "points": 343,
+          "h": 0.09172020135818408,
+          "L2": 0.006922521125912087,
+          "Linf": 0.008213872855287848,
+          "correction": 5.337532261951089e-14
+        },
+        {
+          "cells": 3072,
+          "points": 729,
+          "h": 0.06879015101863808,
+          "L2": 0.003964042693559619,
+          "Linf": 0.008783258105073402,
+          "correction": 7.104671071593952e-14
+        },
+        {
+          "cells": 6000,
+          "points": 1331,
+          "h": 0.055032120814910455,
+          "L2": 0.0025913234983205797,
+          "Linf": 0.009986693635307908,
+          "correction": 7.575142009502111e-14
+        }
+      ],
+      "order": 1.9294312017449082,
+      "finest_limit": 0.01,
+      "checks": {
+        "order": true,
+        "finest": true,
+        "correction": true
+      },
+      "passed": true
+    },
+    "equ_chaleur3D_VFconv": {
+      "deck": "equ_chaleur3D_VFconv",
+      "deck_sha256": "a6208fefd9d8fc005488164bad4d7c0f00258ecfe6434c9def809aa65f100355",
+      "literal": true,
+      "alternative_mesh": "Freudenthal tetrahedra",
+      "levels": [
+        {
+          "cells": 384,
+          "points": 125,
+          "h": 0.13758030203727614,
+          "L2": 0.01948663220967739,
+          "Linf": 0.025148015062013702,
+          "correction": 2.565655750984205e-14
+        },
+        {
+          "cells": 1296,
+          "points": 343,
+          "h": 0.09172020135818408,
+          "L2": 0.008706487507503238,
+          "Linf": 0.023739807879619605,
+          "correction": 9.437339019642036e-14
+        },
+        {
+          "cells": 3072,
+          "points": 729,
+          "h": 0.06879015101863808,
+          "L2": 0.00497246864987377,
+          "Linf": 0.02034756543395177,
+          "correction": 5.934391377025804e-14
+        },
+        {
+          "cells": 6000,
+          "points": 1331,
+          "h": 0.055032120814910455,
+          "L2": 0.003245390877284986,
+          "Linf": 0.017308669739541958,
+          "correction": 1.4209224080169112e-13
+        }
+      ],
+      "order": 1.9584238768904876,
+      "finest_limit": 0.01,
+      "checks": {
+        "order": true,
+        "finest": true,
+        "correction": true
+      },
+      "passed": true
+    },
+    "equ_chaleurVF2_dirneummixte": {
+      "deck": "equ_chaleurVF2_dirneummixte",
+      "deck_sha256": "d628ad7c1c275e629e98be22da1637a9ac89e9238564ee8bf0af5009b3821333",
+      "literal": true,
+      "alternative_mesh": "Gmsh quad",
+      "levels": [
+        {
+          "cells": 14,
+          "points": 22,
+          "h": 0.2672612419124244,
+          "L2": 0.03622493336957044,
+          "Linf": 0.05652874642369876,
+          "correction": 1.3027424503061848e-15
+        },
+        {
+          "cells": 56,
+          "points": 71,
+          "h": 0.1336306209562122,
+          "L2": 0.014195675096879206,
+          "Linf": 0.023149729375369077,
+          "correction": 6.109089662131666e-15
+        }
+      ],
+      "order": 1.3515315759130564,
+      "finest_limit": 0.004,
+      "checks": {
+        "order": false,
+        "finest": false,
+        "correction": true
+      },
+      "passed": false
+    }
+  },
+  "diagnostics": {
+    "reversed_flux": {
+      "cells": 120,
+      "h": 0.0912870929175277,
+      "error": 0.3248976325854362,
+      "peak": 0.622290023957358,
+      "imbalance": 3.0878077872387166e-15,
+      "subface_defect": 2.2967738821932926e-15,
+      "second_update": 3.732719549468923e-15
+    },
+    "reversed_source": {
+      "cells": 384,
+      "h": 0.29640777537417196,
+      "error": 2.0527450620880265,
+      "peak": 2.054531407600182,
+      "imbalance": 2.4424906541753444e-15,
+      "subface_defect": 1.6930901125533637e-15,
+      "second_update": 2.399554812113282e-15
+    },
+    "analytic_bottom_flux": {
+      "deck": "equ_chaleurVF2_dirneummixte",
+      "deck_sha256": "d628ad7c1c275e629e98be22da1637a9ac89e9238564ee8bf0af5009b3821333",
+      "literal": false,
+      "alternative_mesh": "Gmsh quad",
+      "levels": [
+        {
+          "cells": 14,
+          "points": 22,
+          "h": 0.2672612419124244,
+          "L2": 0.0037492827598605183,
+          "Linf": 0.010571513142803912,
+          "correction": 5.6390688781429845e-16
+        },
+        {
+          "cells": 56,
+          "points": 71,
+          "h": 0.1336306209562122,
+          "L2": 0.0022770764896988542,
+          "Linf": 0.005999947763485558,
+          "correction": 6.050583609130238e-15
+        }
+      ],
+      "order": 0.7194318794136108,
+      "finest_limit": 0.004,
+      "checks": {
+        "order": false,
+        "finest": true,
+        "correction": true
+      },
+      "passed": false
+    }
+  }
+}

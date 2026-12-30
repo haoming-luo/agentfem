@@ -1,0 +1,741 @@
+{
+ "schema": "linux-installed-cast-nominal-v1",
+ "commit": "058711e87d9ebfd36219dd77d0fbc8d957dd1d06",
+ "archive_sha256": "1e2047aabede14389d9abc31322fb3be6ed41b170515eefdfcf23bcaaaffb12e",
+ "wheel": "agentfem-0.6.3.dev0-cp311-cp311-linux_x86_64.whl",
+ "wheel_sha256": "a4b8852285f7d3e1953f70ffeb858a62f2d099cf8e14266d6640e221bce93bb9",
+ "runtime": {
+  "platform": "Linux-6.12.76-linuxkit-x86_64-with-glibc2.41",
+  "isolation": "Docker linux/amd64 on arm64 Mac; installed wheel, PETSc, serial",
+  "python": "3.11.18",
+  "agentfem": "0.6.3.dev0",
+  "fenics-dolfinx": "0.11.0",
+  "scipy": "1.17.1",
+  "numpy": "2.4.6",
+  "pytest": "9.2.0",
+  "mpi4py": "4.1.2",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2"
+ },
+ "scope": "Four installed controls plus 14 AgentFEM nominalbase replays vs frozen AgentFEM runs. No project counterexample reruns or Cast3M 2026 execution.",
+ "frozen_commits": {
+  "15": "7ab8ac19bcc5ac2f739b2cc8ddbc2c9a4dcd6e49",
+  "16": "d09b2338da6269976ac8447db69823fff2007186"
+ },
+ "checks": {
+  "compared_numeric_values": 553,
+  "mac_reference_commit": "058711e87d9ebfd36219dd77d0fbc8d957dd1d06",
+  "mac_linux_identical_control_scripts": {
+   "verify_brick_modes.py": "80c1aeaaf8d2b3688a405a74e1b7b331caf893f843059b85a28163a3360d935a",
+   "verify_mixed_patches.py": "f95d52720eb401adfa7fc3b4dd2b1141570bcd7a286c7c0697ed5d41cd55761b",
+   "verify_shell_patches.py": "246e15956860699645eb105d24b69da126e73ca04cd4e8fe17438410ef259c4b",
+   "verify_volume_heat.py": "84197711f8a872544320333a007a64fac0ce8794a2d3dd0c25e41fec09ab54d0"
+  },
+  "max_abs_delta": {
+   "spectrum_hz": 2.7920776801693137e-11,
+   "selected_hz": 5.367688515889313e-10,
+   "installed_F4_C": 1.2789769243681803e-13,
+   "uy_m": 1.4884418702990412e-15,
+   "peak_Pa": 7.890630513429642e-07,
+   "minimum_Pa": 5.127672920934856e-06
+  },
+  "hex20_spectrum_compare": true,
+  "theory_passed": [
+   true,
+   false,
+   false,
+   false,
+   false,
+   false
+  ],
+  "shifted_hz": {
+   "None": [
+    8.471963456547932,
+    16.516787751908904
+   ],
+   "68.0": [
+    51.02866234242267,
+    65.70212406380749
+   ]
+  },
+  "shell_driver": "installed control only: 2 follower passes, 2 dead misses, 3 expected input rejections"
+ },
+ "volume_heat": {
+  "scope": "Reconstructed grids; 9/10 pass, one open criterion. Controls are not substitutes for the literal problem.",
+  "columns": [
+   "finest_cells",
+   "finest_error",
+   "order",
+   "passed"
+  ],
+  "rows": {
+   "equ_chaleur2D_VF": [
+    1408,
+    0.0002704757885542418,
+    1.8857952798489772,
+    true
+   ],
+   "equ_chaleur2D_VF2": [
+    896,
+    0.0003000026975583198,
+    2.104644678750561,
+    true
+   ],
+   "equ_chaleur3D_VF2": [
+    1296,
+    0.0052984392791276804,
+    1.9706553539470058,
+    true
+   ],
+   "equ_chaleur2D_VFcyl": [
+    29,
+    0.0007267236227675488,
+    2.015723663732074,
+    true
+   ],
+   "equ_chaleur3D_VFcyl": [
+    29,
+    0.0007267236227798864,
+    2.0155748130143984,
+    true
+   ],
+   "equ_chaleurVF2_dirneuvfsym": [
+    120,
+    0.0019098702308033837,
+    1.921611853899062,
+    true
+   ],
+   "equ_chaleur3D_VFSYM": [
+    10368,
+    0.005732699192187696,
+    2.049138565289987,
+    true
+   ],
+   "equ_chaleur3D_VF": [
+    6000,
+    0.002591323498321995,
+    1.929431201745403,
+    true
+   ],
+   "equ_chaleur3D_VFconv": [
+    6000,
+    0.003245390877286055,
+    1.9584238768904698,
+    true
+   ],
+   "equ_chaleurVF2_dirneummixte": [
+    56,
+    0.014195675096881672,
+    1.3515315759127966,
+    false
+   ]
+  },
+  "wrong_sign_errors": {
+   "reversed_flux": 0.3248976325854387,
+   "reversed_source": 2.0527450620880257
+  }
+ },
+ "counts": {
+  "runs": 14,
+  "outcomes": {
+   "accepted": 14
+  },
+  "claim_status": {
+   "passed": 45
+  },
+  "quantities": 141,
+  "artifacts": 19,
+  "claim_value_drift": 28,
+  "quantity_value_drift": 98,
+  "artifact_byte_drift": 19,
+  "input_digest_drift": 3
+ },
+ "previous_linux_run": {
+  "source_commit": "46a7bfc26324374092e587525267cb35ced2a2fa",
+  "scope": "Additional regression only; no previous test results included.",
+  "different_projects": {
+   "input_digest": [],
+   "quantities": [],
+   "claims": []
+  }
+ },
+ "input_delta": "Case and manifest hashes verified. Only modal inputs changed: v2 connectivity_sha256 and mesh_sha256 include exact coordinates. Integer connectivity is identical. Additional vibr14_3d stiffness constants 3 and 5 are A and D; independent Mac 46a7bfc2 and Linux 058711e8 ABD reconstruction matches the respective old/new hashes. No exact input-identity or cache reuse claim.",
+ "modes": "Pairs in original order; principal angles on full nodal shapes, ring U and radial displacement. No individual-vector equality assumed.",
+ "limits": "testIC20 PR15 elastic ramp only; nafems-le3 local 5%; elas14 P2/CR not DST; vibr14_3d wave count; matched uniform thermal contact.",
+ "passed_columns": [
+  "unit",
+  "linux",
+  "target",
+  "abs_error_to_target",
+  "absolute_limit",
+  "abs_delta_vs_frozen"
+ ],
+ "relative_to": "Linux evidence directory results/f058711e8",
+ "projects": {
+  "elas10": {
+   "batch": 15,
+   "result": "15/projects/elas10/outputs/r15-elas10/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 12,
+   "passed": {
+    "A_Szz": [
+     "MPa",
+     -103.07166970067449,
+     -105.0,
+     1.9283302993255091,
+     2.1,
+     1.4509282664221246e-11
+    ]
+   }
+  },
+  "elas14": {
+   "batch": 15,
+   "result": "15/projects/elas14/outputs/r15-elas14/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 2,
+   "passed": {
+    "mean_error": [
+     "1",
+     0.006741266127460355,
+     0.0,
+     0.006741266127460355,
+     0.02,
+     2.4498470092837454e-11
+    ]
+   }
+  },
+  "nafems-le3": {
+   "batch": 15,
+   "result": "15/projects/nafems-le3/outputs/r15-nafems-le3/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 6,
+   "passed": {
+    "tip_x": [
+     "m",
+     0.09105077984620394,
+     0.0925,
+     0.0014492201537960603,
+     0.004625,
+     6.107475636341064e-13
+    ],
+    "tip_y_signed": [
+     "m",
+     0.09105077984621976,
+     0.0925,
+     0.0014492201537802396,
+     0.004625,
+     4.563571742721706e-13
+    ]
+   }
+  },
+  "ortho-coq4": {
+   "batch": 15,
+   "result": "15/projects/ortho-coq4/outputs/r15-ortho-coq4/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 7,
+   "passed": {
+    "difference_1_2": [
+     "mm",
+     1.8474111129762605e-13,
+     0.0,
+     1.8474111129762605e-13,
+     9.999999999999999e-11,
+     1.580957587066223e-13
+    ],
+    "difference_2_3": [
+     "mm",
+     0.0,
+     0.0,
+     0.0,
+     9.999999999999999e-11,
+     0.0
+    ],
+    "difference_3_4": [
+     "mm",
+     1.8474111129762605e-13,
+     0.0,
+     1.8474111129762605e-13,
+     9.999999999999999e-11,
+     1.580957587066223e-13
+    ]
+   }
+  },
+  "ortho-vari-coq4": {
+   "batch": 15,
+   "result": "15/projects/ortho-vari-coq4/outputs/r15-ortho-vari-coq4/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 7,
+   "passed": {
+    "section12": [
+     "N/m",
+     1.1641532182693481e-10,
+     0.0,
+     1.1641532182693481e-10,
+     1e-08,
+     0.0
+    ],
+    "section23": [
+     "N/m",
+     1.1641532182693481e-10,
+     0.0,
+     1.1641532182693481e-10,
+     1e-08,
+     0.0
+    ],
+    "force": [
+     "N",
+     3.4924596548080444e-10,
+     0.0,
+     3.4924596548080444e-10,
+     1e-05,
+     0.0
+    ],
+    "moment": [
+     "N*m",
+     0.0,
+     0.0,
+     0.0,
+     1e-05,
+     0.0
+    ],
+    "energy12": [
+     "J",
+     1.1368683772161603e-13,
+     0.0,
+     1.1368683772161603e-13,
+     1e-10,
+     0.0
+    ],
+    "energy23": [
+     "J",
+     2.2737367544323206e-13,
+     0.0,
+     2.2737367544323206e-13,
+     1e-10,
+     1.1368683772161603e-13
+    ],
+    "energy34": [
+     "J",
+     1.7053025658242404e-13,
+     0.0,
+     1.7053025658242404e-13,
+     1e-10,
+     1.1368683772161603e-13
+    ]
+   }
+  },
+  "testIC20": {
+   "batch": 15,
+   "result": "15/projects/testIC20/outputs/r15-testIC20/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 7,
+   "passed": {
+    "maximum_mean": [
+     "Pa",
+     -99999.99999996337,
+     -100000.0,
+     3.6627170629799366e-08,
+     999.9999999999999,
+     2.4650944396853447e-08
+    ],
+    "minimum_mean": [
+     "Pa",
+     -100000.00000003107,
+     -100000.0,
+     3.106833901256323e-08,
+     999.9999999999999,
+     3.9261067286133766e-08
+    ],
+    "ramp_maximum": [
+     "Pa",
+     -999999.9999935486,
+     -1000000.0,
+     6.451387889683247e-06,
+     9999.999999999998,
+     4.7639477998018265e-06
+    ],
+    "ramp_minimum": [
+     "Pa",
+     -1000000.0000062034,
+     -1000000.0,
+     6.2034232541918755e-06,
+     9999.999999999998,
+     4.351139068603516e-06
+    ],
+    "ramp_corner": [
+     "m",
+     -9.523809523712818e-07,
+     -9.523809523809532e-07,
+     9.671422191749601e-18,
+     9.52380952380953e-09,
+     1.583941023453701e-17
+    ],
+    "corner_Uz": [
+     "m",
+     -9.999999999990455e-08,
+     -1.0000000000000009e-07,
+     9.554266947232491e-20,
+     1.0000000000000007e-09,
+     1.842045197371887e-18
+    ]
+   }
+  },
+  "flam2": {
+   "batch": 16,
+   "result": "16/projects/flam2/outputs/r16-flam2/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 8,
+   "passed": {
+    "DKT_follower_factor": [
+     "1",
+     6.884588300281594,
+     6.86813186813187,
+     0.01645643214972381,
+     0.34340659340659346,
+     5.0741633117468155e-12
+    ],
+    "MITC4_follower_factor": [
+     "1",
+     6.880604904387315,
+     6.86813186813187,
+     0.012473036255444825,
+     0.34340659340659346,
+     3.538680459769239e-11
+    ]
+   }
+  },
+  "flam3": {
+   "batch": 16,
+   "result": "16/projects/flam3/outputs/r16-flam3/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 12,
+   "passed": {
+    "DKT_wall_error": [
+     "1",
+     0.03546482673199427,
+     0.0,
+     0.03546482673199427,
+     0.049999999999999996,
+     7.547545921582355e-12
+    ],
+    "MITC4_wall_error": [
+     "1",
+     0.00032645606396948794,
+     0.0,
+     0.00032645606396948794,
+     0.049999999999999996,
+     3.4307496080132616e-12
+    ],
+    "Q8_wall_error": [
+     "1",
+     0.015821040275719307,
+     0.0,
+     0.015821040275719307,
+     0.07999999999999999,
+     3.2091230020570016e-10
+    ]
+   }
+  },
+  "formation_pasapas_4_solution": {
+   "batch": 16,
+   "result": "16/projects/formation_pasapas_4_solution/outputs/r16-formation_pasapas_4_solution/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 8,
+   "passed": {
+    "first_contact": [
+     "s",
+     115000.0,
+     106247.51352705338,
+     8752.48647294662,
+     11000.0,
+     0.0
+    ],
+    "open_flux": [
+     "W/m^2",
+     0.0,
+     0.0,
+     0.0,
+     1e-07,
+     0.0
+    ],
+    "contact_gap": [
+     "m",
+     0.0,
+     0.0,
+     0.0,
+     1e-10,
+     0.0
+    ],
+    "contact_jump": [
+     "K",
+     1.1368683772161603e-13,
+     0.0,
+     1.1368683772161603e-13,
+     1e-07,
+     0.0
+    ]
+   },
+   "history": {
+    "time_and_contact_state_equal": true,
+    "samples": 101,
+    "max_abs_delta": {
+     "gap_m": 2.7929047963226594e-16,
+     "T2_K": 7.958078640513122e-12,
+     "T3_K": 5.4569682106375694e-12,
+     "pressure_Pa": 4.357099533081055e-05,
+     "flux_W_m2": 7.421476766467094e-10
+    }
+   }
+  },
+  "formation_pasapas_4_solution_bis": {
+   "batch": 16,
+   "result": "16/projects/formation_pasapas_4_solution_bis/outputs/r16-formation_pasapas_4_solution_bis/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 8,
+   "passed": {
+    "first_contact": [
+     "s",
+     115000.0,
+     106247.51352705338,
+     8752.48647294662,
+     11000.0,
+     0.0
+    ],
+    "open_flux": [
+     "W/m^2",
+     0.0,
+     0.0,
+     0.0,
+     1e-07,
+     0.0
+    ],
+    "contact_gap": [
+     "m",
+     0.0,
+     0.0,
+     0.0,
+     1e-10,
+     0.0
+    ],
+    "contact_balance": [
+     "W/m^2",
+     8.913048077374697e-10,
+     0.0,
+     8.913048077374697e-10,
+     1e-06,
+     2.219167072325945e-10
+    ]
+   },
+   "history": {
+    "time_and_contact_state_equal": true,
+    "samples": 101,
+    "max_abs_delta": {
+     "gap_m": 2.8102520310824275e-16,
+     "T2_K": 7.958078640513122e-12,
+     "T3_K": 5.9117155615240335e-12,
+     "pressure_Pa": 4.374980926513672e-05,
+     "flux_W_m2": 8.003553375601768e-10
+    }
+   }
+  },
+  "nafems-le3-ortho": {
+   "batch": 16,
+   "result": "16/projects/nafems-le3-ortho/outputs/r16-nafems-le3-ortho/nominalbase/result.json",
+   "input_digest_equal": true,
+   "quantities": 6,
+   "passed": {
+    "tip_x": [
+     "m",
+     0.09105077984883547,
+     0.0925,
+     0.0014492201511645264,
+     0.004625,
+     1.3592044156851557e-12
+    ],
+    "tip_y_signed": [
+     "m",
+     0.09105077984882723,
+     0.0925,
+     0.0014492201511727698,
+     0.004625,
+     1.3772594176231223e-12
+    ]
+   }
+  },
+  "vibr11-solid": {
+   "batch": 16,
+   "result": "16/projects/vibr11-solid/outputs/r16-vibr11-solid/nominalbase/result.json",
+   "input_digest_equal": false,
+   "quantities": 18,
+   "passed": {
+    "frequency_1": [
+     "Hz",
+     537.5358351840998,
+     534.23,
+     3.3058351840998057,
+     5.342299999999999,
+     4.270020781405037e-08
+    ],
+    "frequency_3": [
+     "Hz",
+     582.0149782567164,
+     577.925,
+     4.089978256716449,
+     5.779249999999998,
+     3.479465249256464e-08
+    ],
+    "frequency_5": [
+     "Hz",
+     597.2550854352772,
+     593.98,
+     3.2750854352772194,
+     5.939799999999999,
+     9.088125807465985e-10
+    ]
+   },
+   "modal": {
+    "cells": 5120,
+    "vertices": 10752,
+    "connectivity_equal": true,
+    "vertex_max_delta_m": 1.3877787807814457e-17,
+    "frequency_max_delta_Hz": 5.170181793801021e-08,
+    "waves_equal": true,
+    "max_pair_angle_rad": {
+     "shapes": 3.899550179395431e-09,
+     "U": 3.943361329878809e-09,
+     "radial": 3.955062107769014e-09
+    }
+   }
+  },
+  "vibr11": {
+   "batch": 16,
+   "result": "16/projects/vibr11/outputs/r16-vibr11/nominalbase/result.json",
+   "input_digest_equal": false,
+   "quantities": 18,
+   "passed": {
+    "frequency_1": [
+     "Hz",
+     549.2502642057233,
+     534.23,
+     15.020264205723265,
+     26.711499999999997,
+     9.674749890109524e-11
+    ],
+    "frequency_3": [
+     "Hz",
+     595.8335538709317,
+     577.925,
+     17.90855387093177,
+     28.896249999999995,
+     8.526512829121202e-12
+    ],
+    "frequency_5": [
+     "Hz",
+     604.1320073691702,
+     593.98,
+     10.152007369170178,
+     29.698999999999998,
+     9.106315701501444e-11
+    ]
+   },
+   "modal": {
+    "cells": 10240,
+    "vertices": 5376,
+    "connectivity_equal": true,
+    "vertex_max_delta_m": 1.3877787807814457e-17,
+    "frequency_max_delta_Hz": 1.2378222891129553e-09,
+    "waves_equal": true,
+    "max_pair_angle_rad": {
+     "shapes": 1.0409598877316742e-10,
+     "U": 1.0524114607473879e-10,
+     "radial": 1.0625844513415081e-10
+    }
+   }
+  },
+  "vibr14_3d": {
+   "batch": 16,
+   "result": "16/projects/vibr14_3d/outputs/r16-vibr14_3d/nominalbase/result.json",
+   "input_digest_equal": false,
+   "quantities": 22,
+   "passed": {
+    "waves_1": [
+     "1",
+     6.0,
+     6.0,
+     0.0,
+     0.9999999999999999,
+     0.0
+    ],
+    "waves_3": [
+     "1",
+     7.0,
+     7.0,
+     0.0,
+     0.9999999999999999,
+     0.0
+    ],
+    "waves_5": [
+     "1",
+     5.0,
+     5.0,
+     0.0,
+     0.9999999999999999,
+     0.0
+    ],
+    "waves_7": [
+     "1",
+     8.0,
+     8.0,
+     0.0,
+     0.9999999999999999,
+     0.0
+    ]
+   },
+   "modal": {
+    "cells": 10240,
+    "vertices": 5376,
+    "connectivity_equal": true,
+    "vertex_max_delta_m": 1.3877787807814457e-17,
+    "frequency_max_delta_Hz": 4.0188297134591267e-10,
+    "waves_equal": true,
+    "max_pair_angle_rad": {
+     "shapes": 9.09654202238874e-11,
+     "U": 9.098336988654313e-11,
+     "radial": 9.114448605486927e-11
+    },
+    "replayed_abd": {
+     "A": {
+      "unit": "N/m",
+      "both_hashes_reproduced": true,
+      "max_abs": 7.450580596923828e-09,
+      "max_ulp": 2.0
+     },
+     "B": {
+      "unit": "N",
+      "both_hashes_reproduced": true,
+      "max_abs": 0.0,
+      "max_ulp": 0.0
+     },
+     "D": {
+      "unit": "N m",
+      "both_hashes_reproduced": true,
+      "max_abs": 5.551115123125783e-17,
+      "max_ulp": 2.0
+     }
+    }
+   }
+  }
+ },
+ "evidence_sha256": {
+  "volume_heat.json": "7edbc37701b4435fef5b0969677c7d935122f0dba3c09a18ed0000d2886985f5",
+  "brick_modes.json": "f7099afd3693c5206a62bba640bee05704b5a23b1813ddae463d0162a4693b39",
+  "mixed_patches.json": "0ec64db92923595d870d5a51c8a2500f6eca1ca25ef7030a7952e41b26f3c6c4",
+  "shell_patches.json": "a24daa104c50e1c03b38c6a2d9943ec2bb9f6d07388d3f3878bc146307becdc5",
+  "controls.csv": "3043fe9a81aa9eb619b94f2db766b0387ea2a9dfa475d1db6a370ded0eecc599",
+  "modal-diagnostics.json": "5fd45ea200a97b89621a2bb23b8139167f7ec6f9daa16876255ffb56998e10de",
+  "nominal/runs.csv": "a2bed178c5951ea7365099af64d780588604cf37b3f08a9bd22eff9da6c1bf11",
+  "nominal/claims.csv": "762c3256f3b818e622a8a67d3eae7c8c926dd44a5805e0d12769412dd85df8dc",
+  "nominal/quantities.csv": "e4ccb2b583bc9a6b1abdf8d530fc7971a34837402fac6c5ebd27dd4fc2cc0668",
+  "nominal/artifacts.csv": "10ca40086fbb868d2033c02499141e526ebe2eaaec030461111506f7305e8316"
+ }
+}

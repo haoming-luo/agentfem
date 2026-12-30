@@ -1,0 +1,87 @@
+{
+  "commit": "058711e87d9ebfd36219dd77d0fbc8d957dd1d06",
+  "route": "macOS arm64; installed; emulate, JIT and PETSc disabled; existing pack plus four verified per-integral bindings (supplement). Not Windows.",
+  "case_sha256": "b9a2a51184b25e9f644322e77385b4289a9d6f2b15d6f6827f8860d8c1e6659e",
+  "manifest_sha256": "5a2e251cec83dfb64c54185f6b0bc7478ac73241082a3bbaf5df772b0a3aa508",
+  "exit": 0,
+  "path": "flam3/outputs/r16-flam3/nominalbase/result.json",
+  "sha256": "5aa328ddbb6f11f8e7bcb8f8adf0ccf8dbfea62bbeb8648018bcb68602acefa7",
+  "accepted": true,
+  "passed": 3,
+  "claims": [
+    {
+      "name": "DKT_wall_error",
+      "actual": 0.03546482678324619,
+      "absolute_tolerance": 0.049999999999999996,
+      "relative_tolerance": 0,
+      "status": "passed",
+      "reference": "Saclay: |Pth-Pcr|/Pcr; faceted shell analogues, <5% T3/Q4 and <8% Q8"
+    },
+    {
+      "name": "MITC4_wall_error",
+      "actual": 0.0003264560410789131,
+      "absolute_tolerance": 0.049999999999999996,
+      "relative_tolerance": 0,
+      "status": "passed",
+      "reference": "Saclay: |Pth-Pcr|/Pcr; faceted shell analogues, <5% T3/Q4 and <8% Q8"
+    },
+    {
+      "name": "Q8_wall_error",
+      "actual": 0.01582104023881214,
+      "absolute_tolerance": 0.07999999999999999,
+      "relative_tolerance": 0,
+      "status": "passed",
+      "reference": "Saclay: |Pth-Pcr|/Pcr; faceted shell analogues, <5% T3/Q4 and <8% Q8"
+    }
+  ],
+  "quantities": {
+    "DKT_wall_factor": [
+      255812.4544119508,
+      "1"
+    ],
+    "DKT_wall_residual": [
+      2.0586846250958117e-10,
+      "1"
+    ],
+    "DKT_wall_pressure": [
+      25581245.441195082,
+      "Pa"
+    ],
+    "DKT_wall_error": [
+      0.03546482678324619,
+      "1"
+    ],
+    "MITC4_wall_factor": [
+      246820.68613128472,
+      "1"
+    ],
+    "MITC4_wall_residual": [
+      1.1406047897995764e-10,
+      "1"
+    ],
+    "MITC4_wall_pressure": [
+      24682068.613128472,
+      "Pa"
+    ],
+    "MITC4_wall_error": [
+      0.0003264560410789131,
+      "1"
+    ],
+    "Q8_wall_factor": [
+      242897.22328376572,
+      "1"
+    ],
+    "Q8_wall_residual": [
+      2.186547789032919e-10,
+      "1"
+    ],
+    "Q8_wall_pressure": [
+      24289722.328376573,
+      "Pa"
+    ],
+    "Q8_wall_error": [
+      0.01582104023881214,
+      "1"
+    ]
+  }
+}
