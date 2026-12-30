@@ -50,7 +50,7 @@ def test_six_rigid_modes_and_affine_energy(axis, taper):
     )
     assert np.linalg.norm(A @ u.value.x.array) < 1.0e-9
     for k, modulus in enumerate((100 / (1 - 0.25**2), 100 / (1 - 0.25**2), 100)):
-        u.value.interpolate(lambda p: np.eye(3)[k, :, None] * p[k])
+        u.value.interpolate(lambda p, axis=k: np.eye(3)[axis, :, None] * p[axis])
         assert u.value.x.array @ A @ u.value.x.array == pytest.approx(0.2 * modulus)
 
 

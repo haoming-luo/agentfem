@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
 """Independent strong-axis cantilever estimates; optionally audit a saved DYNA8 run."""
 
