@@ -360,14 +360,32 @@ class ReferenceScope:
         return self.fingerprint == self.expected_fingerprint
 
     def compare(self, *, name, observable, actual, expected, absolute_tolerance=0.,
-                relative_tolerance=0., strict=False):
-        """Keep changed inputs and missing measurements explicitly inconclusive."""
+                relative_tolerance=0., strict=False, protocol=None, required_protocol=None):
+        """Check the input scope and, optionally, this observable's measurement protocol.
+
+        Declare both actual and required settings as nonempty mappings.
+        Identical readings from different measurement windows are not proof
+        of equivalence. Other claims on the same model are unaffected.
+        """
+        evidence = {"inputs": self.fingerprint, "required_inputs": self.expected_fingerprint}
+        compatible = True
+        if protocol is not None or required_protocol is not None:
+            from .provenance import _declared_input_identity, scientific_input_manifest
+
+            for key, value in (("protocol", protocol), ("required_protocol", required_protocol)):
+                if not isinstance(value, Mapping) or not value:
+                    raise ValueError("Provide both measurement protocols as nonempty mappings.")
+                manifest = scientific_input_manifest(value)
+                if _declared_input_identity(manifest) is None:
+                    raise ValueError("A measurement protocol must be complete.")
+                evidence[key] = manifest["record"]
+            compatible = evidence["protocol"] == evidence["required_protocol"]
+            evidence.update(protocol_matches=compatible, observed=actual is not None)
         return VerificationClaim.compare(
             name=name, observable=observable, actual=[] if actual is None else actual,
             expected=expected, reference=self.source, validity_domain=self.domain,
-            applicable=self.applicable, absolute_tolerance=absolute_tolerance,
-            relative_tolerance=relative_tolerance, strict=strict,
-            evidence={"inputs": self.fingerprint, "required_inputs": self.expected_fingerprint},
+            applicable=self.applicable and compatible, absolute_tolerance=absolute_tolerance,
+            relative_tolerance=relative_tolerance, strict=strict, evidence=evidence,
         )
 
 

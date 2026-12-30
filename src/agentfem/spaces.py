@@ -85,6 +85,50 @@ class InputNodeMap:
         return mask.reshape(-1, dofs.index_map_bs)[self._blocks]
 
 
+    def support_record(self, support, *, times):
+        """Record one static or amplitude-driven support, in input node order.
+
+        Call on a complete node map. Positions are (map row, component), both
+        zero-based. Scalar histories are sampled once per station, not per
+        node. This is a prescription record, not an observation of the solve.
+        """
+        import numpy as np
+        from .provenance import scientific_input_manifest
+
+        mask = self.constrained(support)
+        size = self._space.dofmap.index_map.size_local
+        if len(self._blocks) != size or len(np.unique(self._blocks)) != size:
+            raise ValueError("A support record requires all input nodes exactly once.")
+        if not mask.any():
+            raise ValueError("The support does not constrain any input node.")
+        clock = np.asarray(times, dtype=float)
+        if (clock.ndim != 1 or not clock.size or not np.isfinite(clock).all()
+                or not (np.diff(clock) > 0).all()):
+            raise ValueError("Provide a finite, increasing time grid.")
+        record = {"positions": np.argwhere(mask).tolist()}
+        motion = getattr(support, "amplitude", None)
+        if motion is None:
+            data = np.zeros(mask.size)
+            support.bc.set(data)
+            values = data.reshape(mask.shape)[self._blocks][mask]
+            if not np.isfinite(values).all():
+                raise ValueError("Nonfinite prescribed values.")
+            record["values"] = values.tolist()
+        else:
+            rates = getattr(support, "explicit_rates", "centered")
+            samples = dict(time=clock, value=motion.sample(clock))
+            if rates == "velocity_control":
+                samples["velocity"] = motion.sample(clock, derivative=1)
+                if clock.size > 1:
+                    samples["half_velocity"] = motion.sample(clock[1:] - np.diff(clock)/2, derivative=1)
+            if not all(np.isfinite(v).all() for v in samples.values()):
+                raise ValueError("Nonfinite prescribed history.")
+            record.update(rates=rates, first=float(samples["value"][0]),
+                          last=float(samples["value"][-1]),
+                          history=scientific_input_manifest(samples)["record"])
+        return record
+
+
 def locate_input_nodes(space, input_node_indices):
     """Map original mesh input indices to scalar/block P1/Q1 DOFs, in order.
 

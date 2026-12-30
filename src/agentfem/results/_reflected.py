@@ -104,6 +104,44 @@ class ReflectedP1View:
         parity = -1 if (i == self._axis) != (j == self._axis) else 1
         return self.cell_scalar(data[:, i, j] * scale, name=name, parity=parity)
 
+    def motion_fields(self, state, *fields, nodes, unit_system, first_piola=None, stress_unit=None):
+        """Return reflected (field, unit) pairs for U, V and planar P11/P12/P21/P22.
+
+        Supply an InputNodeMap in this view's original point order. The optional
+        first_piola callback receives live block-order displacement and returns
+        full cell tensors in the view's original cell order. The two shear
+        components need not coincide. Only display stress units are converted.
+        """
+        from ..units import _STRESS_SCALES
+
+        if not fields or len(set(fields)) != len(fields):
+            raise ValueError("Request distinct fields for the display frame.")
+        indices = {"P11": (0, 0), "P12": (0, 1), "P21": (1, 0), "P22": (1, 1)}
+        tensors = None
+        pairs = []
+        for key in fields:
+            if key in ("U", "V"):
+                displacement = key == "U"
+                values = nodes.values(state.u if displacement else state.v)
+                unit = unit_system.length if displacement else f"{unit_system.length}/{unit_system.time}"
+                name = "Displacement" if displacement else "Velocity"
+                pairs.append((self.nodal_vector(values, name=name), unit))
+            elif key in indices:
+                unit = unit_system.stress if stress_unit is None else stress_unit
+                if unit not in _STRESS_SCALES or unit_system.stress not in _STRESS_SCALES:
+                    raise ValueError("Use known stress units for first Piola display.")
+                if not callable(first_piola):
+                    raise ValueError("First Piola fields require first_piola(displacement).")
+                if tensors is None:
+                    tensors = first_piola(nodes.dof_values(state.u))
+                scale = _STRESS_SCALES[unit_system.stress] / _STRESS_SCALES[unit]
+                name = f"{key}_{unit}" if unit in ("Pa", "kPa", "MPa", "GPa") else key
+                pairs.append((self.tensor_component(
+                    tensors, component=indices[key], scale=scale, name=name), unit))
+            else:
+                raise ValueError("Choose U, V, P11, P12, P21 or P22.")
+        return tuple(pairs)
+
     def cell_scalar(self, values, *, name, parity=1):
         """Reflect a DG0 component in input-cell order: +1 even, -1 odd (e.g. XY shear)."""
         if (not isinstance(parity, Real) or isinstance(parity, bool)
