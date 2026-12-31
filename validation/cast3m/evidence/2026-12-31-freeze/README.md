@@ -1,7 +1,8 @@
 # 0.6.3 · Installed verification, 31 December 2026
 
-**Hold for review.** [6153f720](https://github.com/haoming-luo/agentfem/commit/6153f7207a09f0a17ba3498d5b35c8ac74f4337e)
-is the last tested code. Intake stops at the [164 input decks](../../ledger.tsv).
+**Initial decision: hold for review.** [6153f720](https://github.com/haoming-luo/agentfem/commit/6153f7207a09f0a17ba3498d5b35c8ac74f4337e)
+is the tested development build. See the [subsequent review](#review-disposition).
+Intake stops at the [164 input decks](../../ledger.tsv).
 A passing model check does not certify identical fields or prove agreement
 with a new Cast3M run. No paired Cast3M 2026 executable results were used.
 
@@ -104,3 +105,37 @@ identity differences. This is a triage list, not a new acceptance gate.
 
 The [release rules](../../../../docs/product_roadmap.md) distinguish a
 documented exclusion from a passed check. No merge or release is implied.
+
+## Review disposition
+
+The following decisions apply to the measured development builds, not
+to CI or distribution approval. [Independent numerical checks](independent.json)
+use the original data; no stored acceptance decision was overwritten.
+
+* **Scientific scope.** Exclude all three rejected decks from reproducibility
+  claims. Retain the ther3 point readings, not a claim of continuous heat
+  flux across a nonmatching interface. The CU20 spectrum is independently
+  supported; the beam targets are not six verified solid modes. Keep the
+  [mixed-boundary FV discrepancy](../2026-12-30-joint/mixed-boundary.md)
+  open: without the original mesh a solver attribution is unproven.
+  Exclude claims of locking-free displacement-only T3 near incompressibility.
+  [Mixed approximations](../../diagnostics/installed-discrepancies.md)
+  have separate reference tests, not a waiver for T3.
+* **Mechanics.** A 65-digit separated Q1 recurrence for dyna7 confirms the
+  two reported low roots within 1.1e−13 Hz. For elas13 the independent
+  eight-element calculation bounds the shear difference by 0.000151 N
+  against a 10,034 N peak. Both moment balances meet 1e−7. In comp2 a weakly
+  restrained in-plane rotation accounts for over 99.9999% of the squared
+  displacement difference; the strain difference is at most 1.50e−15.
+  Do not remove that rotation from the original comparison.
+* **History.** plas8 and plas11 retain the accepted times and iteration
+  sequence. Both residual peaks meet 0.001. Each checkpoint digest verifies
+  locally. Five different integration-rule identities trace to floating-point
+  weights, not reference locations. Recomputed raw hashes are correct;
+  tensor moments through degree five per coordinate agree within 8.89e−16.
+  Keep different identities incompatible.
+* **Portability.** Support the stated observables on their tested routes.
+  Exclude strict archive migration, identical unconstrained triangulations,
+  identical eigensolver signs/order and transfer of unequal restart identities.
+  No global tolerance, mesh, mode order or reference value was changed.
+  Any new error on the same inputs and layout blocks the candidate.

@@ -32,10 +32,13 @@
 | I want to... | Go to... |
 | --- | --- |
 | See what I can build or try a browser demo | [Explore AgentFEM](examples/explore.md) |
+| Check a simulation against a reference | [Worked examples](https://lab.haoming-luo.com/gallery/en.html) · [Offline classroom kit](https://lab.haoming-luo.com/gallery/teach-en.html) |
+| Find datasets and models for research | [AgentFEM Open Science](https://lab.haoming-luo.com/open-science/) |
 | Install AgentFEM | [Getting started](get_started/index.md) |
 | Build a solid, thermal, dynamic, or creep analysis | [User guide](guide/index.md) |
 | Reproduce an executable capability | [Examples](examples/index.md) |
 | Connect Codex or another compatible agent | [AgentFEM MCP](agents/mcp.md) |
+| Check an AI-assisted analysis | [Worked example: model assumptions and results](https://lab.haoming-luo.com/ai-finite-element/) |
 | Look up an equation, output variable, or function | [Theory and reference](reference/index.md) |
 
 The public workflow follows the concepts used in an engineering analysis:

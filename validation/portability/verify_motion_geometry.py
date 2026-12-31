@@ -75,8 +75,9 @@ def measure(mode, root):
         assert heights[-1] == {0.: .015, 1.: .01605322731, 2.: .01710645462}[scale]
         cases[key] = dict(top_m=heights, units=saved, final_min_max=extrema)
     with results.UnifiedXDMFTimeSeries(root/"control.xdmf", deformation_scale=1.) as writer:
-        with np.testing.assert_raises_regex(ValueError, "non-displacement"):
-            writer.write_fields(0., motion.v)
+        for rate in (motion.v, -motion.v, 2 * motion.v, motion.a / 2):
+            with np.testing.assert_raises_regex(ValueError, "non-displacement"):
+                writer.write_fields(0., rate)
         with np.testing.assert_raises_regex(ValueError, "requires a displacement"):
             writer.write_fields(0., stress, geometry_displacement=motion.v)
         writer.write_fields(0., motion.u)
@@ -97,7 +98,8 @@ def measure(mode, root):
         np.testing.assert_array_equal(frame["Geometry"][:], expected)
         np.testing.assert_array_equal(frame["Point/Velocity"][:, :2], .5)
     return dict(version=agentfem.__version__, cases=cases, joint_nodes=len(expected),
-                rejected=["velocity_only", "velocity_as_U"])
+                rejected=["velocity_only", "velocity_as_U", "negated_velocity",
+                          "scaled_velocity", "scaled_acceleration"])
 
 
 if __name__ == "__main__":
@@ -116,4 +118,4 @@ if __name__ == "__main__":
         with TemporaryDirectory() as tmp, patch("dolfinx.jit.ffcx_jit", side_effect=AssertionError("JIT")):
             report = measure(route, Path(tmp))
         Path(output).write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
-        print("Motion: 36 continuous frames, a joint with six nodes and two rejected velocity sources.")
+        print("Motion: 36 continuous frames, a joint with six nodes and five rejected rate inputs.")

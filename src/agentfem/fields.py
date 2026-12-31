@@ -904,6 +904,11 @@ def _binary_field_op(left, right, op, op_name: str) -> Field:
         space, parent = space.collapse()
         indices = np.asarray(parent).ravel()
     result = Field(fem.Function(space, name=f"{op_name}_{template.name}"))
+    # Arithmetic changes the name, not a rate's exclusion from mesh motion.
+    # Do not infer displacement units for an otherwise untyped expression.
+    if ((left_is_field and _warp_role(unwrap(left)) is False)
+            or (right_is_field and _warp_role(unwrap(right)) is False)):
+        result.function._agentfem_warp_compatible = False
     left_values = unwrap(left).x.array[indices] if left_is_field else left
     right_values = unwrap(right).x.array[indices] if right_is_field else right
     result.x.array[:] = op(left_values, right_values)

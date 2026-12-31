@@ -120,6 +120,8 @@ def test_unusable_or_changed_geometry_rejected_before_publication(tmp_path):
     stress = fem.Function(fem.functionspace(domain, ("DG", 0)), name="P22")
     with results.UnifiedXDMFTimeSeries(tmp_path/"trial.xdmf", deformation_scale=1.) as writer:
         for invalid in (motion.v, motion.a, motion.v_mid, motion.v.copy(name="U"),
+                        -motion.v, 2 * motion.v, motion.v + motion.v, motion.a / 2,
+                        motion.u - motion.v, (motion.v + motion.u).copy(name="U"),
                         fem.Function(space, name="Velocity")):
             with pytest.raises(ValueError, match="non-displacement"):
                 writer.write_fields(0., invalid)
@@ -142,3 +144,17 @@ def test_unusable_or_changed_geometry_rejected_before_publication(tmp_path):
         writer.write_fields(1., motion.u)
     with h5py.File(writer.h5_path) as store:
         assert len(store["Frames"]) == 2
+
+
+def test_scaled_rate_is_not_published_as_displacement(tmp_path):
+    step = translation()
+    rate = -2 * step.state.v
+    with results.UnifiedXDMFTimeSeries(tmp_path/"rate.xdmf") as writer:
+        writer.write_fields(0., rate)
+    with h5py.File(writer.h5_path) as store:
+        assert not store.attrs["warp_compatible"]
+        frame = store["Frames/0000"]
+        name = rate.value.name
+        assert set(frame["Point"]) == {name}
+        np.testing.assert_array_equal(frame["Geometry"][:], store["Mesh/ReferenceGeometry"][:])
+        np.testing.assert_array_equal(frame["Point"][name][:, :2], rate.x.array.reshape(-1, 2))
