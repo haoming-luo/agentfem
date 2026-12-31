@@ -118,7 +118,7 @@ if ($LASTEXITCODE) { throw 'Numerical control failed.' }
 if ($Candidate -and !$CleanHost) {
     & $python -E -s "$controls\verify_stiffness.py" windows "$Root\stiffness.json"
     if ($LASTEXITCODE) { throw 'Native operator verification failed.' }
-    foreach ($probe in 'brick_modes', 'mixed_patches', 'shell_patches', 'volume_heat') {
+    foreach ($probe in 'brick_modes', 'mixed_patches', 'shell_patches', 'volume_heat', 'motion_geometry') {
         & $python -E -s "$controls\verify_$probe.py" windows "$Root\$probe.json"
         if ($LASTEXITCODE) { throw "Installed comparison failed: $probe" }
     }
