@@ -1420,6 +1420,20 @@ def _lower_mixed_neo_hookean(model, request: StepRequest):
     )
 
 
+def _explicit_shell_support_issue(model, request):
+    """A free blank is valid. An explicitly requested support must hit the mesh."""
+    from .constraints import DirichletConstraint, constraint_assets
+
+    # Both explicit shell formulations are serial. A rank-local empty
+    # selection would not establish an empty support in a distributed solve.
+    if model.domain.comm.size == 1:
+        selected = request.option("constraints")
+        for asset in constraint_assets(model.constraints if selected is None else selected):
+            if isinstance(asset, DirichletConstraint) and not len(asset.bc.dof_indices()[0]):
+                return f"Shell support {asset.name!r} selected no DOFs. Check the boundary and units."
+    return None
+
+
 def _explicit_shell_target(model, request):
     if getattr(getattr(model, "study", None), "assumption", None) != "shell":
         return False
@@ -1432,7 +1446,7 @@ def _explicit_shell_rejection(model, request):
     if not _explicit_shell_target(model, request):
         return None
     from ._step_explicit_shell import unsupported
-    reason = unsupported(model, request)
+    reason = unsupported(model, request) or _explicit_shell_support_issue(model, request)
     return "AFM-SHELL-EXPLICIT-SCOPE: " + reason if reason else None
 
 
@@ -1641,9 +1655,9 @@ def _option_contract(
 class _ExplicitDynamicsOptions(StepOptionContract):
     """Central difference uses a force residual, not a global K/F solve."""
 
-    def __init__(self, *extra, required, exactly_one_of=()):
+    def __init__(self, *extra, required, exactly_one_of=(), exclude=()):
         common = tuple(
-            key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options"}
+            key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options", *exclude}
         )
         super().__init__(accepted=(*common, *extra), required=required, exactly_one_of=exactly_one_of)
 
@@ -1681,6 +1695,34 @@ class _ExplicitDynamicsOptions(StepOptionContract):
                 "suggestions": (),
             },)
         return issues
+
+
+def _director_target(model, request):
+    from .operators._director import DirectorBlank
+    return (isinstance(request.target, DirectorBlank)
+            and _procedure_method(model, request) == "central_difference")
+
+
+def _director_step(model, request):
+    from ._step_director import DirectorShellStep
+    return DirectorShellStep(model, request)
+
+
+register_step_provider(StepProvider(
+    name="explicit_director_shell",
+    analyses=("explicit_dynamics", "second_order_dynamics"),
+    procedure="explicit/central_difference", priority=182,
+    accepts=lambda m, r: _director_target(m, r) and not _explicit_shell_support_issue(m, r),
+    rejection_reason=lambda m, r: _explicit_shell_support_issue(m, r) if _director_target(m, r) else None,
+    lower=lambda model, request: model.add_step(_director_step(model, request)),
+    inspect_execution=lambda model, request: _director_step(model, request).summary(),
+    description="Native serial one-point director Q4, isotropic plasticity and nodal contact. "
+                "Optional mass_target_dt sets the element-local mass scaling target in time units; "
+                "dt is the actual step size. Check added inertia and response sensitivity.",
+    option_contract=_ExplicitDynamicsOptions(
+        "density", "dt", "steps", "initial_velocity", "mass_target_dt", "method",
+        required=("density", "dt", "steps"), exclude=("material",)),
+))
 
 
 register_step_provider(StepProvider(

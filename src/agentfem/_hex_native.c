@@ -379,6 +379,7 @@ static PyObject *bounded_shift(PyObject *self, PyObject *args) {
 static PyMethodDef methods[]={
     {"_triangle_pairs",triangle_pairs,METH_VARARGS,"Project indexed point-triangle pairs in FP64."},
     {"_triangle_boxes",triangle_boxes,METH_VARARGS,"Bounded traversal of the point-triangle BVH."},
+    {"_triangle_window",triangle_window,METH_VARARGS,"Project a certified window of triangle candidates."},
     {"bounded_shift",bounded_shift,METH_VARARGS,"Check finite current positions and Cartesian travel."},
     {"_bounded_motion",bounded_motion,METH_VARARGS,"Screen Cartesian travel and coordinate headroom."},
     {"_trial_matches",trial_matches,METH_VARARGS,"Compare a field or indexed nodal triples to a trial."},

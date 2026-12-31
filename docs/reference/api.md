@@ -1481,6 +1481,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `quadratic_form(operator, field) -> float` | Return the algebraic scalar ``field^T operator field``. |
 | function | `xtmx(field, operator) -> float` | Cast3M-style alias for ``field^T operator field``. |
 | function | `xtmy(left, operator, right) -> float` | Cast3M-style alias for ``left^T operator right``. |
+| function | `director_shell(model, *, thickness, hourglass, layers = 7, shear_factor = 5.0 / 6, contact_damping = 0.0, penetration_limit = None, contact_thickness_limit = None, membrane_stabilization = 'uniform')` | Select the explicit one-point director Q4, not the tied-shear MITC4. |
 | function | `stiffness(field, properties = None, *, law = None, study = None, temperature = None, measure = ufl.dx) -> OperatorForm` | Create the primary stiffness-like operator ``K`` for an unknown field. |
 | class | `CellGradientEnergyOperator` | Quadratic energy and exact first/second actions for a cell field. |
 | function | `cell_gradient_energy(gradient: CellGradientOperator, *, cell_weights, stiffness = 1.0) -> CellGradientEnergyOperator` | Create one quadratic matrix-free energy from a cached gradient. |

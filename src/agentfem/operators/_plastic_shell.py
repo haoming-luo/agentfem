@@ -356,12 +356,12 @@ class PlasticShellAssembly(ShellLoadPath):
         tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
         return self.residual-external_work, self.jacobian-tangent
 
-    def refresh(self, *, time, dt, limit_stretch=False, _pool=None):
+    def refresh(self, *, time, dt, limit_stretch=False, _pool=None, _linearize=True):
         if self._local_translation is not None:
             self._local_translation.update()
         g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
         if (self.reference_maps is None and not limit_stretch
-                and self.section._try_affine(g, time=time, dt=dt, pool=_pool)):
+                and self.section._try_affine(g, time=time, dt=dt, pool=_pool, linearize=_linearize)):
             return
         columns = g[:, None, 0]+self.z[None, :, None, None]*g[:, None, 1]
         if self.reference_maps is not None:

@@ -160,7 +160,67 @@ def _plastic_tangent(x,F,old,p,material):
     return jf[:,6:]-jx[:,6:]@np.linalg.solve(jx[:,:6],jf[:,:6])
 
 
-def plastic_points(F,old,p,material):
+def _hencky_tangent(u, b, invt, P, mu, bulk, *, radial=None):
+    """dP/dF at fixed history. The optional J2 return acts on trial Kirchhoff stress."""
+    gap = b[:,:,None]-b[:,None,:]
+    kernel = 2/(b[:,:,None]+b[:,None,:])
+    lb = np.log(b)
+    np.divide(lb[:,:,None]-lb[:,None,:],gap,out=kernel,
+              where=np.abs(gap)>1e-6*np.maximum(b[:,:,None],b[:,None,:]))
+    basis = np.eye(9).reshape(9,3,3)
+    H = basis@invt.swapaxes(1,2)[:,None]
+    ut,u = u.swapaxes(1,2)[:,None],u[:,None]
+    half = (ut@H@u)*b[:,None,None,:]
+    dtau = mu*(u@(kernel[:,None]*(half+half.swapaxes(2,3)))@ut)
+    dtau += (bulk-2*mu/3)*np.trace(H,axis1=2,axis2=3)[:,:,None,None]*np.eye(3)
+    if radial is not None:
+        dev, q, dp, slope = radial
+        # Coaxial logarithmic return: q = 3 mu dp + yield(p + dp).
+        # Only the deviator changes. Differentiate through the converged
+        # increment, including the slope of the active hardening segment.
+        mean = np.trace(dtau,axis1=2,axis2=3)[:,:,None,None]/3
+        dq = (1.5/q[:,None])*np.einsum("nij,nkij->nk",dev,dtau)
+        factor = 3*mu/q
+        change = factor*(1/(3*mu+slope)-dp/q)
+        dtau -= (factor*dp)[:,None,None,None]*(dtau-mean*np.eye(3))
+        dtau -= (change[:,None]*dq)[:,:,None,None]*dev[:,None]
+    return ((dtau-P[:,None]@basis.swapaxes(1,2))@invt[:,None]).reshape(-1,9,9).swapaxes(1,2)
+
+
+def _return_tangent(x, F, old, p, material, P, spectrum):
+    """Use the trial spectrum only on smooth, exactly isotropic J2 segments."""
+    if spectrum is None:
+        return _plastic_tangent(x,F,old,p,material)
+    u, s, principal = spectrum
+    dp = x[:,5]
+    ep, sy = material._ep, material._sy
+    end = p+dp
+    k = np.searchsorted(ep,end,side="right") - 1
+    right = np.minimum(k+1,len(ep)-1)
+    slope = np.zeros_like(dp)
+    np.divide(sy[right]-sy[k], ep[right]-ep[k], out=slope, where=right!=k)
+    mu = material.young/(2*(1+material.poisson))
+    bulk = material.young/(3*(1-2*material.poisson))
+    d = principal - principal.mean(axis=1,keepdims=True)
+    q = np.sqrt(1.5*np.sum(d*d,axis=1))
+    # Keep the original centred convention at a corner. Check the radial
+    # identity before specializing; never change the yield classifier.
+    probe = 1e-7*np.maximum(1.,dp)
+    smooth = ((end-ep[k]>probe) & ((k==right) | (ep[right]-end>probe))
+              & (np.abs(q-3*mu*dp-np.interp(end,ep,sy)) <= 128*np.finfo(float).eps*material.young))
+    result = np.empty((len(F),9,9))
+    if smooth.any():
+        i = smooth
+        dev = (u[i]*d[i,None,:])@u[i].swapaxes(1,2)
+        result[i] = _hencky_tangent(u[i],s[i]**2,np.linalg.inv(F[i]).swapaxes(1,2),
+                                    P[i],mu,bulk,radial=(dev,q[i],dp[i],slope[i]))
+    if not smooth.all():
+        i = ~smooth
+        result[i] = _plastic_tangent(x[i],F[i],old[i],p[i],material)
+    return result
+
+
+def plastic_points(F,old,p,material,*,spectrum=None):
     """Return only converged lane indices; others use the original bounded solver."""
     ids,x = _plastic_return(F,old,p,material)
     remaining = np.ones(len(p),dtype=bool)
@@ -173,7 +233,8 @@ def plastic_points(F,old,p,material):
         return None
     F,old,p = F[ids],old[ids],p[ids]
     _,fp,P = _evaluate(x,F,old,p,material)
-    tangent = _plastic_tangent(x,F,old,p,material)
+    trial = None if spectrum is None else tuple(a[ids] for a in spectrum)
+    tangent = _return_tangent(x,F,old,p,material,P,trial)
     sigma = P@F.swapaxes(1,2)/np.linalg.det(F)[:,None,None]
     # Both callers already validate the complete response. Do not build and
     # immediately unpack a second set of scalar records for yielded points.

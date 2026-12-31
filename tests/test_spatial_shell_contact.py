@@ -171,6 +171,69 @@ def test_vector_slide_and_checkpoint(tmp_path):
     np.testing.assert_allclose(shell.state.x.array, resumed.state.x.array, atol=1e-11)
 
 
+@pytest.mark.parametrize("mu", [None, 0., .3])
+def test_force_only_curved_face_preserves_trial_fields_and_history(mu):
+    from agentfem.boundary_models.shell_surface import ToolProjector
+    from agentfem.boundary_models._surface_response import face_response
+
+    tool = bm.rigid_sphere((0., 0., 0.), 5.)
+    projector = ToolProjector(pair(mu).shell_surface(tool, name="sphere", side="bottom"))
+    reference = old = None
+    for shift, height in ((0., 5.01), (.001, 4.99), (.1, 4.99), (-.1, 4.99),
+                          (-.1, 5.02), (.1, 4.99)):
+        # Simultaneous flight, stick and slip; normals turn even during opening.
+        x = np.array([[shift, .002, height], [.01*shift, 0., height], [.5, .1, 5.1]])
+        position = np.array([0., .003*shift, 0.])
+        reference, _ = face_response(projector, x, position, reference)
+        before = {} if old is None else {k: v.copy() for k, v in old.items()}
+        trial, K = face_response(projector, x, position, old, tangent=False)
+        assert K is None and trial.keys() == reference.keys()
+        for key in trial:
+            np.testing.assert_array_equal(trial[key], reference[key])
+        for key in before:
+            np.testing.assert_array_equal(old[key], before[key])
+            assert not np.shares_memory(trial[key], old[key])
+        old = trial
+    if mu == .3:
+        assert old["released"][0] > 0. and old["dissipation"][0] > 0.
+
+
+def test_force_only_face_rejects_bad_history_and_normal_reversal():
+    from agentfem.boundary_models.shell_surface import ToolProjector
+    from agentfem.boundary_models._surface_response import face_response
+
+    tool = bm.rigid_sphere((0., 0., 0.), 5.)
+    projector = ToolProjector(pair(.3).shell_surface(tool, name="sphere", side="bottom"))
+    x = np.array([[0., 0., 4.99]])
+    zero = np.zeros(3)
+    old, _ = face_response(projector, x, zero)
+    with pytest.raises(ValueError, match="normal reversal"):
+        face_response(projector, -x, zero, old, tangent=False)
+    with pytest.raises(ValueError, match="tangent plane"):
+        face_response(projector, x, zero, dict(old, elastic_slip=x), tangent=False)
+    with pytest.raises(ValueError, match="negative"):
+        face_response(projector, x, zero, dict(old, released=np.array([-1.])), tangent=False)
+
+
+def test_force_only_face_honors_law_overrides_and_rejects_energy_overflow():
+    from agentfem.boundary_models.shell_surface import ToolProjector
+    from agentfem.boundary_models._surface_response import face_response
+
+    class RejectFriction(bm.PenaltyCoulombFrictionLaw):
+        def evaluate(self, **kwargs):
+            raise ValueError("custom friction refusal")
+
+    plane = bm.rigid_plane(point=(0., 0., 0.), normal=(0., 0., 1.))
+    prop = interactions.ContactProperty(normal=pair().normal, friction=RejectFriction(.3, 100.))
+    projector = ToolProjector(prop.shell_surface(plane, name="die", side="bottom"))
+    with pytest.raises(ValueError, match="custom friction refusal"):
+        face_response(projector, np.array([[0., 0., -.01]]), np.zeros(3), tangent=False)
+    # Finite pressure does not imply finite stored energy.
+    projector = ToolProjector(pair().shell_surface(plane, name="die", side="bottom"))
+    with np.errstate(over="ignore"), pytest.raises(ValueError, match="energy"):
+        face_response(projector, np.array([[0., 0., -1.e154]]), np.zeros(3), tangent=False)
+
+
 @pytest.mark.parametrize("increment", [0.0001, 0.1])
 def test_curved_slide_consistent_tangent(increment):
     from agentfem.boundary_models.shell_surface import ToolProjector

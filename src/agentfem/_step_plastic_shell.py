@@ -3,23 +3,24 @@
 """Proportional reference loading on a history-bearing shell section."""
 
 import math
-from os import PathLike
 
 import ufl
 from dolfinx import fem
 
 from . import amplitudes, constraints, loads, solvers, steps
+from .results._shell_output import complete_shell_result, section_selection, shell_output_path
 from .operators._shell_contact_state import shell_equilibrium, validate_shell_boundaries
 
 
 class _ShellStage:
     """Common reference loads, spatial tool queries and accepted-field output."""
 
+    _check_output = staticmethod(shell_output_path)
+
     def __init__(self, model, request):
         shell = request.target
         self.model = model
-        self._output = request.option("output")
-        self._check_output(self._output)
+        self._output = self._check_output(request.option("output"))
         if (model.domain is not shell.section.domain or len(model.materials) != 1
                 or model.materials[0].item is not shell.section.material
                 or model.materials[0].region is not None):
@@ -115,45 +116,18 @@ class _ShellStage:
         """Work on the sheet along the accepted tool path, in model force × length units."""
         return self._faces.contact_work(name)
 
-    @staticmethod
-    def _check_output(output):
-        if output is not None and not isinstance(output, (str, PathLike)):
-            raise TypeError("Shell final-field output expects a file path, not an OutputPlan.")
-
     def solve_result(self, *, output=None, section_fields=None, metadata=None, strict_output=False):
         """Solve the stage and return its accepted displacement, rotation and selected layers."""
-        from . import results
-
-        selected = self._output if output is None else output
-        self._check_output(selected)
+        selected = self._output if output is None else self._check_output(output)
         if self.shell._reference_position is not None:
             raise NotImplementedError("A curved reference chart needs physical output geometry.")
-        section_fields = self.shell.section._output_selection(section_fields)
+        section_fields = section_selection(section_fields, self.shell.section._section_variable)
         self.solve()
         fields, layer_info = self.shell._accepted_display_fields(section_fields)
-        result = results.SimulationResult(self.name)
-        result.metadata["step"] = self.summary()
-        if getattr(self._faces, "spatial", False):
-            from .results._shell_points import tool_frame
-            result.metadata["spatial_contact"] = tool_frame(self)
-        units = self.model.unit_system
-        for field in fields:
-            name = field.name
-            if name in layer_info:
-                info = layer_info[name]
-                unit = "1" if info["variable"] == "equivalent_plastic_strain" else None
-                result.add_field(name, field, location="cells", unit=unit, processing=info)
-            else:
-                # The assembly recycles the two display buffers between steps.
-                owned = field.copy()
-                owned.name = name
-                displacement = name == "U"
-                result.add_field(name, owned, location="nodes" if displacement else "cells",
-                    unit=(units.length if units is not None else None) if displacement else "rad",
-                    processing={"method": "nodal_interpolation" if displacement else "cell_centre_interpolation",
-                                "source_field": "displacement" if displacement else "rotation"})
-        return results.complete_result(self, result, output=selected, metadata=metadata,
-            strict_output=strict_output, time=self.shell.accepted_time)
+        return complete_shell_result(self, fields, layer_info, time=self.shell.accepted_time,
+            spatial=getattr(self._faces, "spatial", False), output=selected, metadata=metadata,
+            strict_output=strict_output)
+
 
 class ShellLoadStep(_ShellStage):
     def __init__(self, model, request):

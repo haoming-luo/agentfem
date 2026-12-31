@@ -45,6 +45,7 @@ class SurfaceSectionQuadrature:
         if not np.isfinite([thickness, offset]).all() or thickness <= 0:
             raise ValueError("Section thickness must be positive and offset finite.")
         self.domain, self.material = domain, material
+        self._trial_replay = self._accepted_replay = None
         self.thickness, self.offset = float(thickness), float(offset)
         self.degree, self.scheme = degree, "default"
         first = MaterialQuadratureState.create(domain, material.state_schema, degree=degree)
@@ -112,19 +113,26 @@ class SurfaceSectionQuadrature:
             self.transaction.trial[name].assign(np.broadcast_to(values, (count, *values.shape)))
         return True
 
-    def _try_affine(self, g, *, time, dt, pool=None):
-        """Fast path for a flat chart; rejected points use the regular diagnostics."""
+    def _prepare_affine(self, g, *, time, dt):
+        """Freeze the pre-update inputs for integration and optional replay."""
         integrate = getattr(self.material, "_affine_sections", None)
         count = self.reference_field.point_count
         if (not callable(integrate) or self.domain.comm.size != 1 or not count
                 or g.shape != (count, 2, 3, 2) or g.dtype != np.float64
                 or not np.isfinite([time, dt]).all() or dt <= 0.):
-            return False
+            return None
         from .._orientation import positive_finite_determinants
+        from .._small_matrix import determinants_3x3
         from ._surface_material import _section_rule
         old_f = self.transaction.committed["F"].values.reshape(-1, 3, 3)
-        if not positive_finite_determinants(old_f).all():
-            return False
+        # Large rigid rotations leave det(F) unchanged, but defeat a
+        # near-identity test. Use the screened batch determinant only for
+        # well-scaled histories far from zero. Keep the original admission
+        # (including LU) for extreme, invalid or marginal gradients.
+        if (not (old_f.max() <= 16. and old_f.min() >= -16.)
+                or not np.all(determinants_3x3(old_f) > .125)):
+            if not positive_finite_determinants(old_f).all():
+                return None
         old = np.stack([layer.committed_state_vectors() for layer in self.layers], axis=1)
         z, weights, _ = _section_rule(len(self.layers), self.thickness, self.offset)
         repaired = 0
@@ -149,11 +157,25 @@ class SurfaceSectionQuadrature:
                 # diagnostic path. No compacted index can reach the user.
                 return None
 
-        response = integrate(g, old, z, weights, pool, repair=repair)
-        if response is None or not all(np.isfinite(a).all() for a in response):
+        def job(pool=None, *, linearize=True):
+            extra = {} if linearize else {"linearize": False}
+            response = integrate(g, old, z, weights, pool, repair=repair, **extra)
+            if response is None or not all(np.isfinite(a).all() for a in response if a is not None):
+                return None
+            return response, count - repaired
+
+        return job
+
+    def _try_affine(self, g, *, time, dt, pool=None, linearize=True):
+        job = self._prepare_affine(g, time=time, dt=dt)
+        if job is None:
             return False
+        result = job(pool, linearize=linearize)
+        if result is None:
+            return False
+        response, self._fused_points = result
         self._assign_trial(*response)
-        self._fused_points = count - repaired
+        self._trial_replay = job if response[2] is None else None
         return True
 
     def update(self, gradients, *, time, dt, parameters=(), relative_tolerance=1e-13,
@@ -248,21 +270,47 @@ class SurfaceSectionQuadrature:
                 raise SectionTrialRejected("Section update rejected collectively: " + "; ".join(fatal))
             raise SectionReturnFailure([issue for _, issue in failures])
         self._assign_trial(corrected, resultants, tangents, states)
+        self._trial_replay = None
         self._fused_points = 0
 
     def _assign_trial(self, corrected, resultants, tangents, states):
         for i,layer in enumerate(self.layers):
             layer.assign_trial_state_vectors(states[:,i])
         for name,values in (("F",corrected),("resultants",resultants),("tangent",tangents)):
-            self.transaction.trial[name].assign(values)
+            if values is not None:
+                self.transaction.trial[name].assign(values)
 
     def commit(self):
         self.transaction.commit()
+        self._accepted_replay = self._trial_replay
 
     def rollback(self):
         self.transaction.rollback()
+        self._trial_replay = self._accepted_replay
+
+    def _complete_tangent(self):
+        # A stopped run must expose the last *accepted* derivative even if
+        # the next force-only trial failed. Its pre-update history is unique.
+        if self._accepted_replay is None:
+            return
+        result = self._accepted_replay()
+        if result is None or result[0][2] is None:
+            raise RuntimeError("Could not reconstruct the last explicit section tangent.")
+        F, forces, tangent, state = result[0]
+        current = self.transaction.committed
+        if (not np.array_equal(F, current["F"].values)
+                or not np.array_equal(forces, current["resultants"].values)
+                or any(not np.array_equal(state[:,i], layer.committed_state_vectors())
+                       for i, layer in enumerate(self.layers))):
+            raise RuntimeError("Explicit section replay differs from accepted history.")
+        current["tangent"].assign(tangent)
+        if self._trial_replay is self._accepted_replay:
+            self.transaction.trial["tangent"].assign(tangent)
+            self._trial_replay = None
+        self._accepted_replay = None
 
     def snapshot(self):
+        self._complete_tangent()
         return self.transaction.snapshot()
 
     def accepted_normal_thickness(self):
@@ -289,18 +337,6 @@ class SurfaceSectionQuadrature:
             raise ValueError(f"Unknown section variable {variable!r}; choose from {sorted(layer)}.")
         return layer[variable]
 
-    def _output_selection(self, selected):
-        selection = {}
-        for variable, points in ({} if selected is None else selected).items():
-            selection[variable] = tuple(points)
-            seen = set()
-            for point in selection[variable]:
-                self._section_variable(variable, point)
-                if point in seen:
-                    raise ValueError(f"Duplicate shell output field {variable}_SP{point}.")
-                seen.add(point)
-        return selection
-
     def accepted_section_field(self, variable, *, point):
         """One-based Gauss point, averaged over each parameter-mesh cell only."""
         state = self._section_variable(variable, point)
@@ -313,6 +349,7 @@ class SurfaceSectionQuadrature:
 
     def restore(self, snapshot):
         self.transaction.restore(snapshot)
+        self._accepted_replay = self._trial_replay = None
 
     def save(self, path):
         return save_portable_quadrature_state(path, self, material=self.material)

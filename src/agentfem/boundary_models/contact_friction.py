@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .._contact_path_guard import _norm3
 from .contact_response import FrictionlessPenaltyContactResponse, _penalty_values
 from .contact_state import ContactProjectionRecord
 from .rigid import PrescribedRigidMotion, _readonly_array
@@ -300,7 +301,7 @@ def _unit_normals(value, *, point_count: int, dimension: int) -> np.ndarray:
     normals = np.asarray(value, dtype=float)
     if normals.shape != (point_count, dimension) or not np.all(np.isfinite(normals)):
         raise ValueError("Contact normals must contain one finite vector per point.")
-    lengths = np.linalg.norm(normals, axis=1)
+    lengths = _norm3(normals) if dimension == 3 else np.linalg.norm(normals, axis=1)
     if not np.allclose(lengths, 1.0, rtol=1.0e-10, atol=1.0e-12):
         raise ValueError("Contact normals must be unit vectors.")
     return normals
@@ -328,6 +329,9 @@ def _transport_tangent_vectors(
         sine = old_normals[:,0]*new_normals[:,1]-old_normals[:,1]*new_normals[:,0]
         rotated = np.column_stack((-vectors[:,1],vectors[:,0]))
         transported = cosine[:,None]*vectors + sine[:,None]*rotated
+    elif np.array_equal(old_normals, new_normals):
+        # Still project to the current plane below, even for an unchanged facet.
+        transported = vectors.copy()
     else:
         # Apply Rodrigues' formula to the vector batch without building N
         # individual 3 x 3 rotation matrices. Retain near-antipodal accuracy.
@@ -352,38 +356,45 @@ class TangentialContactRecord:
     cumulative_dissipation_densities: object
     cumulative_separation_release_densities: object
 
-    def __post_init__(self) -> None:
-        slips = np.asarray(self.elastic_slips, dtype=float)
+    @staticmethod
+    def _checked_fields(normals, slips, dissipation, released):
+        """Validate pointwise history in input order, independent of its storage."""
+        slips = np.asarray(slips, dtype=float)
         if slips.ndim != 2:
             raise ValueError("Tangential elastic slips must be a point-vector array.")
         count, dimension = slips.shape
         if dimension not in {2, 3} or not np.all(np.isfinite(slips)):
             raise ValueError("Tangential elastic slips must be finite 2D or 3D vectors.")
-        point_ids, order = _canonical_point_order(self.point_ids, count)
-        normals = _unit_normals(self.normals, point_count=count, dimension=dimension)[order]
-        slips = slips[order]
+        normals = _unit_normals(normals, point_count=count, dimension=dimension)
         normal_components = np.einsum("ij,ij->i", slips, normals)
         if not np.allclose(normal_components, 0.0, rtol=0.0, atol=1.0e-11):
             raise ValueError("Stored tangential elastic slips must lie in the tangent plane.")
         cumulative = {}
-        for name in (
-            "cumulative_dissipation_densities",
-            "cumulative_separation_release_densities",
+        for name, data in (
+            ("cumulative_dissipation_densities", dissipation),
+            ("cumulative_separation_release_densities", released),
         ):
-            value = np.asarray(getattr(self, name), dtype=float)
+            value = np.asarray(data, dtype=float)
             if value.shape != (count,) or not np.all(np.isfinite(value)):
                 raise ValueError(
                     f"{name} must contain one finite value per contact point."
                 )
-            value = value[order]
             if np.any(value < 0.0):
                 raise ValueError(f"{name} cannot be negative.")
             cumulative[name] = value
+        return normals, slips, cumulative
+
+    def __post_init__(self) -> None:
+        normals, slips, cumulative = self._checked_fields(
+            self.normals, self.elastic_slips, self.cumulative_dissipation_densities,
+            self.cumulative_separation_release_densities,
+        )
+        point_ids, order = _canonical_point_order(self.point_ids, len(slips))
         object.__setattr__(self, "point_ids", _readonly_array(point_ids, dtype=np.int64))
-        object.__setattr__(self, "normals", _readonly_array(normals))
-        object.__setattr__(self, "elastic_slips", _readonly_array(slips))
+        object.__setattr__(self, "normals", _readonly_array(normals[order]))
+        object.__setattr__(self, "elastic_slips", _readonly_array(slips[order]))
         for name, value in cumulative.items():
-            object.__setattr__(self, name, _readonly_array(value))
+            object.__setattr__(self, name, _readonly_array(value[order]))
 
     @property
     def point_count(self) -> int:
@@ -497,29 +508,37 @@ class PenaltyCoulombFrictionResponse:
             atol=0.0,
         ):
             raise ValueError("Friction action and reaction tractions do not balance.")
-        traction_norms = np.linalg.norm(self.structural_residual_tractions, axis=1)
+        self._check_bounds(
+            self.active, self.sticking, self.sliding, self.friction_limits,
+            self.structural_residual_tractions, self.plastic_slip_increments,
+        )
+
+    @staticmethod
+    def _check_bounds(active, sticking, sliding, limits, residual, plastic):
+        traction_norms = (_norm3(residual) if residual.shape[1] == 3
+                          else np.linalg.norm(residual, axis=1))
         tolerance = 128.0 * np.finfo(float).eps * np.maximum(
             1.0,
-            self.friction_limits,
+            limits,
         )
-        if np.any(traction_norms > self.friction_limits + tolerance):
+        if np.any(traction_norms > limits + tolerance):
             raise ValueError("Friction traction exceeds the Coulomb cap.")
         if not np.allclose(
-            self.plastic_slip_increments[self.sticking],
+            plastic[sticking],
             0.0,
             rtol=0.0,
             atol=64.0 * np.finfo(float).eps,
         ):
             raise ValueError("Sticking points cannot accumulate plastic slip.")
         if not np.allclose(
-            traction_norms[self.sliding],
-            self.friction_limits[self.sliding],
+            traction_norms[sliding],
+            limits[sliding],
             rtol=1.0e-10,
             atol=64.0 * np.finfo(float).eps,
         ):
             raise ValueError("Sliding tractions must lie on the Coulomb cap.")
         if not np.allclose(
-            self.structural_residual_tractions[~self.active],
+            residual[~active],
             0.0,
             rtol=0.0,
             atol=64.0 * np.finfo(float).eps,
@@ -653,11 +672,6 @@ class PenaltyCoulombFrictionLaw:
                     "Tangential history rotation must be a proper orthogonal matrix."
                 )
 
-        tangential_increments = increments - np.einsum(
-            "ij,ij->i",
-            increments,
-            normals,
-        )[:, None] * normals
         if accepted is None:
             old_slips = np.zeros((count, dimension), dtype=float)
             cumulative = np.zeros(count, dtype=float)
@@ -688,8 +702,70 @@ class PenaltyCoulombFrictionLaw:
                 dtype=float,
             )
 
+        new_slips, fields = self._point_fields(
+            increments, normals, old_slips, active, pressures, penalties,
+        )
+        record = TangentialContactRecord(
+            point_ids=canonical_ids,
+            normals=normals,
+            elastic_slips=new_slips,
+            cumulative_dissipation_densities=cumulative + fields["dissipation_increment_densities"],
+            cumulative_separation_release_densities=(
+                cumulative_release + fields["separation_release_densities"]
+            ),
+        )
+        return PenaltyCoulombFrictionResponse(record=record, **fields)
+
+    def _aligned_trial(self, increments, normals, active, pressures, previous):
+        """Force-only update for stable quadrature rows, without ID sorting or snapshots.
+
+        Both tractions and both status masks are constructed as pairs by
+        _point_fields. Check the independent physical bounds and the old and
+        new histories; no output array may alias an accepted input.
+        """
+        if increments.shape != normals.shape or not np.isfinite(increments).all():
+            raise ValueError("Relative displacement increments must contain one finite vector per point.")
+        if previous is None:
+            old_slips = np.zeros_like(normals)
+            cumulative = released = 0.
+        else:
+            old_normals, slips, history = TangentialContactRecord._checked_fields(*previous)
+            old_slips = _transport_tangent_vectors(slips, old_normals, normals)
+            cumulative = history["cumulative_dissipation_densities"]
+            released = history["cumulative_separation_release_densities"]
+        new_slips, fields = self._point_fields(
+            increments, normals, old_slips, active, pressures,
+            _penalty_values(self.tangential_penalty, len(active)),
+        )
+        cumulative = cumulative + fields["dissipation_increment_densities"]
+        released = released + fields["separation_release_densities"]
+        TangentialContactRecord._checked_fields(normals, new_slips, cumulative, released)
+        for key in ("relative_tangential_increments", "plastic_slip_increments",
+                    "structural_residual_tractions", "friction_limits",
+                    "recoverable_penalty_energy_densities"):
+            if not np.isfinite(fields[key]).all():
+                raise ValueError(f"{key} must be finite.")
+        PenaltyCoulombFrictionResponse._check_bounds(
+            active, fields["sticking"], fields["sliding"], fields["friction_limits"],
+            fields["structural_residual_tractions"], fields["plastic_slip_increments"],
+        )
+        return dict(
+            friction=fields["surface_generalized_tractions"],
+            elastic_slip=new_slips,
+            sliding=fields["sliding"],
+            slip_increment=fields["plastic_slip_increments"],
+            dissipation=cumulative,
+            released=released,
+        )
+
+    def _point_fields(self, increments, normals, old_slips, active, pressures, penalties):
+        """Return map on aligned points with already transported slip."""
+        tangential_increments = increments - np.einsum(
+            "ij,ij->i", increments, normals,
+        )[:, None] * normals
         trial_slips = old_slips + tangential_increments
-        trial_norms = np.linalg.norm(trial_slips, axis=1)
+        spatial = trial_slips.shape[1] == 3
+        trial_norms = (_norm3(trial_slips) if spatial else np.linalg.norm(trial_slips, axis=1))
         limits = self.coefficient * pressures
         trial_traction_norms = penalties * trial_norms
         tolerance = 128.0 * np.finfo(float).eps * np.maximum(1.0, limits)
@@ -715,24 +791,13 @@ class PenaltyCoulombFrictionLaw:
             new_slips,
             new_slips,
         )
-        dissipation_increment = limits * np.linalg.norm(plastic_increment, axis=1)
-        separation_release = np.zeros(count, dtype=float)
-        separation_release[~active] = 0.5 * penalties[~active] * np.einsum(
-            "ij,ij->i",
-            old_slips[~active],
-            old_slips[~active],
+        dissipation_increment = limits * (
+            _norm3(plastic_increment) if spatial else np.linalg.norm(plastic_increment, axis=1)
         )
-        record = TangentialContactRecord(
-            point_ids=canonical_ids,
-            normals=normals,
-            elastic_slips=new_slips,
-            cumulative_dissipation_densities=cumulative + dissipation_increment,
-            cumulative_separation_release_densities=(
-                cumulative_release + separation_release
-            ),
-        )
-        return PenaltyCoulombFrictionResponse(
-            record=record,
+        separation_release = np.zeros(len(active), dtype=float)
+        opening = old_slips[~active]
+        separation_release[~active] = 0.5 * penalties[~active] * np.einsum("ij,ij->i", opening, opening)
+        return new_slips, dict(
             active=active,
             sticking=sticking,
             sliding=sliding,

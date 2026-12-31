@@ -144,6 +144,18 @@ covers time refinement and restart in an installed serial JIT build. Peak
 plastic strain still changes with mesh refinement. Native Windows support
 and full-stroke validation on a production part remain separate gates.
 
+The opt-in [one-point Q4](reference/plastic_shell_development.md#one-point-director-q4-experimental)
+uses an independent director and rate-form J2 history. Gate it separately
+with skew bend/twist patches, reversed plasticity against a 3-D return,
+vibration, stick/slip, separation, rollback, thread-count and restart
+checks. Compare actual installation-to-result timings at the same settings.
+A complete stroke does not establish manufacturing tolerances.
+The in-plane bending patch and paired contact controls are recorded in
+`evidence/contact/2026-12-28-q4-membrane.md`. For the subsequent change to
+nodal areas, the force comparison and outstanding checks, see
+`evidence/contact/2026-12-28-q4-tributary-area.md`. Passing a part-height
+check does not validate local strain or a mesh-dependent envelope.
+
 ## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 
 **Write the problem once. Choose where to run it. Open the result on either

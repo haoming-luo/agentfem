@@ -68,6 +68,7 @@ from .core import (
     xtmx,
     xtmy,
 )
+from ._director import director_shell
 from .dispatch import stiffness
 from .cell_gradient import CellGradientEnergyOperator, cell_gradient_energy
 from .cell_transfer import (
@@ -221,6 +222,7 @@ __all__ = [
     "second_order_system",
     "linearize",
     "plastic_shell",
+    "director_shell",
     "load_vector",
     "lumped_mass",
     "lumped_operator",

@@ -436,6 +436,39 @@ def vector_unknown(
     )
 
 
+def _shell_velocity(space, value):
+    """Normalize initial rates shared by the explicit shell formulations."""
+    if value is None:
+        return None
+    if isinstance(value, fem.Function):
+        if value.function_space != space:
+            raise ValueError("Use a velocity in this shell's mixed function space.")
+        return value
+    if not callable(value):
+        vector = np.asarray(value)
+        if vector.shape != (3,) or vector.dtype.kind not in "fiu":
+            raise ValueError("Use a translation triple, a shell velocity function or rates(x).")
+        return vector
+
+    # A triangle can have distinct interpolation sites for translations and
+    # rotations. Evaluate the same physical law at each subspace's own sites.
+    def component(x, index):
+        rates = value(x)
+        if not isinstance(rates, (list, tuple)) or len(rates) != 2:
+            raise ValueError("Shell rates(x) must return (translation, angular_velocity).")
+        data = np.asarray(rates[index])
+        if data.dtype.kind not in "fiu" or data.shape not in ((3,), (3, x.shape[1])):
+            raise ValueError("Each shell rate must have shape (3,) or (3, number of points).")
+        if data.ndim == 1:
+            data = np.broadcast_to(data[:, None], (3, x.shape[1]))
+        return np.ascontiguousarray(data, dtype=float)
+
+    velocity = fem.Function(space)
+    for part in range(2):
+        velocity.sub(part).interpolate(lambda x, i=part: component(x, i))
+    return velocity
+
+
 class _ShellUnknown(UnknownField):
     """Boundary-condition views of one generalized field, without copies."""
 
