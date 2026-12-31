@@ -88,6 +88,31 @@ def test_step_and_writer_agree_on_motion_aliases(tmp_path, save_u):
         assert set(store["Frames/0002/Point"]) == expected
 
 
+@pytest.mark.parametrize("hidden", [False, True])
+def test_discontinuous_nodal_motion_keeps_both_sides_of_a_joint(tmp_path, hidden):
+    domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
+    space = fem.functionspace(domain, ("DG", 1, (2,)))
+    motion = state.second_order_state(space)
+    jump = np.array([0., .125])
+    motion.u.x.array.reshape(-1, 2)[space.dofmap.cell_dofs(1)] = jump
+    motion.v.x.array[:] = 3.
+    saved = (motion.v,) if hidden else (motion.u, motion.v)
+    with results.UnifiedXDMFTimeSeries(tmp_path/"joint.xdmf", deformation_scale=2.) as writer:
+        writer.write_fields(0., *saved, geometry_displacement=motion.u)
+    with h5py.File(writer.h5_path) as store:
+        nodes = store["Mesh/Topology"][:]
+        X = store["Mesh/ReferenceGeometry"][:]
+        frame = store["Frames/0000"]
+        assert len(X) == 6 and not set(nodes[0]).intersection(nodes[1])
+        np.testing.assert_allclose(X[nodes], domain.geometry.x[domain.geometry.dofmaps[0]],
+                                   rtol=0., atol=5*np.finfo(float).eps)
+        expected = X.copy()
+        expected[nodes[1], :2] += 2*jump
+        np.testing.assert_array_equal(frame["Geometry"][:], expected)
+        np.testing.assert_array_equal(frame["Point/Velocity"][:, :2], 3.)
+        assert ("U" in frame["Point"]) is not hidden
+
+
 def test_unusable_or_changed_geometry_rejected_before_publication(tmp_path):
     domain = mesh.create_unit_square(MPI.COMM_SELF, 1, 1)
     space = fem.functionspace(domain, ("Lagrange", 1, (2,)))

@@ -80,7 +80,24 @@ def measure(mode, root):
         with np.testing.assert_raises_regex(ValueError, "requires a displacement"):
             writer.write_fields(0., stress, geometry_displacement=motion.v)
         writer.write_fields(0., motion.u)
-    return dict(version=agentfem.__version__, cases=cases, rejected=["velocity_only", "velocity_as_U"])
+    # Two triangles share an edge, but the primary displacement is broken.
+    # Recover both traces directly from the stored topology, not by position.
+    space = fem.functionspace(domain, ("DG", 1, (2,)))
+    joint = state.second_order_state(space)
+    joint.u.x.array.reshape(-1, 2)[space.dofmap.cell_dofs(1), 0] = .001
+    joint.v.x.array[:] = .5
+    with results.UnifiedXDMFTimeSeries(root/"joint.xdmf", deformation_scale=1.) as writer:
+        writer.write_fields(0., joint.v, geometry_displacement=joint.u)
+    with h5py.File(writer.h5_path) as store:
+        nodes = store["Mesh/Topology"][:]
+        expected = store["Mesh/ReferenceGeometry"][:]
+        assert len(expected) == 6 and not set(nodes[0]).intersection(nodes[1])
+        expected[nodes[1], 0] += .001
+        frame = store["Frames/0000"]
+        np.testing.assert_array_equal(frame["Geometry"][:], expected)
+        np.testing.assert_array_equal(frame["Point/Velocity"][:, :2], .5)
+    return dict(version=agentfem.__version__, cases=cases, joint_nodes=len(expected),
+                rejected=["velocity_only", "velocity_as_U"])
 
 
 if __name__ == "__main__":
@@ -99,4 +116,4 @@ if __name__ == "__main__":
         with TemporaryDirectory() as tmp, patch("dolfinx.jit.ffcx_jit", side_effect=AssertionError("JIT")):
             report = measure(route, Path(tmp))
         Path(output).write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf-8")
-        print("Motion: 36 frames, 12 configurations and two rejected velocity sources.")
+        print("Motion: 36 continuous frames, a joint with six nodes and two rejected velocity sources.")

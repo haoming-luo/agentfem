@@ -54,7 +54,8 @@ include validation/portability/*.py
 # Do not include downloaded decks, local simulation outputs or external projects.
 include validation/cast3m/*.py validation/cast3m/*.md validation/cast3m/*.csv validation/cast3m/ledger.tsv
 include validation/cast3m/*/*.py validation/cast3m/*/*.md validation/cast3m/*/agentfem.toml
-recursive-include validation/cast3m/diagnostics *.py *.md
+include validation/cast3m/*/evidence.json
+recursive-include validation/cast3m/diagnostics *.py *.md evidence.json replay.json
 recursive-include validation/cast3m/evidence *.json *.tsv *.md
 include validation/cast3m/evidence/review-series.txt
 include packaging/conda/launch.cmd

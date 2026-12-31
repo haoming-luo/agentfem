@@ -760,7 +760,10 @@ class UnifiedXDMFTimeSeries:
             geometry_only = False
         else:
             primary, auxiliary, geometry_only = _frame_fields(fields, geometry_displacement)
-        if self._root is None and _is_discontinuous(primary):
+        # Broken nodal fields have distinct vertices on either side of a
+        # joint. Only a cell constant lacks a nodal grid of its own.
+        if (self._root is None and _element_degree(primary.function_space) == 0
+                and _is_discontinuous(primary)):
             raise ValueError("Cell-only output requires a nodal geometry_displacement.")
         domain = primary.function_space.mesh
         if any((item.field if hasattr(item, "field") else item).function_space.mesh
@@ -1417,6 +1420,11 @@ def _unified_field_values(
 
     if discontinuous:
         degree = _element_degree(function.function_space)
+        # A DG displacement and its rate can share the very same nodal
+        # space. Preserve both traces, including coincident interface dofs.
+        if degree > 0 and function.function_space == solution_space:
+            shaped = values.reshape(point_count, value_size)
+            return "Node", shaped[:, 0] if value_size == 1 else shaped
         if degree != 0 or values.size != cell_count * value_size:
             raise ValueError(
                 f"Discontinuous field {function.name!r} is degree {degree}; "
