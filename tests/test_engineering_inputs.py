@@ -51,3 +51,20 @@ def test_wrong_interval_and_units():
         assert p['protocol'] != p['required_protocol']
     with pytest.raises(ValueError):
         fracture.front_speed_protocol({},required=expected)
+
+
+def test_disconnected_trace_cannot_bridge_air():
+    grid = mesh.from_arrays(
+        coordinates=np.array([[0.,0.],[1.,0.],[0.,1.],[2.,0.],[3.,0.],[2.,1.]]),
+        cells=np.array([[0,1,2],[3,4,5]]), cell_type="triangle", comm=MPI.COMM_SELF)
+    bottom = mesh.boundary(grid, lambda x: np.isclose(x[1], 0.))
+    with pytest.raises(ValueError, match="Disconnected"):
+        bottom.straight_path(origin=(0., 0.), direction=(1., 0.))
+
+
+def test_solid_mass_is_not_tripled():
+    from dolfinx.mesh import create_unit_cube
+    grid = create_unit_cube(MPI.COMM_SELF, 2, 2, 2)
+    u = fields.displacement(grid, degree=1)
+    mass = LumpedMassOperator.assemble(u.space, density=10.)
+    assert mass.translational_mass() == pytest.approx(10.)
