@@ -12,6 +12,22 @@ EVIDENCE = ROOT / "evidence"
 JOINT = EVIDENCE / "2026-12-30-joint"
 
 
+def installed_binding(deck, assigned):
+    """Resolve the frozen physical input, not just an equally successful project."""
+    name = Path(deck).stem
+    if name in {"ther1", "ther3"}:
+        return "conduction", [f"--input {name}"]
+    if assigned == "rubber_paths":
+        load = {"Traction3D": "solid", "Cisaillementsimple": "shear",
+                "Bitraction": "biaxial", "Traction": "tension"}[name.split("_")[-1]]
+        return assigned, [f"--load {load}"]
+    if assigned == "thermal_shock":
+        return assigned, [f"--deck {deck}", f"--deck {deck} --full"]
+    if assigned == "temperature_wave":
+        return assigned, [f"--deck {name}"]
+    return assigned or name, [""]
+
+
 def rows(path):
     with path.open(encoding="utf-8", newline="") as stream:
         return list(csv.DictReader(stream, delimiter="\t" if path.suffix == ".tsv" else ","))
@@ -40,10 +56,14 @@ def test_receipts_are_not_promoted_or_counted_twice():
     last = json.loads((JOINT / "mac-058711e8.json").read_text(encoding="utf-8"))
     projects = {item["name"] + ":nominalbase": item for item in last["projects"]}
     heat = json.loads((JOINT / "cell-heat.json").read_text(encoding="utf-8"))["problems"]
+    assigned = {item["input"]: item["project"] for item in rows(ROOT / "extension.csv")}
     for row in rows(ROOT / "ledger.tsv"):
         route, key = row["receipt"], row["paths"]
         if route == "installed":
             matched = [runs.pop(path) for path in key.split(";")]
+            project, arguments = installed_binding(row["input"], assigned.get(row["input"]))
+            assert {item["project"] for item in matched} == {project}
+            assert [item["arguments"] for item in matched] == arguments
             ok = all(item["verdict"] == "passed" and not int(item["failed"]) for item in matched)
         elif route == "joint":
             matched = [projects.pop(path) for path in key.split(";")]
@@ -58,6 +78,10 @@ def test_receipts_are_not_promoted_or_counted_twice():
             traces = EVIDENCE / "2026-12-30-traces" / "installed.json"
             ok = not json.loads(traces.read_text(encoding="utf-8"))["runs"]["ther4"]["failed"]
         assert row["decision"] == ("checked" if ok else "rejected"), row["input"]
+        if not ok or route == "control" or row["input"].startswith("Contact") or row["input"] in {
+            "chaboche2.dgibi", "test_sif_2d.dgibi", "equ_chaleur2D.dgibi", "testICT3.dgibi",
+        }:
+            assert row["scope"] not in {"", "-"}
     assert not projects and not heat
     assert {record["project"] for record in runs.values()} == {
         "cea", "limitT3", "mixed", "plasticite_poutre_console",

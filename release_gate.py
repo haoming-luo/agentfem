@@ -302,6 +302,15 @@ def _check_source_examples(members: set[str]) -> None:
         file.relative_to(ROOT).as_posix()
         for file in (ROOT / "validation/portability").glob("*.py")
     )
+    # The installed heat probe reads inputs.csv. Shipped review tests also
+    # reopen the ledger, project definitions and historical evidence.
+    cast = ROOT / "validation/cast3m"
+    required.update(f"validation/cast3m/{name}" for name in (
+        "inputs.csv", "extension.csv", "ledger.tsv", "evidence/review-series.txt",
+    ))
+    for pattern in ("*.py", "*/*.py", "*/agentfem.toml", "diagnostics/**/*.py",
+                    "evidence/**/*.tsv", "evidence/**/*.json"):
+        required.update(path.relative_to(ROOT).as_posix() for path in cast.glob(pattern))
     required.update(("validation/spatial_shell/explicit.py",
                      "examples/explicit_shell_press/agentfem.toml",
                      "examples/explicit_shell_press/case.py"))

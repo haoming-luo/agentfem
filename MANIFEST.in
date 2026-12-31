@@ -50,6 +50,13 @@ include validation/spatial_shell/*.py
 include validation/spatial_shell/README.md
 # The portability drivers import sibling checks and load Python inputs by path.
 include validation/portability/*.py
+# Installed checks read the deck index and the review receipts by relative path.
+# Do not include downloaded decks, local simulation outputs or external projects.
+include validation/cast3m/*.py validation/cast3m/*.md validation/cast3m/*.csv validation/cast3m/ledger.tsv
+include validation/cast3m/*/*.py validation/cast3m/*/*.md validation/cast3m/*/agentfem.toml
+recursive-include validation/cast3m/diagnostics *.py *.md
+recursive-include validation/cast3m/evidence *.json *.tsv *.md
+include validation/cast3m/evidence/review-series.txt
 include packaging/conda/launch.cmd
 include validation/thermal_accuracy/*.py
 include validation/thermal_accuracy/README.md
