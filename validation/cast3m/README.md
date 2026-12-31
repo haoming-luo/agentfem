@@ -10,6 +10,10 @@ physical problems or passes. Identify a deck by path **and digest** at
 [Cast3M 66c53ced](https://github.com/cast3m/cast3m/tree/66c53ced90cd00ae9cda59f99693a7b8d7daca39/dgibi).
 A same-name archive can have a different specimen, material or history.
 
+[Installed replay and release exceptions](evidence/2026-12-31-freeze/README.md)
+records the tested revision, paired run IDs, Windows coverage and failed
+comparisons. Use this record for the release decision, not the deck count.
+
 ### Reading the ledger
 
 Each line points to a frozen receipt. `checked` means the listed model

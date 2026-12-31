@@ -1,0 +1,905 @@
+{
+  "revision": "6153f7207a09f0a17ba3498d5b35c8ac74f4337e",
+  "decision": "hold",
+  "builds": {
+    "macOS": {
+      "commit": "6153f7207a09f0a17ba3498d5b35c8ac74f4337e",
+      "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+      "wheel_sha256": "adef4d6ac9910363451bb53e8f309324c4010aad2a2b8f3158739b497c750b75",
+      "source_sha256": "9c3a407ff672e17b0b90d4ba9740d8a7b0db036ca1be7ce02e6c1f37189ed8af",
+      "git_tar_sha256": "378433b0c1cf98553572604fa16e12f004f4a57a60d06a1ca0d386477ff34d67",
+      "libraries": [
+        "agentfem/_body_pipeline.cpython-311-darwin.so",
+        "agentfem/_hex_native.cpython-311-darwin.so",
+        "agentfem/_hill_surface.cpython-311-darwin.so",
+        "agentfem/_q1_native.cpython-311-darwin.so"
+      ],
+      "version": "0.6.3.dev0",
+      "count": 983,
+      "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "versions": {
+        "fenics-dolfinx": "0.11.0",
+        "fenics-basix": "0.11.0",
+        "fenics-ffcx": "0.11.0",
+        "numpy": "2.4.6",
+        "h5py": "3.16.0",
+        "petsc4py": "3.25.2",
+        "mpi4py": "4.1.2",
+        "scipy": "1.17.1"
+      }
+    },
+    "linux": {
+      "commit": "6153f7207a09f0a17ba3498d5b35c8ac74f4337e",
+      "archive_sha256": "378433b0c1cf98553572604fa16e12f004f4a57a60d06a1ca0d386477ff34d67",
+      "system": "Linux-6.12.76-linuxkit-x86_64-with-glibc2.41",
+      "python": "3.11.18 (main, Oct 26 2026, 11:35:17) [GCC 15.3.0]",
+      "wheel": "agentfem-0.6.3.dev0-cp311-cp311-linux_x86_64.whl",
+      "wheel_sha256": "b260de80f036273923c239a957d380aa46264380a065cb57d758e93679613010",
+      "versions": {
+        "agentfem": "0.6.3.dev0",
+        "fenics-dolfinx": "0.11.0",
+        "scipy": "1.17.1",
+        "numpy": "2.4.6",
+        "pytest": "9.2.0",
+        "mpi4py": "4.1.2",
+        "petsc4py": "3.25.6",
+        "slepc4py": "3.25.2"
+      },
+      "package_files": 983,
+      "extensions": [
+        "agentfem/_body_pipeline.cpython-311-x86_64-linux-gnu.so",
+        "agentfem/_hex_native.cpython-311-x86_64-linux-gnu.so",
+        "agentfem/_hill_surface.cpython-311-x86_64-linux-gnu.so",
+        "agentfem/_q1_native.cpython-311-x86_64-linux-gnu.so"
+      ]
+    }
+  },
+  "local_manifest_sha256": {
+    "macOS": "0e336085f1879e5dc4d30d23bcd9de043f9dfdc5292957a939854e80da60349f",
+    "linux": "da0ebec1f41f2ed47387d099c8a070038782f0724b080291af9f3c147399370d"
+  },
+  "nine_batches": {
+    "macOS": {
+      "runs": 80,
+      "reference": "b8c04b5a2d1b7d94c5672c1b27cb47f66b6e1a97",
+      "gates": 234,
+      "strict": 34,
+      "checks_passed": 234,
+      "migration_passed": false,
+      "migration_limit": 1e-9,
+      "flags": 18,
+      "by_project": {
+        "rupt9": 10,
+        "dyna7": 4,
+        "vibr6": 4
+      },
+      "points": {
+        "scope": "integration_point_migration_only",
+        "limit": 1e-9,
+        "runs": 80,
+        "files": 23,
+        "datasets": 204,
+        "equal_datasets": 204,
+        "changes": [],
+        "max_scaled": 0,
+        "passed": true
+      }
+    },
+    "Linux": {
+      "runs": 80,
+      "reference": "b8c04b5a2d1b7d94c5672c1b27cb47f66b6e1a97",
+      "gates": 234,
+      "strict": 34,
+      "checks_passed": 234,
+      "migration_passed": false,
+      "migration_limit": 1e-9,
+      "flags": 39,
+      "by_project": {
+        "rupt9": 12,
+        "elas13": 2,
+        "rupt8": 8,
+        "dyna7": 4,
+        "rupt6": 4,
+        "plas11": 1,
+        "plas8": 1,
+        "comp2": 3,
+        "vibr6": 4
+      },
+      "points": {
+        "scope": "Diagnostic only. Original metadata rejection still applies. All original and candidate files retained.",
+        "files": 23,
+        "datasets": 204,
+        "changed_arrays": 134,
+        "metadata_mismatches": 5,
+        "limit": 1e-9,
+        "max_scaled": 1.0879946408555472e-12,
+        "over_limit": 0,
+        "passed": false
+      }
+    }
+  },
+  "signed_jump_linux": {
+    "pairs": 4,
+    "tensile_p_over_k_m": 2.3809523809523808e-11,
+    "signed_jump_m": [
+      2.3809523809379384e-11,
+      2.3809523809697022e-11,
+      2.3809523809697022e-11,
+      2.3809523809591143e-11
+    ],
+    "reversed_faces_rejected": true
+  },
+  "inventory": {
+    "per_host": {
+      "projects": 136,
+      "projects_accepted": 133,
+      "runs": 146,
+      "runs_accepted": 143,
+      "scientific": 671,
+      "scientific_accepted": 662,
+      "runtime": 20,
+      "runtime_accepted": 20
+    },
+    "sources": {
+      "download": {
+        "projects": 75,
+        "projects_accepted": 75,
+        "runs": 75,
+        "runs_accepted": 75,
+        "scientific": 266,
+        "scientific_accepted": 266,
+        "runtime": 0,
+        "runtime_accepted": 0
+      },
+      "reviewed": {
+        "projects": 51,
+        "projects_accepted": 49,
+        "runs": 51,
+        "runs_accepted": 49,
+        "scientific": 278,
+        "scientific_accepted": 272,
+        "runtime": 0,
+        "runtime_accepted": 0
+      },
+      "platform": {
+        "projects": 10,
+        "projects_accepted": 9,
+        "runs": 20,
+        "runs_accepted": 19,
+        "scientific": 127,
+        "scientific_accepted": 124,
+        "runtime": 20,
+        "runtime_accepted": 20
+      }
+    },
+    "macOS_failed": [
+      {
+        "project": "conduction",
+        "variant": "ther3",
+        "name": "convection_power",
+        "status": "failed",
+        "unit": "W",
+        "actual": 4494.718999938614,
+        "expected": 4500.000000000001,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 1e-9,
+        "criterion": "allclose(rtol=1e-09, atol=0)"
+      },
+      {
+        "project": "conduction",
+        "variant": "ther3",
+        "name": "convection_profile_error",
+        "status": "failed",
+        "unit": "K",
+        "actual": 0.995551346568277,
+        "expected": 0,
+        "absolute_tolerance": 1e-9,
+        "relative_tolerance": 0,
+        "criterion": "allclose(rtol=0, atol=1e-09)"
+      },
+      {
+        "project": "conduction",
+        "variant": "ther3",
+        "name": "flux_profile_error",
+        "status": "failed",
+        "unit": "K",
+        "actual": 0.013761047730650233,
+        "expected": 0,
+        "absolute_tolerance": 1e-9,
+        "relative_tolerance": 0,
+        "criterion": "allclose(rtol=0, atol=1e-09)"
+      },
+      {
+        "project": "dyna8",
+        "variant": "direct",
+        "name": "f2",
+        "status": "failed",
+        "unit": "Hz",
+        "actual": 16.51678775190891,
+        "expected": 16.78,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0.009999999999999998,
+        "criterion": "allclose(rtol=0.01, atol=0)"
+      },
+      {
+        "project": "dyna8",
+        "variant": "direct",
+        "name": "f3",
+        "status": "failed",
+        "unit": "Hz",
+        "actual": 51.02866234241609,
+        "expected": 52.52,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0.009999999999999998,
+        "criterion": "allclose(rtol=0.01, atol=0)"
+      },
+      {
+        "project": "dyna8",
+        "variant": "direct",
+        "name": "f4",
+        "status": "failed",
+        "unit": "Hz",
+        "actual": 65.70212406381987,
+        "expected": 59.75,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0.009999999999999998,
+        "criterion": "allclose(rtol=0.01, atol=0)"
+      },
+      {
+        "project": "dyna8",
+        "variant": "direct",
+        "name": "f5",
+        "status": "failed",
+        "unit": "Hz",
+        "actual": 130.48851792459,
+        "expected": 105,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0.009999999999999998,
+        "criterion": "allclose(rtol=0.01, atol=0)"
+      },
+      {
+        "project": "dyna8",
+        "variant": "direct",
+        "name": "f6",
+        "status": "failed",
+        "unit": "Hz",
+        "actual": 135.24008891154674,
+        "expected": 129.6,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0.009999999999999998,
+        "criterion": "allclose(rtol=0.01, atol=0)"
+      },
+      {
+        "project": "limitT3",
+        "variant": "direct",
+        "name": "max_mean_stress",
+        "status": "failed",
+        "unit": "Pa",
+        "actual": 241180.87414714677,
+        "expected": -100000,
+        "absolute_tolerance": 19999.999999999996,
+        "relative_tolerance": 0,
+        "criterion": "allclose(rtol=0, atol=20000)"
+      }
+    ],
+    "linux_failed": [
+      [
+        "conduction",
+        "ther3",
+        "convection_power;convection_profile_error;flux_profile_error"
+      ],
+      [
+        "dyna8",
+        "direct",
+        "f2;f3;f4;f5;f6"
+      ],
+      [
+        "limitT3",
+        "direct",
+        "max_mean_stress"
+      ]
+    ],
+    "matching_verdicts": 146,
+    "quantities": 1848,
+    "claim_count_including_runtime": 691,
+    "reference_metadata_differences": [
+      [
+        "mixed_heat",
+        "base",
+        "claims",
+        "convection_power",
+        "expected"
+      ],
+      [
+        "plas10",
+        "baseline",
+        "claims",
+        "sxx_path",
+        "expected"
+      ],
+      [
+        "rupt6",
+        "baseline",
+        "claims",
+        "corner",
+        "absolute_tolerance"
+      ],
+      [
+        "rupt6",
+        "baseline",
+        "claims",
+        "mid",
+        "absolute_tolerance"
+      ],
+      [
+        "rupt6",
+        "baseline",
+        "claims",
+        "opening_corner",
+        "absolute_tolerance"
+      ],
+      [
+        "rupt6",
+        "baseline",
+        "claims",
+        "opening_mid",
+        "absolute_tolerance"
+      ],
+      [
+        "thermal_shock",
+        "n11a",
+        "claims",
+        "energy",
+        "absolute_tolerance"
+      ],
+      [
+        "thermal_shock",
+        "n11f",
+        "claims",
+        "energy",
+        "absolute_tolerance"
+      ],
+      [
+        "thermal_shock",
+        "n9a",
+        "claims",
+        "energy",
+        "absolute_tolerance"
+      ],
+      [
+        "thermal_shock",
+        "n9f",
+        "claims",
+        "energy",
+        "absolute_tolerance"
+      ]
+    ],
+    "migration_of_75": {
+      "macOS_against_earlier_build": true,
+      "macOS_vs_Linux": false,
+      "inventory": {
+        "manifest": 375,
+        "quantities": 1038,
+        "histories": 317,
+        "fields": 366,
+        "xdmf": 73,
+        "arrays": 2916,
+        "supplements": 628,
+        "contracts": 266,
+        "observations": 266
+      },
+      "contract_and_identity_flags": [
+        [
+          "plas10",
+          "contracts",
+          "sxx_path",
+          "changed",
+          [
+            "expected",
+            8.881784197001252e-16
+          ]
+        ],
+        [
+          "plas11",
+          "supplements",
+          "restart26.npz:identity",
+          "nonnumeric",
+          null
+        ],
+        [
+          "plas11",
+          "supplements",
+          "restart26.npz:digest",
+          "nonnumeric",
+          null
+        ],
+        [
+          "rupt6",
+          "contracts",
+          "corner",
+          "changed",
+          [
+            "absolute_tolerance"
+          ]
+        ],
+        [
+          "rupt6",
+          "contracts",
+          "mid",
+          "changed",
+          [
+            "absolute_tolerance"
+          ]
+        ],
+        [
+          "rupt6",
+          "contracts",
+          "opening_corner",
+          "changed",
+          [
+            "absolute_tolerance"
+          ]
+        ],
+        [
+          "rupt6",
+          "contracts",
+          "opening_mid",
+          "changed",
+          [
+            "absolute_tolerance"
+          ]
+        ]
+      ],
+      "diagnostic_screen_numeric_flags_by_project": {
+        "comp2": 4,
+        "dyna9": 3,
+        "elas11": 3,
+        "elas13": 11,
+        "elas20": 12,
+        "elas4": 1,
+        "elas7": 1,
+        "elas8": 1,
+        "endoaxi1": 2,
+        "endoaxi2": 1,
+        "endoaxi3": 1,
+        "endocp1": 3,
+        "norton_cis1": 3,
+        "norton_tra1": 1,
+        "orth6": 1,
+        "plas11": 9,
+        "plas12": 1,
+        "plas6": 1,
+        "plas7": 1,
+        "plas8": 3,
+        "plas9": 1,
+        "rupt1": 2,
+        "rupt2": 2,
+        "rupt3": 1,
+        "rupt5": 1,
+        "rupt6": 3,
+        "rupt8": 26,
+        "stru2": 1,
+        "stru4": 10,
+        "testICQ4": 3,
+        "thme1": 3,
+        "vibr6": 8
+      },
+      "diagnostics": {
+        "vibr6": {
+          "rows": 121,
+          "max_unordered_difference_Hz": 2.745067118059552e-9,
+          "changed_order_rows": 46
+        },
+        "max_node_distance": 7.447602459741819e-16,
+        "dyna9": {
+          "signs": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            -1
+          ],
+          "relative_L2": [
+            2.839445475050348e-11,
+            2.5894892089925014e-10,
+            2.982870426172281e-10,
+            4.176899699863204e-11,
+            8.647569723676029e-11,
+            3.538713369446969e-10
+          ]
+        },
+        "rupt6": {
+          "limit_fraction": [
+            [
+              0.21591635180143837,
+              0.2363252556275914,
+              0.15606817211857854,
+              0.07747439048338331
+            ],
+            [
+              0.21591635177059335,
+              0.23632525559358702,
+              0.156068172111824,
+              0.0774743904805613
+            ]
+          ]
+        },
+        "plas10": {
+          "max_abs_MPa_vs_decimal_actual_expected": [
+            [
+              1.7763568394002505e-15,
+              4.440892098500626e-15
+            ],
+            [
+              2.6645352591003757e-15,
+              3.552713678800501e-15
+            ]
+          ]
+        }
+      },
+      "source_commit": "9c04e0e4d66d035286982d74cab4377b1e6bab35",
+      "previous_build": "75c40edc8bb5aeecec0d0ad23a3ca917609c17d2"
+    }
+  },
+  "late_batches": {
+    "runtime": [
+      "sha256:63de595de2cc7998385fe6b11667ab421e8245a3f5f4cb4eb1642aad5fd78107"
+    ],
+    "runs": 14,
+    "outcomes": {
+      "accepted": 14
+    },
+    "claims": 45,
+    "claim_status": {
+      "passed": 45
+    },
+    "quantities": 141,
+    "artifacts": 19,
+    "claim_value_drift": 28,
+    "quantity_value_drift": 98,
+    "input_digest_drift": 3,
+    "artifact_byte_drift": 19,
+    "warnings": [],
+    "seconds_sum": 341.3084023240003,
+    "scope": "Direct Mac to Linux, same Git archive; frozen nominalbase controls only. Migration differences are not physical tolerances.",
+    "scalar_components": 217,
+    "unit_maxima": {
+      "1": {
+        "batch": 16,
+        "case": "flam3",
+        "unit": "1",
+        "quantity": "Q8_wall_factor",
+        "component": 0,
+        "mac": 242897.22319820602,
+        "linux": 242897.2232749407,
+        "delta": 0.00007673469372093678
+      },
+      "Hz": {
+        "batch": 16,
+        "case": "vibr11-solid",
+        "unit": "Hz",
+        "quantity": "frequencies",
+        "component": 5,
+        "mac": 597.255085476144,
+        "linux": 597.2550855278458,
+        "delta": 5.170181793801021e-8
+      },
+      "J": {
+        "batch": 15,
+        "case": "ortho-vari-coq4",
+        "unit": "J",
+        "quantity": "energy23",
+        "component": 0,
+        "mac": 1.1368683772161603e-13,
+        "linux": 2.2737367544323206e-13,
+        "delta": 1.1368683772161603e-13
+      },
+      "K": {
+        "batch": 16,
+        "case": "formation_pasapas_4_solution",
+        "unit": "K",
+        "quantity": "contact_jump",
+        "component": 0,
+        "mac": 1.1368683772161603e-13,
+        "linux": 1.1368683772161603e-13,
+        "delta": 0
+      },
+      "MPa": {
+        "batch": 15,
+        "case": "elas10",
+        "unit": "MPa",
+        "quantity": "A_Szz",
+        "component": 0,
+        "mac": -103.07166970068876,
+        "linux": -103.07166970067449,
+        "delta": 1.4267698134062812e-11
+      },
+      "N": {
+        "batch": 15,
+        "case": "elas14",
+        "unit": "N",
+        "quantity": "tip_force_each",
+        "component": 0,
+        "mac": 500,
+        "linux": 500,
+        "delta": 0
+      },
+      "N*m": {
+        "batch": 15,
+        "case": "ortho-vari-coq4",
+        "unit": "N*m",
+        "quantity": "moment",
+        "component": 0,
+        "mac": 0,
+        "linux": 0,
+        "delta": 0
+      },
+      "N/m": {
+        "batch": 15,
+        "case": "ortho-vari-coq4",
+        "unit": "N/m",
+        "quantity": "section12",
+        "component": 0,
+        "mac": 1.1641532182693481e-10,
+        "linux": 1.1641532182693481e-10,
+        "delta": 0
+      },
+      "Pa": {
+        "batch": 16,
+        "case": "flam3",
+        "unit": "Pa",
+        "quantity": "Q8_wall_pressure",
+        "component": 0,
+        "mac": 24289722.3198206,
+        "linux": 24289722.32749407,
+        "delta": 0.007673468440771103
+      },
+      "W/m^2": {
+        "batch": 16,
+        "case": "formation_pasapas_4_solution_bis",
+        "unit": "W/m^2",
+        "quantity": "peak_flux",
+        "component": 0,
+        "mac": 37061.09162370499,
+        "linux": 37061.09162370422,
+        "delta": 7.712515071034431e-10
+      },
+      "kg*m/s^2": {
+        "batch": 15,
+        "case": "elas10",
+        "unit": "kg*m/s^2",
+        "quantity": "reaction_force_resultant",
+        "component": 2,
+        "mac": 3.296881914138794e-7,
+        "linux": -7.16187059879303e-7,
+        "delta": 0.0000010458752512931824
+      },
+      "kg*m^2/s^2": {
+        "batch": 15,
+        "case": "elas10",
+        "unit": "kg*m^2/s^2",
+        "quantity": "natural_load_work",
+        "component": 0,
+        "mac": 132444.7434413806,
+        "linux": 132444.74344137384,
+        "delta": 6.752088665962219e-9
+      },
+      "m": {
+        "batch": 16,
+        "case": "nafems-le3-ortho",
+        "unit": "m",
+        "quantity": "tip_y_signed",
+        "component": 0,
+        "mac": 0.09105077984744997,
+        "linux": 0.09105077984882723,
+        "delta": 1.3772594176231223e-12
+      },
+      "mm": {
+        "batch": 15,
+        "case": "ortho-coq4",
+        "unit": "mm",
+        "quantity": "center_1",
+        "component": 0,
+        "mac": 8.755353767502946,
+        "linux": 8.755353767502783,
+        "delta": 1.6342482922482304e-13
+      },
+      "rad/s": {
+        "batch": 16,
+        "case": "vibr11-solid",
+        "unit": "rad/s",
+        "quantity": "angular_frequencies",
+        "component": 5,
+        "mac": 3752.664377701996,
+        "linux": 3752.664378026848,
+        "delta": 3.2485240808455274e-7
+      },
+      "rad^2/s^2": {
+        "batch": 16,
+        "case": "vibr11-solid",
+        "unit": "rad^2/s^2",
+        "quantity": "eigenvalues",
+        "component": 5,
+        "mac": 14082489.931673508,
+        "linux": 14082489.934111632,
+        "delta": 0.002438124269247055
+      },
+      "s": {
+        "batch": 16,
+        "case": "formation_pasapas_4_solution",
+        "unit": "s",
+        "quantity": "first_contact",
+        "component": 0,
+        "mac": 115000,
+        "linux": 115000,
+        "delta": 0
+      },
+      "unspecified": {
+        "batch": 16,
+        "case": "vibr11-solid",
+        "unit": null,
+        "quantity": "stiffness_diagonalization_error",
+        "component": 0,
+        "mac": 1.871977635484816e-9,
+        "linux": 1.9419415865210354e-9,
+        "delta": 6.996395103621955e-11
+      }
+    },
+    "commit": "6153f7207a09f0a17ba3498d5b35c8ac74f4337e",
+    "subspace_max_rad": 3.955062125297752e-9,
+    "input_fingerprint_different": [
+      "vibr11-solid",
+      "vibr11",
+      "vibr14_3d"
+    ]
+  },
+  "ther4_control": {
+    "paths": [
+      "q2-mac-6153f720",
+      "q2-linux-6153f720"
+    ],
+    "mac_sha256": "fc626088ee9177f5ebc72b2fbeec64ba7e2d80c954ce5580c1b477228489675e",
+    "linux_sha256": "873a252928c7d8348e78df9f7c614f999bc65cad6e472734a3f86790eab97191",
+    "source_sha256": "45cab55b7b7e2d1d6b5e86b0ff33d7f632465f99d6bbc213e490bc8d90931016",
+    "checks_each": 14,
+    "unit_and_delta": [
+      [
+        "convection_top",
+        "degC",
+        100.00000000000978,
+        8.29913915367797e-12
+      ],
+      [
+        "convection_power",
+        "W",
+        6000.000000001418,
+        9.722498361952603e-10
+      ],
+      [
+        "convection_profile_error",
+        "K",
+        1.1240786079724785e-11,
+        7.617018127348274e-12
+      ],
+      [
+        "flux_top",
+        "degC",
+        11.200000000016189,
+        1.3585577107733116e-11
+      ],
+      [
+        "flux_power",
+        "W",
+        80.00000000163104,
+        1.0196146149610286e-9
+      ],
+      [
+        "flux_profile_error",
+        "K",
+        1.715605435492762e-11,
+        1.2505552149377763e-11
+      ],
+      [
+        "source_top",
+        "degC",
+        10.226666666682831,
+        1.3642420526593924e-11
+      ],
+      [
+        "source_power",
+        "W",
+        18.666666668497218,
+        1.2560015250073775e-9
+      ],
+      [
+        "source_mean_rise",
+        "K",
+        0.22666666668283142,
+        1.3642420526593924e-11
+      ]
+    ]
+  },
+  "reader": {
+    "frames": 24,
+    "max_geometry_error_m": 2.7755575615628914e-17,
+    "max_velocity_error": 0,
+    "refusals": {
+      "named-velocity": "ValueError: Display geometry requires a displacement field of the mesh dimension.",
+      "scalar": "ValueError: Display geometry requires a displacement field of the mesh dimension."
+    }
+  },
+  "rupt8": {
+    "as_downloaded": {
+      "mesh": {
+        "nodes": 669,
+        "node_renumbered": 654,
+        "max_distance": 1.790180836524724e-15,
+        "min_second_distance": 0.0009393535562891383,
+        "geometry": {
+          "max_abs": 1.7763568394002505e-15,
+          "mac_scale": 5.250000000000001,
+          "scaled": 3.3835368369528573e-16,
+          "index": [
+            0,
+            1
+          ],
+          "mac": 5.250000000000001,
+          "linux": 5.249999999999999
+        },
+        "triangles": 1242,
+        "common_triangles": 910,
+        "different_triangles_each": 332,
+        "raw_changed_elements": 1242,
+        "raw_changed_integer_entries": 3674,
+        "common_edges": 1744,
+        "boundary_edges_exact_after_map": 94,
+        "edges_only_mac": 166,
+        "edges_only_linux": 166,
+        "diagonal_flips": 166,
+        "max_abs_unit_radius_incircle_det": 6.47845080218336e-14,
+        "flips_in_tip_fan": 51
+      },
+      "K7": {
+        "unit": "Pa sqrt(m)",
+        "max_abs": 662.3318185973912,
+        "mac_scale": 5084214.73549914,
+        "scaled": 0.00013027219601344537,
+        "index": [],
+        "mac": 5084214.73549914,
+        "linux": 5084877.067317737
+      },
+      "SF_relative_L2": 0.012012500586145454,
+      "max_U_delta_m": 4.76192985674838e-8
+    },
+    "identical_input_mesh_diagnostic": {
+      "macOS": {
+        "id": "mac-grid-6153",
+        "case": "1ab74b12d7e5364a6588a4119cc8104fd06988e25599d526ec2117f86b814655",
+        "grid": "6684b15750a62238ab9f9d18a6987602938deba37fa2adcf6d90e6eb7c109bc5",
+        "result": "16a628b7d72efa2f1bbaf609f0c4690499eda4a0e1242a190a70922a809828f9",
+        "shell": "2a5d31cd6b26427c6407c19c6d28db7751873a31432f95f756a8939a95f76493"
+      },
+      "linux": {
+        "id": "grid-linux-6153f720",
+        "case": "1ab74b12d7e5364a6588a4119cc8104fd06988e25599d526ec2117f86b814655",
+        "grid": "6684b15750a62238ab9f9d18a6987602938deba37fa2adcf6d90e6eb7c109bc5",
+        "result": "acd07f240f408ac6ec7c7f9c5a17918f4dcb47a8d8c3cbe0e1ece2363ec1e615",
+        "shell": "35f866a9b58c28762c7276779d73637827d0f386aee5a023ab209c1ce254f5ce"
+      },
+      "identical_raw_topology": false,
+      "matched_orientations": true,
+      "matched_triangles": 1242,
+      "SF_relative_L2": 3.499566571876862e-15,
+      "K7_abs_delta_Pa_sqrt_m": 1.30385160446167e-8,
+      "max_U_delta_m": 1.2197274440461925e-19,
+      "max_geometry_delta_m": 8.881784197001252e-16
+    }
+  },
+  "receipt_sha256": {
+    "validation/cast3m/ledger.tsv": "f5e04c4b84362c1354346b4af87b22832c4a9ab50a5ee647b6c98e2ac2963c0a",
+    "validation/cast3m/evidence/2026-12-30-observations/installed.tsv": "e0ad0a610e7fc097caa84221717750ae552a8132bd65a4112c517c3432c7b56d",
+    "validation/cast3m/evidence/2026-12-31-freeze/replay.tsv": "fc679398f6f2bfd5858711cc1798451c8693b92be1d64650cd558450aa25ee87"
+  }
+}
