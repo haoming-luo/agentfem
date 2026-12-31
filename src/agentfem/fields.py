@@ -115,6 +115,9 @@ class Field:
         function = _standalone(self.function)
         result = empty_like(function, name=name or self.function.name)
         dofs.copy_function(result.function, function)
+        role = _warp_role(self.function)
+        if role is not None:
+            result.function._agentfem_warp_compatible = role
         return result
 
     def summary(self) -> dict[str, object]:
@@ -318,9 +321,24 @@ def _standalone_component(function, component, *, name, warp=True):
     return result
 
 
+def _warp_role(field):
+    """A vector's geometry role is independent of derived-field registration."""
+    role = getattr(field, "_agentfem_processing", {}).get(
+        "warp_compatible", getattr(field, "_agentfem_warp_compatible", None))
+    if role is not None:
+        return bool(role)
+    # Conventional names for bare DOLFINx vectors. A declared role wins.
+    name = str(getattr(field, "name", "")).casefold()
+    if name in ("velocity", "v", "acceleration", "a", "velocity_midstep"):
+        return False
+    if name in ("displacement", "u") and len(getattr(field, "ufl_shape", ())) == 1:
+        return True
+    return None
+
+
 def _warp_vector(field):
-    return (len(getattr(field, "ufl_shape", ())) == 1
-            and getattr(field, "_agentfem_processing", {}).get("warp_compatible", True))
+    # Keep the historical first-vector convention for untyped primary fields.
+    return len(getattr(field, "ufl_shape", ())) == 1 and _warp_role(field) is not False
 
 
 @dataclass(frozen=True)
@@ -510,6 +528,7 @@ def displacement(domain, *, degree: int = 1, dim: int | None = None, value=0.0, 
                            element=element)
     if element is not None and field.space.value_shape != (domain.geometry.dim,):
         raise ValueError("Displacement element must have one component per geometric dimension.")
+    field.value._agentfem_warp_compatible = True
     return UnknownField(
         name=field.name,
         kind="displacement",

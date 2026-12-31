@@ -128,6 +128,27 @@ For a signed component of the assembled explicit boundary residual, use
 only when the initial residual is known to be zero. This value excludes
 inertia; it is not the full support reaction at an accelerating boundary.
 
+### Deformed output without saving displacement
+
+For a custom serial frame, select the saved fields independently of the
+geometry. Here the velocity is saved in m/s and the coordinates are X + U:
+
+```python
+with results.UnifiedXDMFTimeSeries("motion.xdmf", deformation_scale=1.) as series:
+    def record(info):
+        series.write_fields(info.time, step.state.v, geometry_displacement=step.state.u)
+
+    result = step.solve_result(on_frame=record)
+series.attach_to(result, units={"Velocity": "m/s"})
+```
+
+The same keyword supplies the nodal mesh when saving only DG0 cell fields.
+Include the same displacement among the saved fields, in any order, to
+save U and UMAG as well. Scale zero keeps the reference mesh. Do not warp
+already deformed coordinates again. A bare DOLFINx displacement should be
+named `U` or `Displacement`; an untyped primary vector without an explicit
+geometry source retains the legacy displacement-first convention.
+
 ## Points, paths and planar sections
 
 Use the same field samplers for displacement, recovered cell stress or scalar

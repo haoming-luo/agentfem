@@ -204,12 +204,15 @@ def _attach_histories(result, step) -> None:
 def _attach_field_output(result, step, output_fields) -> None:
     path = step.last_output
     output_start = step.last_output_start_time
+    backend = getattr(step, "last_output_backend", None)
     primary = None if not output_fields else field_api.unwrap(output_fields[0])
+    if output_fields and backend == "agentfem_unified_xdmf":
+        from .output import _frame_fields
+        primary, _, _ = _frame_fields(output_fields)
     primary_shape = () if primary is None else tuple(getattr(primary, "ufl_shape", ()))
     vector_primary = len(primary_shape) == 1
     can_warp = field_api._warp_vector(primary)
     domain = None if primary is None else primary.function_space.mesh
-    backend = getattr(step, "last_output_backend", None)
     storage_name = (
         None
         if not can_warp
