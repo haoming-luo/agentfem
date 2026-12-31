@@ -12,7 +12,7 @@ from mpi4py import MPI
 from agentfem import fields, loads, mesh, results
 from agentfem.backends import _compiled_forms as pack
 from agentfem.backends._serial_linear import assembled_load
-from validation.portability.build_forms import kernels
+from validation.portability.build_forms import kernels, plan
 from test_portable_cast3m_operators import _serial_only
 
 
@@ -38,12 +38,17 @@ def test_mixed_trace_and_split_integrals_without_jit(monkeypatch, degree):
     from agentfem import constitutive, models, operators, problems, studies
     from agentfem.backends._serial_linear import assembled_matrix
 
-    # Compile exactly the mixed inventory, not forms copied from the test.
+    # Direct binding uses the whole form. Serial assembly also needs the
+    # per-integral entries from the package plan (two rules for P1/P1).
     def mixed():
-        for form in kernels("elasticity", ("triangle",), degree):
+        for scope, _, form in plan():
+            if pack.CATALOG[scope] != ("elasticity", pack.PLANE, degree):
+                continue
             if isinstance(form, ufl.Form) and form.arguments()[0].ufl_shape == (3,):
-                yield pack.signature(form)[0]
+                yield form
+
     _serial_only(monkeypatch, mixed())
+
     def error(refinement):
         d = mesh.rectangle((0., 0.), (2., 1.), (4*refinement, 3*refinement), cell_type="triangle", comm=MPI.COMM_SELF)
         study = studies.static_solid(dimension=2, assumption="plane_strain")
@@ -65,6 +70,21 @@ def test_mixed_trace_and_split_integrals_without_jit(monkeypatch, degree):
         direct = fem.assemble_matrix(K.compile()).to_dense()
         split = assembled_matrix(K.expression).toarray()
         np.testing.assert_allclose(split, direct, rtol=1.e-12, atol=1.e-25)
+        if degree == 1 and refinement == 1:
+            # A whole-form binding must not mask an incomplete split inventory.
+            whole = pack.signature(K.expression)[0].signature()
+            load = pack._load
+
+            def whole_only(key):
+                if key != whole:
+                    raise pack.UnsupportedForm("Missing split kernel")
+                return load(key)
+
+            with monkeypatch.context() as missing:
+                missing.setattr(pack, "_load", whole_only)
+                K.compile()
+                with pytest.raises(pack.UnsupportedForm, match="Missing rank-2 integral"):
+                    assembled_matrix(K.expression)
         problem = problems.linear_system(K, model.external_force(u), unknown=pair,
                                          constraints=model.constraints)
         result = problem.solve_result()
