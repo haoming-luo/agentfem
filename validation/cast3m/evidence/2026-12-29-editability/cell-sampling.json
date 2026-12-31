@@ -1,0 +1,280 @@
+{
+  "build_commit": "27044715639b4170f5cbd909686d80256d305ffd",
+  "platform": "macOS arm64",
+  "context": {
+    "dolfinx": "0.11.0",
+    "basix": "0.11.0",
+    "numpy": "2.4.6",
+    "python": "3.11.15",
+    "ufl": "2026.1.0",
+    "source": {
+      "assembly.py": "6be5e6981f5c416778dbcdb1010f9cb0e617d214c26cccdddfb7788e90916e36",
+      "results/_cell_samples.py": "7836d80f6665181c4bf938acc0cad018b278129e20c41672eb3f9cbb7c5b1b56",
+      "_observations.py": "76b2a428875cee60705484af6b17b6d419782da06cab30a907c50c5667d936ae"
+    },
+    "mode": "installed",
+    "wheel_sha256": "72d0744676ab217b7270ad3f5f0e79e4509ea068296e3ede625c7a7c27cf3265"
+  },
+  "method": "Warm sampling only; 1 thread; overlapping unrelated validation on host. 12 paired ABBA/BAAB blocks. No instrumentation inside timers. A=separate, B=mapping. Median within-block A/B; IQR. Source vs installed result hashes equal. No solve or cold compilation timings.",
+  "memory": "Median of four isolated tracemalloc pulses per method, includes traced NumPy allocations, not RSS or all native allocations. Returned arrays retained. Each method returns a single coordinates array for quadrature. A evaluates extra coordinates.",
+  "calibration": {
+    "known": 8388608,
+    "trace": 8388704
+  },
+  "cases": {
+    "Contact3Djeu": {
+      "fields": [
+        "sigma",
+        "S"
+      ],
+      "sampling": "quad",
+      "field_values": 49392,
+      "max_difference": 0.0,
+      "expression_binds": [
+        4,
+        3
+      ],
+      "repeats_per_chunk": 6,
+      "median_us": [
+        1813.07,
+        1484.75
+      ],
+      "paired_ratio": 1.2184,
+      "IQR": [
+        1.1816,
+        1.2323
+      ],
+      "wins": 12,
+      "cpu_paired_ratio": 1.2143,
+      "worktree_paired_ratio": 1.2245,
+      "traced_peak_bytes": [
+        553499.5,
+        485194.0
+      ],
+      "output_bytes": 460992,
+      "coordinate_bytes": 65856,
+      "max_reference_error": 3.559652572704408e-14
+    },
+    "box-3456": {
+      "fields": [
+        "sigma",
+        "S"
+      ],
+      "sampling": "quad",
+      "field_values": 497664,
+      "max_difference": 0.0,
+      "expression_binds": [
+        4,
+        3
+      ],
+      "repeats_per_chunk": 2,
+      "median_us": [
+        3156.85,
+        2775.33
+      ],
+      "paired_ratio": 1.1306,
+      "IQR": [
+        1.1246,
+        1.1886
+      ],
+      "wins": 12,
+      "cpu_paired_ratio": 1.1345,
+      "worktree_paired_ratio": 1.1564,
+      "traced_peak_bytes": [
+        5347464.5,
+        4681517.0
+      ],
+      "output_bytes": 4644864,
+      "coordinate_bytes": 663552
+    },
+    "hex-subset": {
+      "fields": [
+        "sigma",
+        "S",
+        "disp",
+        "trace"
+      ],
+      "sampling": "quad",
+      "field_values": 121616,
+      "max_difference": 0.0,
+      "expression_binds": [
+        8,
+        5
+      ],
+      "repeats_per_chunk": 4,
+      "median_us": [
+        3683.79,
+        2533.12
+      ],
+      "paired_ratio": 1.4631,
+      "IQR": [
+        1.4444,
+        1.4984
+      ],
+      "wins": 12,
+      "cpu_paired_ratio": 1.4611,
+      "worktree_paired_ratio": 1.4524,
+      "traced_peak_bytes": [
+        1404532.5,
+        1134157.5
+      ],
+      "output_bytes": 1105600,
+      "coordinate_bytes": 132672
+    },
+    "hex-sites": {
+      "fields": [
+        "sigma",
+        "S",
+        "disp",
+        "trace"
+      ],
+      "sampling": "point",
+      "field_values": 45606,
+      "max_difference": 0.0,
+      "expression_binds": [
+        4,
+        4
+      ],
+      "repeats_per_chunk": 4,
+      "median_us": [
+        2470.88,
+        2243.02
+      ],
+      "paired_ratio": 1.0773,
+      "IQR": [
+        1.0156,
+        1.1314
+      ],
+      "wins": 11,
+      "cpu_paired_ratio": 1.0752,
+      "worktree_paired_ratio": 1.1015,
+      "traced_peak_bytes": [
+        399712.5,
+        399321.5
+      ],
+      "output_bytes": 364848,
+      "coordinate_bytes": 0
+    },
+    "vsur1": {
+      "fields": [
+        "rot",
+        "normal",
+        "length",
+        "points"
+      ],
+      "sampling": "point",
+      "field_values": 70,
+      "max_difference": 0.0,
+      "expression_binds": [
+        4,
+        4
+      ],
+      "repeats_per_chunk": 6,
+      "median_us": [
+        1334.59,
+        1344.77
+      ],
+      "paired_ratio": 0.9133,
+      "IQR": [
+        0.8751,
+        1.1797
+      ],
+      "wins": 5,
+      "cpu_paired_ratio": 0.9559,
+      "worktree_paired_ratio": 1.0808,
+      "traced_peak_bytes": [
+        64457.5,
+        64092.0
+      ],
+      "output_bytes": 560,
+      "coordinate_bytes": 0
+    }
+  },
+  "analytic": {
+    "quad-full": 1.8207657603852567e-14,
+    "quad-rev": 1.8207657603852567e-14,
+    "quad-flat": 1.8207657603852567e-14,
+    "sites-rev": 1.587618925213974e-14,
+    "sites-full": 1.6764367671839864e-14,
+    "empty-quad": 0.0,
+    "empty-flat": 0.0,
+    "empty-sites": 0.0,
+    "updated-quad": 9.103828801926284e-15,
+    "updated-sites": 7.93809462606987e-15
+  },
+  "rejected_before_binding": [
+    "different-mesh",
+    "argument",
+    "empty-map",
+    "bad-name",
+    "non-str",
+    "duplicate-id",
+    "bad-id",
+    "negative-id",
+    "masked-id",
+    "masked-site",
+    "empty-sites",
+    "nonfinite-sites",
+    "wrong-dimension"
+  ],
+  "caveats": [
+    "691 cells for timing; 692 for analytic selection. Integer empty arrays work; [] inferred floating and rejected.",
+    "Complex ndarray points discard imaginary part after warning. Mixed [0, True] selects cells 0 and 1.",
+    "Under MPI the first expression must identify the correct mesh communicator on each rank. Matching expression signatures cannot distinguish swapping different coefficients with identical function spaces.",
+    "sample_cell_points does not share a physical coordinate binding; vsur1 did not give a reproducible timing win."
+  ],
+  "mpi": [
+    {
+      "rank": 0,
+      "nlocal": 24,
+      "selected": 12,
+      "rejected": {
+        "changed-order": "ValueError",
+        "changed-operator": "ValueError",
+        "changed-sites": "ValueError",
+        "changed-flat": "ValueError",
+        "duplicate-id": "RuntimeError"
+      },
+      "swapped_same_structure": {
+        "accepted": true,
+        "cold_max_error": 5.329070518200751e-15,
+        "named_fields": [
+          "cold",
+          "hot"
+        ]
+      }
+    },
+    {
+      "rank": 1,
+      "nlocal": 24,
+      "selected": 0,
+      "rejected": {
+        "changed-order": "ValueError",
+        "changed-operator": "ValueError",
+        "changed-sites": "ValueError",
+        "changed-flat": "ValueError",
+        "duplicate-id": "RuntimeError"
+      },
+      "swapped_same_structure": {
+        "accepted": true,
+        "cold_max_error": 39.08697366398939,
+        "named_fields": [
+          "cold",
+          "hot"
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "fixtures.py": "80b6e425cccbf68d0aca6ff92761bd7277690bf0648dc12d775ffcbd9cf9bae7",
+    "bench.py": "74a847031af4cf87354a3b3f8ff8acd535dde8b64f3dd2b8bf3d07e62565b304",
+    "checks.py": "cce1a1145938e1c6b131a26cb9e15150a3b6a5073f4bc7b9557795cfd6bd297f",
+    "mpi.py": "a0cc3c1c638daf4839ed158b1350afbc853d36bf992459b94e50ccdfbdb7e808",
+    "installed/bench.json": "8ed16609f0057758257671c57b622193d786ca1a927f6cf1c69aef8e9d203bd6",
+    "installed/checks.json": "483bad6abeca51b3f4f7b7d7b31493e31a4ca561f0322fad270ddcc08fdea321",
+    "installed/timings.json": "01ab071c5f428c55e6dbdba63e9cf8dafa6e01ce5a7ada331a548c53ab731102",
+    "installed/mpi.json": "59d9138e74e1cbaa302d6bd007d321abb08363ab7186deb0041616a3118b5f05",
+    "worktree/bench.json": "bb187d4cdafc0ef2b62499fb77b9c31e222d1877f76d5b8a490e9b6210813770",
+    "worktree/timings.json": "5b966f9e27401aa7475b8ce45875aa4beb26cf129ab2ccd012705879251b75dc"
+  }
+}

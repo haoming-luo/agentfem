@@ -6,6 +6,24 @@ import pytest
 from agentfem import constraints, results, verification
 
 
+def test_strict_limit_is_not_an_inclusive_tolerance():
+    def check(error, **kw):
+        return verification.VerificationClaim.compare(
+            name="residual", observable="relative_error", actual=error,
+            expected=0.0, absolute_tolerance=0.006, reference="independent limit", **kw,
+        )
+
+    limit = 0.006
+    assert check(limit).status == "passed"
+    assert check(np.nextafter(limit, 0.), strict=True).status == "passed"
+    assert check(limit, strict=True).status == "failed"
+    assert check(np.nextafter(limit, np.inf), strict=True).status == "failed"
+    assert check([0, -limit], strict=True).status == "failed"
+    assert check([], strict=True).status == "inconclusive"
+    assert check(np.nan, strict=True).status == "failed"
+    assert "<" in check(limit, strict=True).criterion
+
+
 @pytest.mark.parametrize("actual,expected", [([], []), ([], 0.0),
     (np.empty((0, 3)), np.empty((0, 3)))])
 def test_reference_comparison_cannot_verify_an_empty_observation(actual, expected):
@@ -47,6 +65,16 @@ def test_reference_comparison_cannot_silently_drop_a_sample_mask(side):
         verification.VerificationClaim.compare(
             name="masked", observable="response", reference="independent reference",
             **values,
+        )
+
+
+@pytest.mark.parametrize("side", ["actual", "expected"])
+def test_hidden_samples_in_stacked_rows_are_not_full_evidence(side):
+    data = dict(actual=np.ones((2, 2)), expected=np.ones((2, 2)))
+    data[side] = [np.ones(2), np.ma.array([1., 1.], mask=[False, True])]
+    with pytest.raises(ValueError, match="common sample"):
+        verification.VerificationClaim.compare(
+            name="rows", observable="response", reference="two independent stations", **data,
         )
 
 

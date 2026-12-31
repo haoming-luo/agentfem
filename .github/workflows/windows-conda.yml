@@ -9,6 +9,10 @@ on:
       - tests/windows/conda*.ps1
       - tests/windows/clean_host.ps1
       - tests/test_conda_distribution.py
+      - tests/test_q4_*.py
+      - tests/test_director_step.py
+      - tests/test_reduced_director_shell.py
+      - examples/director_shell_bending.py
       - validation/portability/**
       - docs/agentfem.json
       - docs/windows_agent_installation.md
@@ -157,6 +161,20 @@ jobs:
           }
           & '${{ matrix.shell }}.exe' -NoProfile -NonInteractive -File ./tests/windows/conda.ps1 -Channel ${{ matrix.channel }} @sourceArgs
           if ($LASTEXITCODE) { throw 'Native Windows acceptance failed.' }
+      - name: Verify installed Q4 mechanics, restart and bending period
+        if: "!inputs.public_version && matrix.channel == 'conda-forge'"
+        shell: pwsh
+        env:
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          AGENTFEM_TELEMETRY: "off"
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $prefix = 'D:\audit\m\envs\agentfem-env'
+          $checks = Join-Path $env:RUNNER_TEMP 'q4-test-tools'
+          python -I -m pip --isolated --python "$prefix\python.exe" install --target $checks pytest
+          $env:PATH = "$prefix;$prefix\Scripts;$prefix\Library\bin;$env:PATH"
+          & "$prefix\python.exe" -I validation/portability/verify_director.py $checks
       - name: Create the Windows projects and native reference fields
         if: inputs.handoff && matrix.channel == 'conda-forge'
         shell: pwsh
@@ -227,7 +245,9 @@ jobs:
         if: always()
         with:
           name: conda-evidence-${{ matrix.channel }}
-          path: D:/audit/*.json
+          path: |
+            D:/audit/*.json
+            D:/audit/mixed-fields.npz
           if-no-files-found: warn
           retention-days: 7
 

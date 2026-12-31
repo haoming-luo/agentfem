@@ -19,7 +19,7 @@ from mpi4py import MPI
 if has_petsc:
     from dolfinx.fem import petsc as fem_petsc
 
-from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
+from . import _prescribed_loading
 from .. import _axisymmetric
 from .._mpi_collectives import object_allgather
 from .. import amplitudes
@@ -353,12 +353,15 @@ class ImplicitCreepStep:
                 "temperature=... was supplied to an isothermal creep material."
             )
         self._strain_evaluator = self.state.compile_strain(
-            elasticity.strain(self.solution, study=self.study)
+            elasticity.embedded_strain(self.solution, study=self.study)
         )
         if self.external_force is not None:
             expr = self.external_force.expression
             if has_petsc:
-                self._load_form = fem.form(expr)
+                # Reuse the same per-facet integration table as equilibrium,
+                # including independently tagged and overlapping loads.
+                from ..assembly import make_form
+                self._load_form = make_form(expr)
             else:
                 from ..backends._serial_linear import _terms
                 self._load_form = _terms(expr, self.solution.function_space)
@@ -375,7 +378,7 @@ class ImplicitCreepStep:
                 and not self.material.requires_temperature and not reduced_tensor_rule):
             self._increment_field = fem.Function(self.solution.function_space)
             self._increment_strain_evaluator = self.state.compile_strain(
-                elasticity.strain(self._increment_field, study=self.study)
+                elasticity.embedded_strain(self._increment_field, study=self.study)
             )
         self.material_points = tuple(self.material_points)
         if self.heat_fraction is not None:
@@ -468,6 +471,7 @@ class ImplicitCreepStep:
         """Advance to a physical time, or to the full step duration."""
         if getattr(self, "_mechanical_solve_active", False):
             raise RuntimeError("A creep step cannot be solved recursively from its callback.")
+        self.solver_options.require_residual_search()
         self._mechanical_solve_active = True
         self._mechanical_ksp = None
         self._mechanical_solver_options = None
@@ -812,9 +816,10 @@ class ImplicitCreepStep:
     ) -> float:
         """Return the maximum endpoint-rate integration error indicator.
 
-        The measure follows the standard creep time-integration control
-        ``abs(rate_end - rate_start) * dt``.  It controls temporal accuracy;
-        it is deliberately independent of Newton residual convergence.
+        The default is ``abs(rate_end - rate_start) * dt``. For analytically
+        weighted power laws, compare the two stress/temperature states at
+        the same clock and integrate the temporal weight exactly. This
+        removes the artificial singularity of a negative power at t=0.
         """
 
         old = np.asarray(stress_start, dtype=float).reshape((-1, 3, 3))
@@ -860,6 +865,11 @@ class ImplicitCreepStep:
             if active_duration == 0.0:
                 continue
             rate_start_time = max(time_start, creep_material.activation_time)
+            if creep_material.time_integration == "integrated":
+                active_duration = creep_material._flow_duration(
+                    creep_material.creep, time_start, time_end
+                )
+                rate_start_time = time_end
             start_temperature = (
                 None
                 if start_temperatures is None
@@ -1147,7 +1157,7 @@ class ImplicitCreepStep:
             self.temperature.apply(physical_time)
         value = self.amplitude(physical_time)
         self.load_factor.value = default_scalar_type(value)
-        _scale_prescribed_values(self.prescribed_values, value)
+        _prescribed_loading.scale_prescribed_values(self.prescribed_values, value)
         for constraint in self.time_dependent_constraints:
             constraint.update(physical_time)
 
@@ -1273,9 +1283,14 @@ class ImplicitCreepStep:
             current_amplitude=load_amplitude,
         )
         current_reaction_values = self.reaction_field().x.array.copy()
-        generalized = self._generalized_reaction(current_reaction_values)
+        comm = self.state.domain.comm
+        active = _prescribed_loading.active_targets(self.prescribed_values, comm)
+        generalized = None if active is None else _prescribed_loading.generalized_reaction(
+            active, current_reaction_values, comm
+        )
         prescribed_increment = self._prescribed_motion_work_increment(
             previous_displacement,
+            active=active,
             start_reaction_values=start_reaction_values,
             current_reaction_values=current_reaction_values,
         )
@@ -1358,22 +1373,18 @@ class ImplicitCreepStep:
         self,
         previous_displacement,
         *,
+        active,
         start_reaction_values,
         current_reaction_values,
     ) -> float | None:
-        active = [
-            bc
-            for _constant, target, bc in self.prescribed_values
-            if np.any(np.abs(target) > 0.0)
-        ]
-        if not active:
+        if active is None:
             return None
         previous = np.asarray(previous_displacement, dtype=float)
         start_reaction = np.asarray(start_reaction_values, dtype=float)
         current_reaction = np.asarray(current_reaction_values, dtype=float)
         local = 0.0
         visited: set[int] = set()
-        for bc in active:
+        for _, bc in active:
             dofs, owned = bc.dof_indices()
             for dof in np.asarray(dofs[:owned], dtype=np.int32):
                 index = int(dof)
@@ -1385,27 +1396,6 @@ class ImplicitCreepStep:
                     float(start_reaction[index]) + float(current_reaction[index])
                 ) * delta
         return float(self.state.domain.comm.allreduce(local))
-
-    def _generalized_reaction(self, reaction_values=None) -> float | None:
-        active = [
-            (target, bc)
-            for _constant, target, bc in self.prescribed_values
-            if np.any(np.abs(target) > 0.0)
-        ]
-        if not active:
-            return None
-        reaction = (
-            self.reaction_field().x.array
-            if reaction_values is None
-            else np.asarray(reaction_values, dtype=float)
-        )
-        generalized = 0.0
-        for target, bc in active:
-            dofs, owned = bc.dof_indices()
-            selected = np.asarray(dofs[:owned], dtype=np.int32)
-            scale = float(np.asarray(target).reshape(-1)[0])
-            generalized += float(np.sum(reaction[selected])) * scale
-        return float(self.state.domain.comm.allreduce(generalized))
 
     def reaction_field(self, *, name: str = "RF"):
         return compiled_reaction_field(self.residual_form, self.solution, name=name)
@@ -1727,10 +1717,18 @@ class ImplicitCreepStep:
             temperature_values=self._temperature_values(),
         )
 
+    def _kinematic_identity(self):
+        # Earlier checkpoints were either 3D or axisymmetric. Preserve
+        # those identities while distinguishing a 2D plane with the same DOFs.
+        if getattr(self.study, "assumption", None) == "plane_strain":
+            return {"assumption": "plane_strain"}
+        return {}
+
     def _portable_checkpoint_identity(self) -> dict[str, object]:
         from ..checkpointing import function_portable_identity
 
         return {
+            **self._kinematic_identity(),
             **({} if self.time_unit is None else {"physical_time_unit": self.time_unit}),
             **self._point_selection_identity(),
             "step_name": self.name,
@@ -1771,6 +1769,7 @@ class ImplicitCreepStep:
         from ..checkpointing import function_partition_identity
 
         return {
+            **self._kinematic_identity(),
             **({} if self.time_unit is None else {"physical_time_unit": self.time_unit}),
             **self._point_selection_identity(),
             "step_name": self.name,
@@ -2159,6 +2158,10 @@ class ImplicitCreepStep:
         if reporter is not None:
             try:
                 reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+                # A callback may replace the policy. Reject it collectively
+                # before the next trial, just like a failed callback.
+                if event is not None:
+                    self.solver_options.require_residual_search()
             except BaseException as exc:
                 failure = exc
         # Every rank reaches this boundary before the next collective assembly.
@@ -2220,7 +2223,7 @@ def implicit_creep_step(
     name: str = "implicit_creep",
     _experimental_distributed: bool = False,
 ) -> ImplicitCreepStep:
-    """Build global 3D or axisymmetric implicit power-law creep."""
+    """Build 3D, axisymmetric or unit-thickness plane-strain implicit creep."""
 
     if not isinstance(
         material, (IsotropicCreepMaterial, CreepPlasticityMaterial, QuadratureMaterialMap)
@@ -2263,10 +2266,10 @@ def implicit_creep_step(
             stacklevel=2,
         )
     if domain.geometry.dim != 3 and not (
-        domain.geometry.dim == 2 and axisymmetric
+        domain.geometry.dim == 2 and (axisymmetric or getattr(study, "assumption", None) == "plane_strain")
     ):
         raise NotImplementedError(
-            "Global creep supports 3D or 2D axisymmetric small-strain solids."
+            "Global creep supports 3D or 2D axisymmetric/plane-strain small-strain solids."
         )
     if isinstance(material, QuadratureMaterialMap) and any(
         isinstance(item, CreepPlasticityMaterial) for item in material.materials.values()
@@ -2275,7 +2278,7 @@ def implicit_creep_step(
     if isinstance(material, CreepPlasticityMaterial):
         from ..constitutive._creep_plasticity_quadrature import CreepPlasticityQuadratureState
 
-        if domain.comm.size != 1 or axisymmetric:
+        if domain.comm.size != 1 or domain.geometry.dim != 3:
             raise NotImplementedError("Coupled creep/plasticity currently admits serial 3D only.")
         state = CreepPlasticityQuadratureState.create(domain, material=material, degree=quadrature_degree)
     else:
@@ -2286,8 +2289,8 @@ def implicit_creep_step(
         else amplitudes.as_amplitude(amplitude, name="creep_load_amplitude")
     )
     load_factor = fem.Constant(domain, default_scalar_type(selected_amplitude(0.0)))
-    strain_test = elasticity.strain(displacement.test, study=study)
-    strain_trial = elasticity.strain(displacement.trial, study=study)
+    strain_test = elasticity.embedded_strain(displacement.test, study=study)
+    strain_trial = elasticity.embedded_strain(displacement.trial, study=study)
     stress = state.stress.function
     tangent = state.tangent.function
     weight = _axisymmetric.integration_weight(displacement.value, study)
@@ -2324,6 +2327,8 @@ def implicit_creep_step(
         else:
             selected_bcs.append(item)
     options = newton() if solver_options is None else solver_options
+    if isinstance(options, NewtonSolverOptions):
+        options.require_residual_search()
     r, j = _newton.prepare(residual, jacobian, displacement.value, selected_bcs, options)
     return ImplicitCreepStep(
         name=name,

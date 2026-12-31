@@ -6,6 +6,49 @@ shear on four-node quadrilaterals. A warped mesh also uses membrane tying.
 The section is uniform, isotropic and symmetric about the midsurface.
 Rotations are infinitesimal. The four-node route is experimental.
 
+## One-sided sections on line shells
+
+For a strip or meridian represented by straight two-node intervals in 2D,
+use the original `operators.line_shell_operator` and the solved three-component
+field. This is a different element from the surface shell below.
+
+```python
+section = results.line_shell_section(
+    K, displacement, at=vertex, toward=next_vertex, layer=1., load=distributed_load
+)
+longitudinal, hoop = section.stress
+```
+
+`toward` selects one incident segment. The positive face is on the right
+of this ray; reverse both ray and layer to keep the physical face on a
+straight member. Layer 0 is the middle, ±1 are the faces. For revolution
+use (radius, height) off the axis. The call is collective across ranks.
+
+- `stress` is the endpoint of a linear projection from three Gauss points
+  along this segment. It never averages across branches.
+- `surface_stress` uses the midsurface area measure in the same linear
+  projection. This weights each Gauss station by its radius in revolution.
+- `direct_stress` evaluates the interpolated kinematics at the vertex.
+- With the corresponding `operators.line_shell_load`, the end actions
+  give axial force and bending moment per width and `equilibrated_stress`
+  (longitudinal). Supply only distributed loads, including explicit zero
+  for unloaded segments. Do not subtract concentrated nodal forces.
+
+For a shell of revolution the default uses the midsurface radius for
+all layers. Select `layer_radius=True` on the stiffness for a finite-radius
+correction on each straight segment. At signed normal distance z, the
+circumference ratio is q = 1 + z n_r/r. Divide the hoop strain by q and
+multiply virtual work by q. Stiffness and section forces use the same
+three-point Gauss thickness rule; the pressure acts on the midsurface.
+The full thickness must have positive radius at each meridian integration
+station. Check the pole separately. This option does not add transverse
+shear or replace straight chords by curved elements. End actions remain
+available but `equilibrated_stress` is None: the classical linear recovery
+from two moments no longer applies.
+
+These stress estimates can differ on a coarse meridian. Keep the
+recovery convention fixed in comparisons and check refinement separately.
+
 ## From a shell mesh to a result
 
 The runnable project is in `examples/shell_edge_bending`. Given a panel

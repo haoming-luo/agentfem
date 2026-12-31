@@ -11,6 +11,7 @@ and the operator layer lowers their combination into equivalent virtual work.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 
 import ufl
 
@@ -24,10 +25,19 @@ class ThermalEigenstrain:
     temperature: object
     name: str = "thermal_eigenstrain"
     kind: str = "thermal"
+    thermal_expansion: float | None = None
+    reference_temperature: float | None = None
 
     def __post_init__(self) -> None:
         if not str(self.name).strip():
             raise ValueError("ThermalEigenstrain.name must not be empty.")
+        if (self.thermal_expansion is None) != (self.reference_temperature is None):
+            raise ValueError("Supply thermal_expansion and reference_temperature together.")
+        if self.thermal_expansion is not None:
+            if not isfinite(float(self.thermal_expansion)):
+                raise ValueError("Thermal expansion must be finite.")
+            if not isfinite(float(self.reference_temperature)) or self.reference_temperature <= 0:
+                raise ValueError("Reference temperature must be positive in kelvin.")
 
     def strain(self, properties, *, dimension: int, study=None):
         """Return the visible in-model eigenstrain tensor."""
@@ -35,6 +45,10 @@ class ThermalEigenstrain:
         from .constitutive import elasticity
 
         properties = getattr(properties, "material", properties)
+        if self.thermal_expansion is not None:
+            if hasattr(properties, "thermal_expansion"):
+                raise ValueError("Thermal expansion is defined on both source and material.")
+            properties = self
         _require_thermal_properties(properties)
         selected_dimension = 3 if _axisymmetric(study) else int(dimension)
         return elasticity.thermal_strain(
@@ -49,6 +63,8 @@ class ThermalEigenstrain:
         from .constitutive import elasticity
 
         properties = getattr(properties, "material", properties)
+        if self.thermal_expansion is not None:
+            raise ValueError("Source-defined expansion uses a strain-driven material Step, not an equivalent load.")
         _require_thermal_properties(properties)
         return elasticity.thermal_expansion_stress(
             self.temperature,
@@ -67,6 +83,10 @@ class ThermalEigenstrain:
             "name": self.name,
             "kind": "eigenstrain_source",
             "source": self.kind,
+            **({} if self.thermal_expansion is None else {
+                "thermal_expansion": float(self.thermal_expansion),
+                "reference_temperature": float(self.reference_temperature),
+            }),
             "temperature_field": getattr(
                 field_api.unwrap(self.temperature),
                 "name",
@@ -98,7 +118,10 @@ class PrescribedEigenstrain:
             raise ValueError("PrescribedEigenstrain.source must not be empty.")
 
     def strain(self, properties, *, dimension: int, study=None):
-        del properties, study
+        del properties
+        # A meridian displacement has two components, but strain includes
+        # the hoop direction. Require the full tensor as in ThermalEigenstrain.
+        dimension = 3 if _axisymmetric(study) else int(dimension)
         selected = field_api.unwrap(self.value)
         expression = (
             selected if hasattr(selected, "ufl_shape") else ufl.as_tensor(selected)
@@ -137,10 +160,17 @@ class PrescribedEigenstrain:
         return self.summary()
 
 
-def thermal(temperature, *, name: str = "thermal_eigenstrain") -> ThermalEigenstrain:
-    """Create an explicit thermal eigenstrain source."""
+def thermal(temperature, *, name: str = "thermal_eigenstrain",
+            thermal_expansion=None, reference_temperature=None) -> ThermalEigenstrain:
+    """Create isotropic free strain. For J2, supply constant α and T_ref here.
 
-    return ThermalEigenstrain(temperature=temperature, name=name)
+    The J2 Step freezes the prescribed target temperature (K) and scales
+    T−T_ref by the common Step amplitude. No heat equation is implied.
+    """
+
+    return ThermalEigenstrain(temperature=temperature, name=name,
+                              thermal_expansion=thermal_expansion,
+                              reference_temperature=reference_temperature)
 
 
 def prescribed(

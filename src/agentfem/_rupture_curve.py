@@ -8,9 +8,8 @@ from numbers import Real
 
 import numpy as np
 
+from .units import _STRESS_SCALES
 
-_STRESS_SCALES = {"Pa": 1.0, "kPa": 1e3, "MPa": 1e6, "GPa": 1e9,
-                  "kg/(m*s^2)": 1.0, "tonne/(mm*s^2)": 1e6}
 _TIME_SCALES = {"s": 1.0, "min": 60.0, "h": 3600.0}
 
 

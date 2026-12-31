@@ -14,6 +14,7 @@ from ..constitutive._surface_quadrature import (
 )
 from ._finite_shell import rotation_matrix, section_internal_forms, shell_face_position
 from ._linear_shell import _check_nonlinear_shell
+from ._shell_path import ShellLoadPath
 
 
 def _flat_kinematics(state):
@@ -34,11 +35,19 @@ def _localize(state, translation, expression):
     return ufl.replace(expression, {state: local})
 
 
-def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
-    """Finite rotations on a flat XY triangle or four-node quad midsurface.
+def plastic_shell(model, *, thickness, layers=5, local_gradients=False, interpolation=None,
+                  thickness_rule=None):
+    """History-bearing section on a flat XY triangle or four-node quad midsurface.
 
-    Use one whole-domain history material. Quads use tied transverse shear
-    and 2 x 2 in-plane integration; the triangle uses P2/CR1 as before.
+    Default: finite rotations. Quads use tied transverse shear and 2 x 2
+    in-plane integration; triangles use P2/CR1.
+    Select interpolation="DKT" for small rotations on affine triangles
+    with linear isotropic J2 (H >= 0) and serial Newton. DKT defaults to
+    Simpson. Set thickness_rule="split_lobatto" to include both surfaces
+    and split at the midsurface, or "gauss_legendre" for interior points.
+    The finite-rotation route retains its Gauss-Legendre state layout.
+    DKT scales nonzero prescribed motions and dead loads by the same
+    stage amplitude. It excludes contact and drilling rotation.
     """
     from dolfinx import fem
     from ..spaces import _shell_space
@@ -47,12 +56,21 @@ def plastic_shell(model, *, thickness, layers=5, local_gradients=False):
     if len(model.materials) != 1 or model.materials[0].region is not None:
         raise ValueError("Expected one material assigned to the whole shell.")
     material = model.materials[0].item
+    if interpolation == "DKT":
+        from ._dkt_shell import DKTAssembly
+        rule = "simpson" if thickness_rule is None else thickness_rule
+        return DKTAssembly(model.domain, material, thickness, layers,
+                           thickness_rule=rule, local_gradients=local_gradients)
+    if thickness_rule not in (None, "gauss_legendre"):
+        raise ValueError("Finite-rotation shells require gauss_legendre thickness integration.")
+    if interpolation is not None:
+        raise ValueError("Use default plastic shell interpolation or DKT.")
     state = fem.Function(_shell_space(model.domain))
     return PlasticShellAssembly(state, material, thickness=thickness, layers=layers,
                                 local_gradients=local_gradients)
 
 
-class PlasticShellAssembly:
+class PlasticShellAssembly(ShellLoadPath):
     """Evaluate one Newton candidate from committed thickness histories."""
 
     def __init__(self, state, material, *, thickness, layers=5, degree=2, reference_surface=None,
@@ -82,7 +100,8 @@ class PlasticShellAssembly:
             raise ValueError("Plastic shell parameter meshes require a flat XY midsurface.")
         self.section = SurfaceSectionQuadrature(domain, material, thickness=thickness,
                                                 layers=layers, degree=degree)
-        self.z = .5*thickness*np.polynomial.legendre.leggauss(layers)[0]
+        from ..elements import thickness_quadrature
+        self.z, _ = thickness_quadrature(thickness, layers=layers, rule="gauss_legendre")
         self.state = state
         self._accepted_state = state.copy()
         self.accepted_time = 0.
@@ -226,7 +245,7 @@ class PlasticShellAssembly:
         Does not change either shell. Translations and rotations must be
         transferred separately before the child can start a new increment.
         """
-        from dolfinx import fem
+        from ..assembly import _cell_expression
         from ..constitutive._submesh_points import retained_point_indices
         from ..constitutive.quadrature import _material_record
 
@@ -249,7 +268,7 @@ class PlasticShellAssembly:
             domain = section.domain
             layout = domain.topology.index_map(domain.topology.dim)
             rows = np.arange(layout.size_local+layout.num_ghosts,dtype=np.int32)
-            expr = fem.Expression(ufl.SpatialCoordinate(domain),section.reference_field.points)
+            expr = _cell_expression(ufl.SpatialCoordinate(domain),section.reference_field.points)
             return rows,expr.eval(domain,rows)
 
         _, src = coordinates(source)
@@ -316,7 +335,6 @@ class PlasticShellAssembly:
         return metadata
 
     def _accepted_display_fields(self, section_fields):
-        from dolfinx import fem
         if self._reference_position is not None:
             raise NotImplementedError("A curved reference chart needs physical output geometry.")
         selected = {} if section_fields is None else section_fields
@@ -328,13 +346,7 @@ class PlasticShellAssembly:
                     raise ValueError(f"Duplicate shell output field {field.name}.")
                 fields.append(field)
                 metadata[field.name] = info
-        if not hasattr(self, "_display_kinematics"):
-            self._display_kinematics = tuple(fem.Function(
-                fem.functionspace(self.section.domain, (family, degree, (3,))), name=name)
-                for family, degree, name in (("Lagrange", 1, "U"), ("DG", 0, "UR_CELL")))
-        for i, field in enumerate(self._display_kinematics):
-            field.interpolate(self._accepted_state.sub(i))
-        return (*self._display_kinematics, *fields), metadata
+        return (*self._display_fields(self._accepted_state), *fields), metadata
 
     def _equilibrium_forms(self, external_work):
         # External virtual work need not be a dead load: e.g. a traction
@@ -344,12 +356,12 @@ class PlasticShellAssembly:
         tangent = ufl.derivative(external_work, self.state, ufl.TrialFunction(self.state.function_space))
         return self.residual-external_work, self.jacobian-tangent
 
-    def refresh(self, *, time, dt, limit_stretch=False, _pool=None):
+    def refresh(self, *, time, dt, limit_stretch=False, _pool=None, _linearize=True):
         if self._local_translation is not None:
             self._local_translation.update()
         g = self.evaluate.evaluate().reshape(-1, 2, 3, 2)
         if (self.reference_maps is None and not limit_stretch
-                and self.section._try_affine(g, time=time, dt=dt, pool=_pool)):
+                and self.section._try_affine(g, time=time, dt=dt, pool=_pool, linearize=_linearize)):
             return
         columns = g[:, None, 0]+self.z[None, :, None, None]*g[:, None, 1]
         if self.reference_maps is not None:
@@ -517,93 +529,6 @@ class PlasticShellAssembly:
             problem.solver.setJacobian(None)
             if physical is not None:
                 physical.destroy()
-
-    def solve_load_path(self, external_work, bcs, *, coefficient, amplitude,
-                        incrementation, duration, options, accepted=None, time_controls=(),
-                        increment_solver=None):
-        """Advance a scalar load on an existing shell without rebuilding its history.
-
-        The amplitude is evaluated at the normalized stage coordinate (0 to 1).
-        The material receives the elapsed time on the assembly clock. A callback
-        sees only accepted increments; it may checkpoint or publish a frame.
-        """
-        from ..steps import AutomaticIncrementation, FixedIncrementation
-        from ..diagnostics import ComputationalFailure
-        if not np.isfinite(duration) or duration <= 0:
-            raise ValueError("Expected a positive finite stage duration.")
-        adaptive = isinstance(incrementation, AutomaticIncrementation)
-        if not adaptive and not isinstance(incrementation, FixedIncrementation):
-            raise TypeError("Use steps.fixed, steps.at or steps.automatic for a shell load path.")
-        if adaptive and incrementation.maximum_inelastic_increment is not None:
-            raise ValueError("Shell load paths do not yet measure the inelastic increment limit.")
-        start = self.accepted_time
-        points = None if adaptive else iter(incrementation.load_factors)
-        # For an increment-indexed path, n * (i / n) can depend on where
-        # the run was split. Keep physical controls on the same exact ticks;
-        # never round a user-supplied nonuniform or adaptive schedule.
-        unit_ticks = (
-            not adaptive and duration == incrementation.increments
-            and all(f == i / incrementation.increments
-                    for i, f in enumerate(incrementation.load_factors, 1))
-        )
-        size = incrementation.initial if adaptive else None
-        fraction = 0.
-        committed_count = cuts = 0
-        previous_increment = None
-        while fraction < 1.:
-            if adaptive and committed_count >= incrementation.max_increments:
-                raise RuntimeError("Shell load path exhausted the accepted increment budget.")
-            end = min(1.,fraction+size) if adaptive else next(points)
-            if (adaptive and 1.-end <= 1.e-12) or (not adaptive and end == incrementation.load_factors[-1]):
-                end = 1.
-            value = float(amplitude(end))
-            if not np.isfinite(value):
-                raise ValueError("Shell load amplitude must be finite.")
-            old_value = float(coefficient.value)
-            old = self.state.x.array.copy() if adaptive else None
-            time = start + (committed_count + 1 if unit_ticks else duration * end)
-            controls = [(c,float(c.value),float(history(time))) for c,history in time_controls]
-            if any(not np.isfinite(new) for _,_,new in controls):
-                raise ValueError("Prescribed shell tool motion must be finite.")
-            coefficient.value = value
-            for c,_,new in controls:
-                c.value = new
-            try:
-                if previous_increment is not None:
-                    delta, previous_size = previous_increment
-                    self.state.x.array[:] = old + delta*((end-fraction)/previous_size)
-                    self.state.x.scatter_forward()
-                solve = self.solve_increment if increment_solver is None else increment_solver
-                iterations = solve(external_work,bcs,time=time,
-                                                  dt=time-self.accepted_time,options=options)
-            except (Exception, KeyboardInterrupt) as exc:
-                coefficient.value = old_value
-                for c,previous,_ in controls:
-                    c.value = previous
-                if old is not None:
-                    self.state.x.array[:] = old
-                    self.state.x.scatter_forward()
-                if not (adaptive and isinstance(exc, ComputationalFailure)
-                        and exc.diagnostic["code"] in {"AF-SHELL-NONLINEAR-DIVERGENCE",
-                                                       "AF-SHELL-MATERIAL-RETURN",
-                                                       "AF-SHELL-AMBIGUOUS-PROJECTION",
-                                                       "AF-TOOL-LINE-SEARCH","AF-TOOL-ITERATION-LIMIT",
-                                                       "AF-TOOL-SINGULAR","AF-TOOL-PREDICTOR"}):
-                    raise
-                size = incrementation.after_failure(end-fraction)
-                cuts += 1
-                if size < incrementation.minimum or cuts > incrementation.max_cutbacks:
-                    raise
-                continue
-            if adaptive:
-                previous_increment = self.state.x.array-old,end-fraction
-                size = incrementation.after_convergence(end-fraction,iterations)
-            fraction = end
-            committed_count += 1
-            cuts = 0
-            if accepted is not None:
-                accepted(self,fraction)
-        return committed_count
 
     def solve_coupled_tool_increment(self, external_work, bcs, *, travel, reaction,
                                      target, bracket, force_atol, time, dt, options,

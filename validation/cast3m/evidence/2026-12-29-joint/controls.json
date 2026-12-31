@@ -1,0 +1,171 @@
+{
+  "count": 65,
+  "met": 41,
+  "not_met": 24,
+  "wheel_sha256": "2db47561bd5771bfd8fe3f5da6ea0621b4493f9b4f20c6beaab8b45f05593098",
+  "scope": "Ten installed projects. Counts distinguish physical acceptance from expected rejections, including original discrepancies. One additional loose-iteration control excluded.",
+  "patch_shock": {
+    "standard_runs": 18,
+    "standard_exit_codes": {
+      "0": 12,
+      "3": 6
+    },
+    "standard_claims": 243,
+    "standard_rejected_claims": 23,
+    "thermal_frames": 648,
+    "thermal_max_imbalance_J": 0.00006241518713068217,
+    "thermal_max_mean_relative": 0.0029150254718719143,
+    "max_patch_reader_rms": 4.043428588729749e-15
+  },
+  "materials_gap": {
+    "completed": 18,
+    "accepted": 12,
+    "rejected": 6,
+    "claims": 56,
+    "rejected_claims": 9,
+    "independent_readers": 3,
+    "max_errors": {
+      "rubber_paths_Pa": 0.00002335053241745279,
+      "gdep5": {
+        "F": 2.55351295663786e-14,
+        "S": 0.0036960185957298796,
+        "PEEQ": 3.102205992089324e-14,
+        "uz": 1.1102230246251565e-16,
+        "top_force": 0.0002396702766418457,
+        "base_force": 0.0002509951591491699,
+        "mises": 0.00012362003326416016,
+        "peak_PEEQ": 2.2339768923629322e-14,
+        "eeq": 2.0187844451680093e-14
+      },
+      "gap": {
+        "left_tip": 1.0977546996415732e-18,
+        "right_tip": 1.3552527156068805e-18,
+        "left_T": 1.9895196601282805e-12,
+        "P9": 1.0800249583553523e-12
+      }
+    }
+  },
+  "thermal": {
+    "counts": [
+      {
+        "project": "temperature_wave",
+        "runs": 12,
+        "exit0": 8,
+        "exit3": 4,
+        "claims": 24,
+        "physical": 24,
+        "failed": 4,
+        "matched": true
+      },
+      {
+        "project": "convective_plate",
+        "runs": 3,
+        "exit0": 2,
+        "exit3": 1,
+        "claims": 3,
+        "physical": 3,
+        "failed": 1,
+        "matched": true
+      },
+      {
+        "project": "conduction",
+        "runs": 10,
+        "exit0": 5,
+        "exit3": 5,
+        "claims": 137,
+        "physical": 87,
+        "failed": 12,
+        "matched": true
+      },
+      {
+        "project": "mixed_heat",
+        "runs": 4,
+        "exit0": 2,
+        "exit3": 2,
+        "claims": 16,
+        "physical": 16,
+        "failed": 3,
+        "matched": true
+      }
+    ],
+    "readback": {
+      "bar_and_plate": {
+        "command": "-m validation.cast3m.check_thermal temperature_wave/outputs/temperature_wave convective_plate/outputs/convective_plate",
+        "exit": 0,
+        "rows": 15,
+        "max_balance_W_m": 9.995346772484481e-10
+      },
+      "mixed_heat": {
+        "command": "check.py outputs/mixed-heat/base/result.json outputs/mixed-heat/doubled/result.json outputs/mixed-heat/omitted/result.json outputs/mixed-heat/cells/result.json",
+        "exit": 0,
+        "fields": 12,
+        "max_abs_nodal_error_W": 2.2816948330728337e-10
+      },
+      "conduction": {
+        "reference": "validation/cast3m/evidence/2026-12-28/thermal.json :: conduction",
+        "quantities": 89,
+        "max_abs_delta": 0,
+        "tables_checked": 30,
+        "gauge_points": "ther1 (1.5,6); ther3 (0,1.5,6); ther4 (0,2,6) m; separate convection, flux, source",
+        "max_nodal_scaling_diff_C": 7.105427357601002e-15
+      }
+    }
+  },
+  "tests": {
+    "serial": 636,
+    "serial_skips_requiring_two_ranks": 3,
+    "two_rank": 61,
+    "two_rank_skip_serial_temporary_checkpoint": 1,
+    "serial_files": [
+      "tests/test_beam_spectral.py",
+      "tests/test_fiber_section.py",
+      "tests/test_mixed_plane_elasticity.py",
+      "tests/test_modal_search_scaling.py",
+      "tests/test_planar_and_free_modes.py",
+      "tests/test_planar_beam.py",
+      "tests/test_reduced_impact.py",
+      "tests/test_solid_sampling.py",
+      "tests/test_symbolic_zero_loads.py",
+      "tests/test_transient_heat_reactions.py",
+      "tests/test_viscoplastic_paths.py",
+      "tests/test_composable_acoustics.py",
+      "tests/test_flow_and_release.py",
+      "tests/test_task_guidance.py",
+      "tests/test_api_discovery.py",
+      "tests/test_joint_traces.py",
+      "tests/test_architecture_contract.py",
+      "tests/test_native_operator_contract.py",
+      "tests/test_benchmark_public_workflow.py",
+      "tests/test_cast3m_library_audit.py",
+      "tests/test_dynamics.py",
+      "tests/test_heat_reaction_history.py",
+      "tests/test_portable_cast3m_operators.py",
+      "tests/test_thin_structure_results.py",
+      "tests/test_xdmf_cell_ordering.py",
+      "tests/test_element_node_recovery.py",
+      "tests/test_incident_samples.py",
+      "tests/test_quadrature_physical_recovery.py",
+      "tests/test_cast3m_compare_fields.py",
+      "tests/test_cast3m_inputs.py",
+      "tests/test_mapped_grid.py",
+      "tests/test_engineering_observations.py",
+      "tests/test_nodal_values.py",
+      "tests/test_component_profile.py",
+      "tests/test_material_verification_inputs.py",
+      "tests/test_plane_patch_independent.py",
+      "tests/test_graded_gmsh.py",
+      "tests/test_cast3m_downloads.py",
+      "tests/test_cast3m_download_comparison.py",
+      "tests/test_compare_installed_projects.py"
+    ],
+    "two_rank_files": [
+      "tests/test_quadrature_physical_recovery.py",
+      "tests/test_heat_reaction_history.py",
+      "tests/test_transient_heat_reactions.py",
+      "tests/test_nodal_values.py",
+      "tests/test_mapped_grid.py",
+      "tests/test_component_profile.py",
+      "tests/test_engineering_observations.py"
+    ]
+  }
+}

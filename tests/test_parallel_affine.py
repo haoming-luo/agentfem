@@ -419,13 +419,17 @@ def test_bounds_include_empty_partitions_without_moving_a_positive_domain_to_zer
 
 
 def test_field_maxima_include_an_empty_partition():
-    from types import SimpleNamespace
-
     comm = MPI.COMM_WORLD
-    local = np.array([-4., -2.]) if comm.rank == 0 else np.empty(0)
-    space = SimpleNamespace(mesh=SimpleNamespace(comm=comm))
-    value = SimpleNamespace(function_space=space, x=SimpleNamespace(array=local))
-    temperature = fields.UnknownField("T", space, value, None, None)
+    # A real P1 space exercises both the owned range and the global reduction.
+    domain = mesh.from_arrays(
+        coordinates=np.array([[0., 0.], [1., 0.], [0., 1.]]) if comm.rank == 0 else np.empty((0, 2)),
+        cells=np.array([[0, 1, 2]], dtype=np.int64) if comm.rank == 0 else np.empty((0, 3), dtype=np.int64),
+        cell_type="triangle", comm=comm,
+    )
+    temperature = fields.temperature(domain)
+    temperature.value.interpolate(lambda x: -4. + 2.*x[0])
+    owned = temperature.space.dofmap.index_map.size_local
+    assert comm.allreduce(int(owned == 0), op=MPI.SUM) == comm.size - 1
     assert temperature.max_value() == -2.
     assert temperature.max_abs() == 4.
 

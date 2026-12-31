@@ -1,0 +1,247 @@
+{
+ "schema": "agentfem-linux-replay-delta-v1",
+ "commit": "54b4ee2cd9a692d82c6f66eda00aadbc0b8d63de",
+ "wheel": "agentfem-0.6.3.dev0-cp311-cp311-linux_x86_64.whl",
+ "wheel_sha256": "7d23f4f9ce3c7d18f7c90a44d890a735dc4e574cfbb03425b1931cf39dd47372",
+ "archive_sha256": "90e7277b3651c3a7483b52026588147a6ec52e232ac7850e4f2fe1293149eed1",
+ "checked_package_files": 983,
+ "baseline": {
+  "commit": "058711e87d9ebfd36219dd77d0fbc8d957dd1d06",
+  "wheel_sha256": "a4b8852285f7d3e1953f70ffeb858a62f2d099cf8e14266d6640e221bce93bb9"
+ },
+ "environment": {
+  "platform": "Linux-6.12.76-linuxkit-x86_64-with-glibc2.41",
+  "python": "3.11.18",
+  "agentfem": "0.6.3.dev0",
+  "fenics-dolfinx": "0.11.0",
+  "scipy": "1.17.1",
+  "numpy": "2.4.6",
+  "pytest": "9.2.0",
+  "mpi4py": "4.1.2",
+  "petsc4py": "3.25.6",
+  "slepc4py": "3.25.2",
+  "isolation": "Docker linux/amd64 on arm64 Mac; installed wheel; PETSc single rank; offline build and replay.",
+  "matching_conda_packages_url_and_sha256": 233
+ },
+ "controls_scripts_identical": true,
+ "controls": {
+  "brick_modes.json": {
+   "sha256": "f7099afd3693c5206a62bba640bee05704b5a23b1813ddae463d0162a4693b39",
+   "byte_identical": true,
+   "leaves": 39,
+   "changed": 0,
+   "max_abs": 0.0
+  },
+  "mixed_patches.json": {
+   "sha256": "0ec64db92923595d870d5a51c8a2500f6eca1ca25ef7030a7952e41b26f3c6c4",
+   "byte_identical": true,
+   "leaves": 259,
+   "changed": 0,
+   "max_abs": 0.0
+  },
+  "shell_patches.json": {
+   "sha256": "a24daa104c50e1c03b38c6a2d9943ec2bb9f6d07388d3f3878bc146307becdc5",
+   "byte_identical": true,
+   "leaves": 22,
+   "changed": 0,
+   "max_abs": 0.0
+  },
+  "volume_heat.json": {
+   "sha256": "7edbc37701b4435fef5b0969677c7d935122f0dba3c09a18ed0000d2886985f5",
+   "byte_identical": true,
+   "leaves": 233,
+   "changed": 0,
+   "max_abs": 0
+  }
+ },
+ "physics": {
+  "brick_modes_theory_passed": [
+   true,
+   false,
+   false,
+   false,
+   false,
+   false
+  ],
+  "shifted_hz": {
+   "None": [
+    8.471963456547932,
+    16.516787751908904
+   ],
+   "68.0": [
+    51.02866234242267,
+    65.70212406380749
+   ]
+  },
+  "volume_heat_passed": 9,
+  "volume_heat_total": 10,
+  "volume_heat_unmet": {
+   "equ_chaleurVF2_dirneummixte": {
+    "cells": 56,
+    "points": 71,
+    "h": 0.1336306209562122,
+    "L2": 0.014195675096881672,
+    "Linf": 0.023149729375370964,
+    "correction": 8.657878937059388e-15,
+    "order": 1.3515315759127966,
+    "limit": 0.004
+   }
+  }
+ },
+ "project_sources": {
+  "15": "7ab8ac19bcc5ac2f739b2cc8ddbc2c9a4dcd6e49",
+  "16": "d09b2338da6269976ac8447db69823fff2007186"
+ },
+ "run_id": "nominalbase",
+ "checks": {
+  "completed_accepted": 14,
+  "claims_passed": 45,
+  "quantity_records": 141,
+  "artifacts": 19,
+  "artifact_array_entries": 974746,
+  "byte_identical_artifacts": 19,
+  "input_changes": [],
+  "claim_changes": [],
+  "quantity_changes": [],
+  "artifact_data_changes": []
+ },
+ "columns": [
+  "batch",
+  "case",
+  "passed_claims",
+  "quantity_records",
+  "artifacts",
+  "artifact_array_entries",
+  "byte_identical_artifacts"
+ ],
+ "cases": [
+  [
+   15,
+   "elas10",
+   1,
+   12,
+   1,
+   25920,
+   1
+  ],
+  [
+   15,
+   "elas14",
+   1,
+   2,
+   1,
+   70,
+   1
+  ],
+  [
+   15,
+   "nafems-le3",
+   2,
+   6,
+   1,
+   162,
+   1
+  ],
+  [
+   15,
+   "ortho-coq4",
+   3,
+   7,
+   1,
+   439,
+   1
+  ],
+  [
+   15,
+   "ortho-vari-coq4",
+   7,
+   7,
+   1,
+   336,
+   1
+  ],
+  [
+   15,
+   "testIC20",
+   6,
+   7,
+   1,
+   324549,
+   1
+  ],
+  [
+   16,
+   "flam2",
+   2,
+   8,
+   4,
+   1916,
+   4
+  ],
+  [
+   16,
+   "flam3",
+   3,
+   12,
+   3,
+   10896,
+   3
+  ],
+  [
+   16,
+   "formation_pasapas_4_solution",
+   4,
+   8,
+   1,
+   606,
+   1
+  ],
+  [
+   16,
+   "formation_pasapas_4_solution_bis",
+   4,
+   8,
+   1,
+   606,
+   1
+  ],
+  [
+   16,
+   "nafems-le3-ortho",
+   2,
+   6,
+   1,
+   162,
+   1
+  ],
+  [
+   16,
+   "vibr11-solid",
+   3,
+   18,
+   1,
+   273682,
+   1
+  ],
+  [
+   16,
+   "vibr11",
+   3,
+   18,
+   1,
+   150546,
+   1
+  ],
+  [
+   16,
+   "vibr14_3d",
+   4,
+   22,
+   1,
+   184856,
+   1
+  ]
+ ],
+ "scope": "Linux-to-Linux only. Case and manifest hashes, mesh/load controls, run ID and scientific input fingerprints match. Exact claims, quantities and decoded CSV/NPZ comparisons. No counterexamples, Cast3M 2026 or Windows runs inferred. The four controls are separate from the 45 project claims.",
+ "limits": "PR15 within elastic J2 branch only; LE3 local 5%; elas14 uses P2/CR, not DST."
+}

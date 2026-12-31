@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from numbers import Real
 
 import numpy as np
@@ -232,6 +232,32 @@ class ElasticFoundation:
         }
 
 
+def _fixed_plane_clearance(domain, surface):
+    """Interpolate (X_i - P)·n, not X_i, on a stationary linear geometry.
+
+    P1/Q1 geometry and the scalar part of its coordinate element have
+    identical cell-local nodes, not necessarily the same global numbering.
+    Subtracting after interpolation can turn a rigid translation into a
+    penalty force even at exact closure.
+    """
+    from dolfinx import fem
+
+    geometry = domain.geometry
+    if len(geometry.dofmaps) != 1 or geometry.cmaps[0].degree != 1:
+        return None
+    element = domain.ufl_domain().ufl_coordinate_element().sub_elements[0]
+    space = fem.functionspace(domain, element)
+    clearance = fem.Function(space, name="reference_plane_gap")
+    nodes, dofs = geometry.dofmaps[0], space.dofmap.list
+    if nodes.shape != dofs.shape:
+        raise ValueError("The coordinate and scalar reference layouts must match.")
+    position = geometry.x[:, :geometry.dim]
+    distance = (position - surface.point) @ surface.normal
+    clearance.x.array[dofs] = distance[nodes]
+    clearance.x.scatter_forward()
+    return clearance
+
+
 @dataclass(frozen=True)
 class RigidObstaclePenaltyContact:
     """Frictionless one-sided contact with one analytical rigid plane.
@@ -259,10 +285,14 @@ class RigidObstaclePenaltyContact:
     surface_point: object | None = None
     motion_factor: object | None = None
     name: str = "rigid_obstacle_contact"
+    gap_sampling: str = "pointwise"
+    _clearance: object = field(init=False, default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.location is None or not hasattr(self.location, "measure"):
             raise ValueError("Rigid obstacle contact requires a boundary region.")
+        if self.gap_sampling not in ("pointwise", "edge_average"):
+            raise ValueError("Expected pointwise or edge_average gap sampling.")
         if isinstance(self.penalty, Real) and self.penalty <= 0.0:
             raise ValueError("Contact penalty must be positive.")
         normal_shape = tuple(getattr(self.normal, "ufl_shape", ()))
@@ -287,6 +317,9 @@ class RigidObstaclePenaltyContact:
                 )
             if self.motion is not None and self.motion.dimension != dimension:
                 raise ValueError("Rigid contact motion must match the mesh dimension.")
+            if self.motion is None:
+                object.__setattr__(self, "_clearance",
+                                   _fixed_plane_clearance(self.location.domain, self.surface))
 
     @property
     def has_prescribed_motion(self) -> bool:
@@ -314,6 +347,8 @@ class RigidObstaclePenaltyContact:
     def gap(self, displacement):
         """Return the signed gap; negative values denote penetration."""
 
+        if self._clearance is not None:
+            return self._clearance + ufl.dot(displacement, self.normal)
         if self.surface is not None:
             position = ufl.SpatialCoordinate(self.location.domain)
             return ufl.dot(position + displacement - self.surface_point, self.normal)
@@ -333,8 +368,24 @@ class RigidObstaclePenaltyContact:
         penetration = self.penetration(displacement)
         return 0.5 * self.penalty * penetration * penetration
 
+    def _measure(self, displacement):
+        measure = self.location.measure
+        if self.gap_sampling == "pointwise":
+            return measure
+        # On a straight P1/Q1 edge the midpoint gives the exact mean of
+        # both gap and test trace. Take the positive part *after* averaging.
+        domain = self.location.domain.ufl_domain()
+        element = displacement.ufl_function_space().ufl_element()
+        if (domain.ufl_cell().cellname not in ("triangle", "quadrilateral")
+                or domain.geometric_dimension != 2
+                or domain.ufl_coordinate_element().embedded_superdegree != 1
+                or element.family_name != "P" or element.embedded_superdegree != 1
+                or element.discontinuous or self.surface is None):
+            raise ValueError("edge_average needs a plane and straight 2D P1/Q1 traces.")
+        return measure.reconstruct(metadata={"quadrature_degree": 1})
+
     def energy_form(self, displacement):
-        return self.energy_density(displacement) * self.location.measure
+        return self.energy_density(displacement) * self._measure(displacement)
 
     def form(self, displacement, test):
         """Return the exact first variation of the contact potential."""
@@ -342,7 +393,7 @@ class RigidObstaclePenaltyContact:
         return (
             -self.pressure(displacement)
             * ufl.dot(test, self.normal)
-            * self.location.measure
+            * self._measure(displacement)
         )
 
     def tangent(self, displacement, trial, test):
@@ -395,10 +446,11 @@ class RigidObstaclePenaltyContact:
         import dolfinx.fem.petsc as fem_petsc
         from petsc4py import PETSc
 
+        from agentfem.assembly import make_form
         from agentfem.constraints import constraint_dual
 
         test = ufl.TestFunction(solution.function_space)
-        residual = fem_petsc.assemble_vector(fem.form(self.form(solution, test)))
+        residual = fem_petsc.assemble_vector(make_form(self.form(solution, test)))
         try:
             residual.ghostUpdate(
                 addv=PETSc.InsertMode.ADD,
@@ -433,16 +485,16 @@ class RigidObstaclePenaltyContact:
         comm = solution.function_space.mesh.comm
         comm.Allreduce(local_resultant, resultant, op=MPI.SUM)
 
-        energy_local = fem.assemble_scalar(fem.form(self.energy_form(solution)))
+        energy_local = fem.assemble_scalar(make_form(self.energy_form(solution)))
         energy = float(comm.allreduce(float(energy_local), op=MPI.SUM))
         penetration = self.penetration(solution)
         penetration_l2_local = fem.assemble_scalar(
-            fem.form(penetration * penetration * self.location.measure)
+            make_form(penetration * penetration * self._measure(solution))
         )
         contact_area_local = fem.assemble_scalar(
-            fem.form(
+            make_form(
                 ufl.conditional(ufl.gt(penetration, 0.0), 1.0, 0.0)
-                * self.location.measure
+                * self._measure(solution)
             )
         )
         rigid_state = self._rigid_state()
@@ -467,7 +519,6 @@ class RigidObstaclePenaltyContact:
                 solution.x.array[:owned], dtype=float
             ).reshape((-1, components))
             force_values = values.reshape((-1, components))
-            current_positions = coordinates + displacement_values
             force_norms = np.linalg.norm(force_values, axis=1)
             global_force_scale = max(
                 float(
@@ -480,7 +531,8 @@ class RigidObstaclePenaltyContact:
             )
             active = force_norms > 256.0 * np.finfo(float).eps * global_force_scale
             projection = self.surface.project(
-                current_positions[active],
+                coordinates[active],
+                displacement=displacement_values[active],
                 motion=self.motion,
                 factor=rigid_state["factor"],
             )
@@ -518,9 +570,7 @@ class RigidObstaclePenaltyContact:
                     else float(comm.allreduce(local_maximum, op=MPI.MAX))
                 ),
             }
-            arm = current_positions - np.asarray(
-                rigid_state["reference_point"], dtype=float
-            )
+            arm = (coordinates - np.asarray(rigid_state["reference_point"])) + displacement_values
             if components == 2:
                 contact_moment = np.asarray(
                     [
@@ -600,6 +650,7 @@ class RigidObstaclePenaltyContact:
         return {
             "name": self.name,
             "kind": "rigid_obstacle_penalty_contact",
+            "gap_sampling": self.gap_sampling,
             "location": getattr(self.location, "name", None),
             "penalty": describe_value(self.penalty),
             "normal": describe_value(self.normal),
@@ -643,12 +694,14 @@ def rigid_obstacle_contact(
     surface: RigidPlaneSurface | None = None,
     motion: PrescribedRigidMotion | None = None,
     name: str = "rigid_obstacle_contact",
+    gap_sampling: str = "pointwise",
 ) -> RigidObstaclePenaltyContact:
     """Create conservative frictionless contact with one analytical plane.
 
     ``normal`` and ``initial_gap`` preserve the original fixed-plane route.
     ``surface`` makes the plane geometry explicit and may be paired with one
-    normalized prescribed rigid-body ``motion``.
+    normalized prescribed rigid-body ``motion``. On straight 2D P1/Q1 edges,
+    edge_average penalizes the negative mean gap, allowing local penetration.
     """
 
     selected = location if location is not None else on
@@ -715,6 +768,7 @@ def rigid_obstacle_contact(
         motion=motion,
         surface_point=contact_point,
         motion_factor=motion_factor,
+        gap_sampling=gap_sampling,
         name=name,
     )
 

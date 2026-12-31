@@ -73,6 +73,7 @@ class Ply:
     thickness: float
     angle_degrees: float = 0.0
     integration_points: int = 3
+    transverse_shear: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         if not str(self.name).strip():
@@ -83,6 +84,11 @@ class Ply:
             raise ValueError("Ply.angle_degrees must be finite.")
         if int(self.integration_points) < 1:
             raise ValueError("Ply.integration_points must be at least one.")
+        if self.transverse_shear is not None:
+            moduli = np.asarray(self.transverse_shear, dtype=float)
+            if moduli.shape != (2,) or not np.isfinite(moduli).all() or np.any(moduli <= 0):
+                raise ValueError("Ply transverse_shear needs positive finite (G13, G23).")
+            object.__setattr__(self, "transverse_shear", tuple(map(float, moduli)))
         stiffness = np.asarray(getattr(self.material, "stiffness_voigt", ()))
         if stiffness.shape != (3, 3):
             raise TypeError(
@@ -99,6 +105,8 @@ class Ply:
     def as_dict(self) -> dict[str, object]:
         return {
             "kind": "composite_ply",
+            **({"transverse_shear": list(self.transverse_shear)}
+               if self.transverse_shear is not None else {}),
             "name": self.name,
             "material": getattr(self.material, "name", type(self.material).__name__),
             "thickness": float(self.thickness),
@@ -218,6 +226,25 @@ class LaminateSection:
             D += qbar * (upper**3 - lower**3) / 3.0
         return A, B, D
 
+    def shear_stiffness(self, correction=5/6) -> np.ndarray:
+        """First-order shear resultant per engineering shear in section axes.
+
+        Integrate a common shear strain through the plies. This approximation
+        does not resolve interlaminar stress or fit a sandwich correction.
+        """
+        correction = float(correction)
+        if not np.isfinite(correction) or correction <= 0:
+            raise ValueError("Use a finite positive shear correction.")
+        matrix = np.zeros((2, 2))
+        for layer in self.plies:
+            if layer.transverse_shear is None:
+                raise ValueError(f"Specify transverse_shear=(G13, G23) for ply {layer.name}.")
+            angle = np.deg2rad(layer.angle_degrees)
+            c, s = np.cos(angle), np.sin(angle)
+            R = np.array([[c, -s], [s, c]])
+            matrix += layer.thickness * (R @ np.diag(layer.transverse_shear) @ R.T)
+        return correction * matrix
+
     def section_points(self) -> tuple[SectionPoint, ...]:
         """Return Gauss points with stable ply-local identities."""
 
@@ -283,14 +310,16 @@ def ply(
     angle: float = 0.0,
     name: str = "ply",
     integration_points: int = 3,
+    transverse_shear: tuple[float, float] | None = None,
 ) -> Ply:
-    """Create one ply; ``angle`` follows the industry-standard degree convention."""
+    """Create a ply with angle in degrees and optional local moduli (G13, G23)."""
 
     return Ply(
         name=name,
         material=material,
         thickness=thickness,
         angle_degrees=angle,
+        transverse_shear=transverse_shear,
         integration_points=integration_points,
     )
 

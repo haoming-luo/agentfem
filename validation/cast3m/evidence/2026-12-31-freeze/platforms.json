@@ -1,0 +1,283 @@
+{
+  "revision": "6153f7207a09f0a17ba3498d5b35c8ac74f4337e",
+  "windows_run": 52899298182,
+  "targeted_linux_run": 52899303684,
+  "windows_artifacts": [
+    {
+      "name": "conda-evidence-tuna",
+      "id": 18303261695,
+      "digest": "sha256:b4a104d1724ada10a122b3db88520c24c1817a0f70985edb7be21ebcaf133159"
+    },
+    {
+      "name": "conda-evidence-conda-forge",
+      "id": 18302992002,
+      "digest": "sha256:6f2969aa698a622b24660fa2f7937befd63d44c41b74740cf44821da69bc9203"
+    },
+    {
+      "name": "native-conda-channel",
+      "id": 18302929307,
+      "digest": "sha256:ca24e014d92106184f496b66d18df940a776817421c60874d7f29765c7f47bbe"
+    }
+  ],
+  "standard_installs": [
+    {
+      "install_seconds": 80.129896,
+      "solver_ready": true,
+      "forms": 673,
+      "doctor_seconds": 1.5650306999999999,
+      "version": "0.6.3.dev0",
+      "kernel_bytes": 17921536,
+      "powershell": "5.1.26100.34029",
+      "packages": 246,
+      "modules": 85,
+      "channel": "conda-forge",
+      "clean_host": false,
+      "candidate": true
+    },
+    {
+      "solver_ready": true,
+      "packages": 246,
+      "channel": "tuna",
+      "install_seconds": 79.7192119,
+      "kernel_bytes": 17921536,
+      "candidate": true,
+      "doctor_seconds": 1.0961933,
+      "powershell": "7.6.11",
+      "forms": 673,
+      "modules": 85,
+      "clean_host": false,
+      "version": "0.6.3.dev0"
+    }
+  ],
+  "windows_template_sha256": {
+    "dynamic-results": "ac1404f1e2ba3c54b596f4b4fe37cd6a8d99ad00550f07fd0b4ca6692ed670af",
+    "heat-campaign": "5e645689d72fb38832fe8be454b8907b91c225e726281bb6d3f2a10a8b015cb6",
+    "nonlinear-results": "b8a49941b5c3bea236e245f36cf3519693af7e2f777ee8306057e18b0ef94a86",
+    "static-results": "55891bc5412f8adc69cf904fe174ea96a7f99e2e65e0902836dfe52e7803697b",
+    "static-solid": "b8731d507894bef416d4284ca6b6f08eafff9ebdf36564e841cf845f376a3c36",
+    "steady-heat": "1d14acfd07a8581320be6dc32d6e78a936a0a51f40462ad713c3f9428c2fc43e",
+    "structural-dynamics": "2a552b7087df0760a120b3acfa6a2d88b6ca99d47ebf16644a1de366f8a42527"
+  },
+  "platforms": {
+    "macOS": {
+      "report_sha256": {
+        "brick_modes": "af4828829ec405fb76888cff87de444e2030e53b9ab0ddd3f85c9b6b340c2ee2",
+        "mixed_patches": "ddecae6d27c413fb7a27f5e0a2b11065ff9102e9f94357ddf8e6ed0e710fa538",
+        "volume_heat": "033daa526a5387f551c61e3565a901f078e53a11389668ac15e7e6e0f87284ad",
+        "shell_patches": "f1c8d3157fea0e22c8a14297ce3aad34e0abd676ec875ff56fa92f715ddff69a",
+        "motion_geometry": "a53cc6a27f8eeeb9179d05edb4b01eb77fc05fee0b2f852c34021ffe638eb6b1"
+      },
+      "series_frames": 36,
+      "interface_nodes": 6,
+      "rejected": [
+        "velocity_only",
+        "velocity_as_U"
+      ],
+      "residual": 8.13182488790816e-12,
+      "selected_hz": [
+        8.471963456199118,
+        16.51678775193698,
+        51.02866234233915,
+        65.70212406381432,
+        130.48851792463284,
+        135.24008891158172
+      ],
+      "modal_checks": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "temperature_and_watts": {
+        "convection": [
+          100.11439335828352,
+          4494.718999938614
+        ],
+        "flux": [
+          11.20294726309201,
+          60.0000000000009
+        ],
+        "source": [
+          10.258992740537726,
+          17.250000000000483
+        ]
+      },
+      "mean_pressure_Pa": [
+        -85751.2594385801,
+        241180.87414714677
+      ],
+      "shell_follower": [
+        6.884588300286668,
+        6.880604904351928
+      ],
+      "reconstructed_miss": 1.3515315759130564
+    },
+    "Linux": {
+      "report_sha256": {
+        "brick_modes": "f7099afd3693c5206a62bba640bee05704b5a23b1813ddae463d0162a4693b39",
+        "mixed_patches": "0ec64db92923595d870d5a51c8a2500f6eca1ca25ef7030a7952e41b26f3c6c4",
+        "volume_heat": "7edbc37701b4435fef5b0969677c7d935122f0dba3c09a18ed0000d2886985f5",
+        "shell_patches": "a24daa104c50e1c03b38c6a2d9943ec2bb9f6d07388d3f3878bc146307becdc5",
+        "motion_geometry": "a53cc6a27f8eeeb9179d05edb4b01eb77fc05fee0b2f852c34021ffe638eb6b1"
+      },
+      "series_frames": 36,
+      "interface_nodes": 6,
+      "rejected": [
+        "velocity_only",
+        "velocity_as_U"
+      ],
+      "residual": 1.1766402916482347e-11,
+      "selected_hz": [
+        8.471963456735887,
+        16.51678775193698,
+        51.02866234247283,
+        65.70212406381432,
+        130.48851792458927,
+        135.2400889115397
+      ],
+      "modal_checks": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "temperature_and_watts": {
+        "convection": [
+          100.1143933582834,
+          4494.7189999386055
+        ],
+        "flux": [
+          11.202947263091984,
+          59.99999999999875
+        ],
+        "source": [
+          10.258992740537703,
+          17.249999999999204
+        ]
+      },
+      "mean_pressure_Pa": [
+        -85751.25943858078,
+        241180.8741471838
+      ],
+      "shell_follower": [
+        6.884588300281594,
+        6.880604904387315
+      ],
+      "reconstructed_miss": 1.3515315759127966
+    },
+    "windows_conda": {
+      "report_sha256": {
+        "brick_modes": "8048c5bd217ce7e88be0d18f54840ace80fc6194ffbdf85e3b4c67e1a450932a",
+        "mixed_patches": "8470984f679f26789718602abe7fbd9a306a1e89097d75e12fb4bc5e7f813357",
+        "volume_heat": "ff9734aa5e0e330b486e545e35df6eb223726f2810371747f462b1f32a7c0f86",
+        "shell_patches": "bb68b677dd333b8531766d695d45735e1ea4a865bcd4a41eda82a2cee5ea3308",
+        "motion_geometry": "f16b1b20b39bd00d10a634a6d4f1af13fce1c95d0c7ef250f700e20c8fca170f"
+      },
+      "series_frames": 36,
+      "interface_nodes": 6,
+      "rejected": [
+        "velocity_only",
+        "velocity_as_U"
+      ],
+      "residual": 9.212496081617849e-12,
+      "selected_hz": [
+        8.471963456199118,
+        16.516787751661656,
+        51.02866234233915,
+        65.7021240637105,
+        130.48851792458927,
+        135.2400889115397
+      ],
+      "modal_checks": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "temperature_and_watts": {
+        "convection": [
+          100.11439335828342,
+          4494.71899993861
+        ],
+        "flux": [
+          11.202947263091986,
+          59.999999999999375
+        ],
+        "source": [
+          10.25899274053771,
+          17.25000000000057
+        ]
+      },
+      "mean_pressure_Pa": [
+        -85751.25943857964,
+        241180.87414750934
+      ],
+      "shell_follower": [
+        6.884588300322791,
+        6.880604904355087
+      ],
+      "reconstructed_miss": 1.3515315759129656
+    },
+    "windows_tuna": {
+      "report_sha256": {
+        "brick_modes": "8048c5bd217ce7e88be0d18f54840ace80fc6194ffbdf85e3b4c67e1a450932a",
+        "mixed_patches": "8470984f679f26789718602abe7fbd9a306a1e89097d75e12fb4bc5e7f813357",
+        "volume_heat": "ff9734aa5e0e330b486e545e35df6eb223726f2810371747f462b1f32a7c0f86",
+        "shell_patches": "bb68b677dd333b8531766d695d45735e1ea4a865bcd4a41eda82a2cee5ea3308",
+        "motion_geometry": "f16b1b20b39bd00d10a634a6d4f1af13fce1c95d0c7ef250f700e20c8fca170f"
+      },
+      "series_frames": 36,
+      "interface_nodes": 6,
+      "rejected": [
+        "velocity_only",
+        "velocity_as_U"
+      ],
+      "residual": 9.212496081617849e-12,
+      "selected_hz": [
+        8.471963456199118,
+        16.516787751661656,
+        51.02866234233915,
+        65.7021240637105,
+        130.48851792458927,
+        135.2400889115397
+      ],
+      "modal_checks": [
+        true,
+        false,
+        false,
+        false,
+        false,
+        false
+      ],
+      "temperature_and_watts": {
+        "convection": [
+          100.11439335828342,
+          4494.71899993861
+        ],
+        "flux": [
+          11.202947263091986,
+          59.999999999999375
+        ],
+        "source": [
+          10.25899274053771,
+          17.25000000000057
+        ]
+      },
+      "mean_pressure_Pa": [
+        -85751.25943857964,
+        241180.87414750934
+      ],
+      "shell_follower": [
+        6.884588300322791,
+        6.880604904355087
+      ],
+      "reconstructed_miss": 1.3515315759129656
+    }
+  }
+}

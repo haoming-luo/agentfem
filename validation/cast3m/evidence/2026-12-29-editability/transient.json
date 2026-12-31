@@ -1,0 +1,64 @@
+{
+  "scope": "Installed dy_devo8, alternating warm-cache command, 1 thread, same reviewed case on both wheels.",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "case_sha256": "fb1dc27235af27cd48bbbb052df127f5b11c7b4042a464684d05804b282d4e6d",
+  "before_wheel_sha256": "2db47561bd5771bfd8fe3f5da6ea0621b4493f9b4f20c6beaab8b45f05593098",
+  "after_wheel_sha256": "177adf99d597be0c6f8793078c96e7ccf0d234eb400b9be69e326a093ea456eb",
+  "matching_assets": {
+    "circle.csv": "c122bc3297d30db381042ad7a1f5ab18acbea5c3ddfa90324b7d5dcb87111d1c",
+    "contact_audit.csv": "57fd9fe70b2775f499528185c00cd4d5850c8c608db5f838f0e652e9787e5344",
+    "implicit.csv": "428a26e476efd45942cd2a5a9046f9e05d91b64c5c44660de197943b119ad99f",
+    "method_and_step.csv": "794c1b97d8ed10114e12af886b236b373ff150adfe21032dbdb5ca15027fe237",
+    "polygon.csv": "b221e857cf48f4f64f6abf2bfcebdcf9b7b3f7baaf54460a168a92c0f7db06b1"
+  },
+  "trace_arrays": 42,
+  "trace_numbers": 120077,
+  "medians": {
+    "before": 99.97244183300063,
+    "after": 1.6398259160341695
+  },
+  "order": [
+    {
+      "run": "measure-after-1",
+      "label": "after",
+      "seconds": 1.6834386250702664,
+      "checks": 7,
+      "result_sha": "63bd26652b2eab8deee37d765cbef08be624d70c7f2be85fb0a74777755bb963"
+    },
+    {
+      "run": "measure-before-1",
+      "label": "before",
+      "seconds": 100.52381966705434,
+      "checks": 7,
+      "result_sha": "8a22d080d20dc581aabde9c1fd23472f1d53db349a24ac71c9c80219e020ca7b"
+    },
+    {
+      "run": "measure-before-2",
+      "label": "before",
+      "seconds": 99.97244183300063,
+      "checks": 7,
+      "result_sha": "3832a266e013dc374e3a6001ce1accaa69d5792c2c1a440c92bdcc18c207c929"
+    },
+    {
+      "run": "measure-after-2",
+      "label": "after",
+      "seconds": 1.6253258330980316,
+      "checks": 7,
+      "result_sha": "283fa7a79409fff06ff2fc496bc6eec6d7c26ebee285d3bffc34652d150c4b19"
+    },
+    {
+      "run": "measure-after-3",
+      "label": "after",
+      "seconds": 1.6398259160341695,
+      "checks": 7,
+      "result_sha": "c681098ac3853c6f7c610f34c7a174e1f7d3e93d4162bfbefad9025db27994bd"
+    },
+    {
+      "run": "measure-before-3",
+      "label": "before",
+      "seconds": 98.09120041597635,
+      "checks": 7,
+      "result_sha": "409ad45914a1d2f5acccc29156895a20ff62a319f2c04b2521e29edf6b1eafa5"
+    }
+  ]
+}

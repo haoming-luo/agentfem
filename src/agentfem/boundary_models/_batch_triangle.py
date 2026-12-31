@@ -77,12 +77,16 @@ def _pairs(x, tri, rows, facets):
 
 def _join(batches):
     """Keep the original point order and the per-point search counters."""
+    if len(batches) == 1:
+        return batches[0]
     from itertools import chain
     from dataclasses import fields
     from .search import _TriangleCandidateBatch
 
     def collect(name):
         parts = [getattr(batch, name) for batch in batches]
+        if any(part is None for part in parts):
+            return None
         return tuple(chain.from_iterable(parts)) if isinstance(parts[0], tuple) else np.concatenate(parts)
 
     return _TriangleCandidateBatch(**{f.name: collect(f.name) for f in fields(_TriangleCandidateBatch)})
@@ -144,10 +148,18 @@ def _compact(groups):
 
 
 def _combine(groups):
-    start = groups[0][0]
-    return (start, groups[-1][1],
-            np.concatenate([rows + (offset-start) for offset, _, rows, _ in groups]),
-            np.concatenate([facets for _, _, _, facets in groups]))
+    start, stop = groups[0][0], groups[-1][1]
+    rows = np.concatenate([rows + (offset-start) for offset, _, rows, _ in groups])
+    facets = np.concatenate([facets for _, _, _, facets in groups])
+    # The native tree walks whole points in order. The breadth-first tree
+    # interleaves points: preserve its original per-point seam ordering.
+    if np.any(rows[1:] < rows[:-1]):
+        facets = facets[np.argsort(rows, kind="stable")]
+    counts = np.bincount(rows, minlength=stop-start)
+    offsets = np.empty(len(counts)+1, dtype=np.int64)
+    offsets[0] = 0
+    np.cumsum(counts, out=offsets[1:])
+    return start, stop, offsets, facets, tuple(counts.tolist())
 
 
 class FeatureSearch:
@@ -196,9 +208,8 @@ class FeatureSearch:
             reference, groups = self._window
             if reference.shape == x.shape and np.all(np.linalg.norm(x-reference, axis=1) <= self._radius):
                 self._counts["cached_queries"] += 1
-                return _join([self._project(x[start:stop], rows, facets,
-                                            np.zeros(stop-start, dtype=int), leave_rim)
-                              for start, stop, rows, facets in groups])
+                return _join([self._cached(x[start:stop], offsets, facets, counts, leave_rim)
+                              for start, stop, offsets, facets, counts in groups])
         self._window = None
         groups = [] if self._radius else None
         result = self._search(x, leave_rim, groups, 0)
@@ -206,6 +217,35 @@ class FeatureSearch:
             self._window = x.copy(), list(_compact(groups))
             self._counts["window_builds"] += 1
         return result
+
+    def _cached(self, x, offsets, facets, counts, leave_rim):
+        """Reuse candidate indices and counts, never a previous projection."""
+        kernel = _paired_kernel()
+        if kernel and x.dtype == np.float64 and x.flags.c_contiguous and x.flags.aligned:
+            from .. import _hex_native
+
+            project = getattr(_hex_native, "_triangle_window", None)
+            if project is not None:
+                s = self.tree.surface
+                tol = s.ambiguity_tolerance
+                data = project(x, self.tree._triangle_points, offsets, facets, s.facet_ids,
+                               kernel[1], tol**2, (tol/2)**2)
+                if data is not None:
+                    self._counts["peak_batch_pairs"] = max(self._counts["peak_batch_pairs"], len(facets))
+                    n = len(x)
+                    slots = np.frombuffer(data, dtype=np.int64, offset=56*n)
+                    return _TriangleCandidateBatch(
+                        np.frombuffer(data, count=3*n).reshape(n, 3),
+                        s.facet_normals[slots],
+                        np.frombuffer(data, count=n, offset=48*n),
+                        np.ones(n, bool), np.zeros(n, bool), s.facet_ids[slots],
+                        np.frombuffer(data, count=3*n, offset=24*n).reshape(n, 3),
+                        (0,) * n, counts, slots,
+                    )
+        # Retain topology-aware ambiguity, seam and rim policy on all ties
+        # between distinct points, and the original portable arithmetic.
+        rows = np.repeat(np.arange(len(x), dtype=np.int64), np.diff(offsets))
+        return self._project(x, rows, facets, np.zeros(len(x), dtype=int), leave_rim)
 
     def _bounded_search(self, x, witness, limit, leave_rim, groups, start):
         """Walk the existing BVH, flush only whole rows within the pair budget."""
@@ -324,9 +364,10 @@ class FeatureSearch:
                 rim |= (boundary.sum(axis=1) == 2) & self.rim_vertices[vertices]
                 interior = np.bincount(rows[tied][~rim], minlength=count)
                 ambiguous &= interior > 0
+        slots = facets[selected]
         return _TriangleCandidateBatch(
             closest[selected],
-            s.facet_normals[facets[selected]],
+            s.facet_normals[slots],
             d2[selected],
             np.ones(count, bool),
             ambiguous,
@@ -334,4 +375,5 @@ class FeatureSearch:
             bary[selected],
             tuple(visited),
             tuple(np.bincount(rows, minlength=count)),
+            slots,
         )

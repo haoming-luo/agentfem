@@ -5,7 +5,36 @@ It should not implement a second mesh engine, state manager or solver. Small
 functions that express a physical map, loading history or observable are useful;
 replacing the whole case with one opaque call is not the objective.
 
+For nodal bricks, shell inertia, modal interval selection and contact/crack
+observables, see [solid and trace sampling](solid_modal_sampling.md).
+
+## Five checks before adding a public API
+
+| Decision | Evidence required before recommending the interface |
+| --- | --- |
+| Does it have value outside this deck? | Solve a second physical configuration. A renamed copy or just changing a tolerance does not count. |
+| Can an engineer change the problem without editing the solver? | Vary the support, load, material or geometry at the call site. Predict a signed change or an invariant; test a rejected combination. |
+| Can a reader reconstruct the physics? | The project identifies active fields, idealizations, signs, attachments, units and independent targets. Keep the reference separate from the solver. |
+| What existing operations already do the work? | Name the operations reused and the missing operation. A different deck number, output file or set of constants is not an API gap. |
+| Can a new agent use the same operation elsewhere? | Discover it in the installed package. Have a fresh reader predict and edit an unseen case, reopen the named result and detect a converged wrong model. |
+
+For example, the [annular pressure model](flow_and_release.md#acoustic-harmonics-and-compliant-walls)
+combines the existing Fourier pressure forms, shell section, static condensation
+and modal solve. The model specifies which wall moves, where springs connect
+and which rotations are fixed. A single compliant wall with a radial support
+also has an independent pressure-work check. Do not add a solver for each layout.
+
+Run `python -m validation.cast3m.audit_library SITE/benchmarks --distribution`
+and the case checks in `validation/cast3m/README.md` for source review.
+Never infer generality from a use count. Repeated equations, independent
+references and standalone downloads can share text without sharing policy.
+CI can reject mechanical violations; keep the physical decisions and test
+results in the review record.
+
 ## Review a new case or a migration
+
+Use the [case writing guide and review card](../guide/case_writing.md) to score
+readability and record the evidence separately from numerical acceptance.
 
 A reader should be able to change the material, move a support, change the
 loading path and identify the measured quantity without opening solver code.
@@ -74,6 +103,119 @@ could be confused. Prefer an existing named selector, field or option to a new
 alias. Keep small functions that express a physical decision. No single
 benchmark switch should choose the solver, constants and answer together.
 A line count is a review signal, never an acceptance criterion.
+
+### Read a project in engineering order
+
+A reviewer should be able to sketch the domain and predict the sign of a
+reaction before running the file. Locate these decisions in the project:
+
+1. **Region and discretization.** Use `mesh.polyline` for an ordered open
+   member; use explicit connectivity for a branch or a seam. In
+   `mesh.graded_axis`, state the spans, divisions and which ends to refine.
+   Do not replace duplicated crack faces with one coordinate-based node.
+2. **Control and history.** For a small end rotation on an edge centred
+   at y = 0, `model.prescribe(u, on=end, component="x", profile=lambda x: theta * x[1])`
+   leaves the transverse component free. Positive theta here prescribes
+   positive axial displacement above the centre. The profile takes
+   coordinates shaped (dimension, owned nodes); the step supplies the
+   loading fraction. A callable `value` is a time history, not this profile.
+   A total axial force times the first nodal displacement is not the work
+   of a nonuniform displacement.
+3. **Measurement.** `X, U = results.nodal_values(u)` returns corresponding
+   owned rows, not global node IDs. `basis.nodal_values(field)` selects the
+   corresponding full serial modal rows. For integration points use
+   `Xg, S = results.sample_quadrature(stress, degree=2, flat=True)` with
+   the actual model's rule. `results.stress_components(S, "XX", "XY")`
+   extracts tensor shear, not doubled engineering shear. State any stress
+   transformation explicitly; never label smoothed values as raw ones.
+4. **Evidence.** Store the measurement once. Use
+   `result.check_quantity("force", expected=F0, absolute_tolerance=tol, reference=source)`
+   for a named value, or a direct verification claim for a different
+   comparison. Keep the independent reference and its range of validity
+   in view. Check that a conditional gate actually sampled the intended
+   regime. Use `result.add_table` for one writer and finite numeric columns;
+   retain a labelled writer for text and collective output for distributed fields.
+
+For example, a prescribed travel of 0.101 over a 0.100 clearance compresses
+the block by only 0.001 before penalty compliance. Increasing **travel** by
+1% predicts 2.01 times the reaction in the linear contact regime, not a 1%
+increase. Keep the nominal target fixed for that perturbation. A converged
+run must still fail the nominal comparison. This is an independent test of
+the active load path, not permission to rescale the reference.
+
+### Model choices belong in the case; reusable operators belong in the library
+
+A reader should be able to change a support, a load or an observation by
+reading the project entry point. Keep the experiment visible: dimensions,
+units, material path, physical clock, independent runs, observations and
+acceptance criteria. A material routine can live elsewhere; do not hide
+which branch is active, what it cannot handle, or which state is committed.
+Run an off-reference input once: a converged solve may legitimately fail
+the original verification.
+
+* Choose the discretization explicitly. `mesh.mapped_grid` exposes the
+  triangle diagonal; `mesh.quarter_cylinder_grid` and `mesh.split_rectangle`
+  construct topology, not boundary conditions. For line shells specify
+  `traction` or `pressure` with `outward_from`; `on` restricts the loaded
+  cell region. The latter pressure is a dead load.
+* `results.sample_cell_points` uses reference coordinates, returning local
+  values in the requested order. At a physical vertex use
+  `results.sample_cell_vertices(expr, at=x, cells=side, expected_cells=1)`.
+  Multiple traces require a side or an explicit reduction. A mean is an
+  unweighted corner average, not a continuous projection.
+* Use `dynamics.nodal_projection` for exact nodal relations,
+  `dynamics.at_station` for an accepted time, and `dynamics.rigid_displacement`
+  to visualize an already computed rigid pose. None supplies a time integrator.
+  `dynamics.projected_buckling` reports residuals on a supplied serial Ritz
+  subspace, not convergence of a full-space buckling solution.
+* `fracture.dolfinx_opening_samples` reads one lip with explicit symmetry.
+  `fracture.dolfinx_membrane_j_integrals` applies to flat uncoupled elastic
+  membrane response. `fracture.laminate_energy_profile` reports energy at
+  section points and its weighted mean; these are not independent local J values.
+
+### Preload, release and reduced histories
+
+* Declare a straight beam's reference frame, active components and elastic
+  rigidities in the application. `operators.PlanarBeam` uses a serial P1
+  six-component field. Its total option evaluates a chord energy (principal
+  angle); incremental kinematics carry accepted local strains. In-plane
+  translations and rotation about the normal are the only active motions.
+  Constrain the others. Use `rod.internal - rod.pressure_work(...)` in the
+  existing residual factory. A centered end patch supplies no plate stiffness
+  or eccentric moment. The rigid normal rotates at constant area. Incremental
+  transport is opt-in: a start-frame linear update grows area under finite
+  rotations. Compare time steps; do not interpret this drift as true strain.
+* `equilibrium.solve_ramp(start=..., target=..., subdivisions=..., set_load=...)`
+  uses Newton trial solutions as guesses within one physical increment.
+  The setter must assign the absolute load and imposed values, never commit
+  state. On failure it is called again with the starting factor. A converged
+  nonlinear equilibrium need not follow the same branch as another predictor.
+  Check the preload rotation and reaction before removing supports.
+* With `operators.euler_bernoulli_mass_operator(planar_configuration=rod.previous, ...)`
+  the frame and length follow the previous accepted chord. Densities are
+  per current length. Hold coefficients fixed during a Newmark increment;
+  advance with `run(until_step=i)`, then `rod.commit()` on success. State
+  transfer is in memory. Do not infer disk restart or momentum conservation
+  for changing mass.
+* For diagonal generalized dynamics, `fu_de_vogelaere` and
+  `newmark_link_release` are explicit method choices with restricted elastic
+  stops. `time.radial_impact.RadialStop` instead describes translating
+  circular or faceted walls; orientation and impulse variants are not defaults.
+  Check the contact force, loss of contact and re-entry, not just final travel.
+* Use `studies.transient_heat_transfer(dimension=2, assumption="axisymmetric")`
+  for a revolved meridian with constant heat properties. The model applies
+  the radial measure. Pass the support returned by `prescribed_temperature`
+  to `results.heat_reaction_history` to include storage at accepted increments.
+  The earlier `results.thermal` boundary selector must match one entire,
+  nonoverlapping support. It reads the same residual.
+* `mechanics.axial_patch.axial_patch_modes` condenses uniform elastic tests;
+  `constitutive.viscoplastic_paths` supplies separate uniaxial and hydrostatic
+  histories, not general multiaxial return maps. In a lateral traction-free
+  cycle state whether equilibrium holds continuously or at each step end.
+  For plane sections, `mechanics.fiber_section.FiberSection` accepts grouped
+  uniaxial laws and explicit fiber areas. Trial states are returned, not
+  committed. `constitutive.concrete_envelope.ConcreteEnvelope` is a monotone
+  envelope with degraded unloading, not a general cyclic damage model.
 
 ### Ownership and compatibility
 

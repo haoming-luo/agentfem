@@ -26,17 +26,19 @@ class AcceptedFields:
     def shell_series(cls, result, path, *, length_unit, section_fields=None):
         """Attach one closed shell series, including per-layer recovery metadata.
 
-        The caller writes the starting state explicitly. Only equivalent
-        plastic strain is assigned a dimensionless unit automatically.
+        The caller writes the starting state explicitly. Equivalent plastic
+        strain and the current J2 norm both receive dimensionless units.
         """
         from .output import UnifiedXDMFTimeSeries
 
         with UnifiedXDMFTimeSeries(path, primary_name="U", primary_semantic_name="Displacement") as writer:
             frames = cls(writer.write_fields, section_fields=section_fields)
             yield frames
-        units = {"U": length_unit, "UMAG": length_unit, "UR_CELL": "rad"}
+        # A director is not a cell rotation. Only label quantities the provider wrote.
+        known = {"U": length_unit, "UMAG": length_unit, "UR_CELL": "rad"}
+        units = {name: known[name] for name, _, _ in writer._saved_fields() if name in known}
         units.update({name: "1" for name, info in frames.processing.items()
-                      if info.get("variable") == "equivalent_plastic_strain"})
+                      if info.get("variable") in {"equivalent_plastic_strain", "plastic_strain_J2_norm"}})
         writer.attach_to(result, units=units, processing=frames.processing)
         for checkpoint in frames.checkpoints:
             result.add_checkpoint(checkpoint)

@@ -35,7 +35,8 @@ def _exact_williams_quadrature_fields(domain, field, *, degree):
     return stress.function, gradient.function
 
 
-def test_dolfinx_adapter_recovers_exact_quadrature_williams_field():
+@pytest.mark.parametrize("weight", ("linear", "smoothstep"))
+def test_dolfinx_adapter_recovers_exact_quadrature_williams_field(weight):
     domain = mesh.rectangle(
         (-0.6, -0.6),
         (0.6, 0.6),
@@ -63,6 +64,7 @@ def test_dolfinx_adapter_recovers_exact_quadrature_williams_field():
         material=material,
         integration_radii=(0.18, 0.26, 0.34),
         quadrature_degree=6,
+        weight=weight,
         relative_path_tolerance=0.025,
     )
 

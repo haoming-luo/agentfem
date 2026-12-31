@@ -27,8 +27,10 @@ def test_field_reductions_defer_gc_only_inside_mpi(initially_enabled):
         return value
 
     mesh = SimpleNamespace(comm=SimpleNamespace(allreduce=reduce))
-    space = SimpleNamespace(mesh=mesh)
-    value = SimpleNamespace(function_space=space, x=SimpleNamespace(array=np.array([-4., -2.])))
+    dofmap = SimpleNamespace(index_map=SimpleNamespace(size_local=2), index_map_bs=1)
+    space = SimpleNamespace(mesh=mesh, component=lambda: (), dofmap=dofmap)
+    # The positive ghost must not contribute to either rank-local maximum.
+    value = SimpleNamespace(function_space=space, x=SimpleNamespace(array=np.array([-4., -2., 99.])))
     field = UnknownField("T", space, value, None, None)
     before = gc.isenabled()
     try:

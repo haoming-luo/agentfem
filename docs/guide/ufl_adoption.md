@@ -110,6 +110,85 @@ For a lagged Burgers term, preserve the original lagging/time choice and use
 For a nonlinear Burgers residual use the current unknown in the original
 formulation. These are distinct numerical schemes, not interchangeable aliases.
 
+### Reuse coupled mechanics and material state
+
+For a saturated solid, choose a small-strain solid Study (plane strain,
+axisymmetric or 3D) and a displacement/pressure pair. Supply **changes**
+from uniform equilibrium. Positive pore pressure reduces total tensile stress.
+For example, given the domain, Study, displacement constraints, drained
+pressure boundary and mechanical load:
+
+```python
+pair = fields.mixed_unknown(domain, degrees={"U": 2, "P": 1}, vectors=("U",))
+medium = operators.Biot(pair, study=study, young=E, poisson=nu,
+                        biot_modulus=M, coefficient=alpha)
+K, F = medium.consolidation(dt=dt, mobility=permeability / viscosity,
+                            theta=1., loads=load)
+problem = problems.linear_system(K, F, unknown=pair, constraints=bcs)
+for _ in range(count):
+    with medium.increment():
+        result = problem.solve_result()
+```
+
+Build the constraints on this pair. Rebuild K and F when changing dt.
+The drained path is isothermal and elastic with zero natural flux.
+For sealed loading use a separate medium and its `undrained` residual,
+optionally with a prescribed temperature change and
+`constitutive.IsochoricDruckerPrager` (no dilation, hardening or apex).
+Use ordinary nonlinear equilibrium; raise on a rejected solve inside
+the increment. The context restores the primary fields on failure;
+the caller controls prescribed inputs. These are serial PETSc forms.
+`results.extrapolate_element_nodes(..., degree=2)` supports a 3 by 3
+Gauss grid on quadrilaterals. Average nodes only within continuous regions.
+
+For a serial physical-time small-strain user material, keep `model.step`
+with `duration`, `time_unit` and optional `material_points`. Axisymmetry
+uses a full 3D law in the (r, theta, z) basis with full-revolution loads
+and reactions. Use only laws preserving meridional symmetry. A planar
+provider declares the matching kinematics and tangent. For reflection
+symmetry, `constitutive.SmallStrainPlaneStress` wraps a 3D update with
+a declared `PlaneStressReduction` policy. Read `EPS_NORMAL` for the
+condensed strain; E is the kinematic strain. The explicit embedded
+normal option requires a constrained 3D mesh, not shell kinematics.
+Use `elements.quad8_displacement_element()` for a vector serendipity
+field on quadrilateral geometry.
+
+`constitutive.FixedPlaneTension` is local tensile softening along a
+given unit normal. Its failure strain is mesh dependent. It excludes
+closure, propagation and post-rupture mechanics.
+`constitutive.PressureScaledVoceJ2` uses shear-normalized initial and
+saturation strengths and initial hardening slope, with optional
+pressure-dependent modulus scaling. It has no thermal or rate terms.
+
+### Reduced dynamics and verification
+
+Use `dynamics.generalized_response` for independent inertias and optional
+diagonal springs, with fixed contact directions from `dynamics.UnilateralStop`.
+Supply a force callable in absolute time. A sequence of segment lengths
+in `steps` retains velocity, friction and permanent set across segments.
+Choose the explicit increment for the contacting system, not just the
+free frequencies. This is not a geometric contact search or disk restart.
+For a linear structure, `dynamics.project_modal_load` selects a band in
+Hz and projects an assembled spatial load onto mass-normalized modes.
+Use `boundary_models.TabulatedRotationalHinge` for one monotone support
+envelope; unloading needs a cyclic law.
+
+For automated runs use `agentfem run --require-verified --json`.
+Use `--require-claim temperature --require-claim flux` when both observations
+are required. Each name must match one scientific claim. This implies
+`--require-verified`: a paused or failed result, missing run identity, duplicate
+claim names or an incomplete or modified seal cannot pass. Use a fresh run
+ID and output directory for each attempt; strict runs reject existing results
+before executing the case (`AFM-RUN-REUSED`). A missing heat
+load may leave the temperature inside tolerance; check the signed heat flow
+independently. For a published strict error limit, use
+`VerificationClaim.compare(..., strict=True)`; the default includes equality.
+A completed calculation with a failed or absent scientific assessment
+returns 3 and reports `verification_gate.code = AFM-RUN-UNVERIFIED`.
+The saved execution status remains separate. Compare the accepted
+trajectory or activation of a named state as well as the final value:
+different loading paths can end at the same stress.
+
 ## Mesh input
 
 ```python

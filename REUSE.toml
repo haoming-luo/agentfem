@@ -33,6 +33,8 @@ path = [
   "src/**",
   "tests/**",
   "tools/**",
+  # Our reproductions, input hashes and run ledgers; not the CEA decks.
+  "validation/cast3m/**",
   "validation/geometric_elasticity/**",
   "validation/dynamic_parity/**",
   "validation/spatial_shell/**",

@@ -106,6 +106,25 @@ def test_region_is_runtime_data_but_two_regions_do_not_collapse():
         forms.signature(v * ufl.ds(2) + v * ufl.ds(3))
 
 
+def test_cell_marker_is_runtime_data_and_requires_local_volume_entities():
+    domain = mesh.create_unit_interval(MPI.COMM_SELF, 3)
+    other = mesh.create_unit_interval(MPI.COMM_SELF, 3)
+    space = fem.functionspace(domain, ("P", 1))
+    v = ufl.TestFunction(space)
+    assert forms.signature(v*ufl.dx(9))[0].signature() == (v*ufl.dx(1)).signature()
+    assert forms.signature(v*ufl.dx(9))[0].signature() != (v*ufl.dx).signature()
+    with pytest.raises(forms.UnsupportedForm):
+        forms.signature(v*ufl.dx(1) + v*ufl.dx(2))
+    with pytest.raises(forms.UnsupportedForm):
+        forms.signature(v*ufl.dS(7))
+
+    for owner, dim, marker in ((domain, 0, 1), (other, 1, 1), (domain, 1, 2)):
+        tags = mesh.meshtags(owner, dim, np.array([0], dtype=np.int32), marker)
+        _, region = forms.signature(v*ufl.Measure("dx", domain=domain, subdomain_data=tags)(1))
+        with pytest.raises(ValueError, match="AFM-FORM-REGION"):
+            forms._integration_domains(region, space)
+
+
 def test_readiness_separates_jit_from_pack(monkeypatch, tmp_path):
     monkeypatch.setattr(dolfinx, "has_petsc", False)
     monkeypatch.setattr(forms, "directory", lambda: tmp_path)

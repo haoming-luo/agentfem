@@ -141,6 +141,23 @@ def small_request(material):
     )
 
 
+def test_initial_trial_uses_declared_history_and_a_physical_increment():
+    material = SmallLinear()
+    material.parameters = {}
+    material.state_schema = c.MaterialStateSchema(
+        "pre-aged", (c.MaterialStateVariable("age", initial_value=2.0),)
+    )
+    initial = c.SmallStrainMaterialPointInput.initial
+    strain = np.diag([0.001, -0.002, 0.])
+    trial = initial(material, strain_new=strain, time_increment=0.25, temperature=320.)
+    np.testing.assert_array_equal(trial.strain_old, np.zeros((3, 3)))
+    np.testing.assert_array_equal(trial.state_old, [2.])
+    assert trial.temperature == 320. and trial.time == trial.time_increment == 0.25
+    assert c.check_small_strain_material_tangent(material, trial).accepted
+    with pytest.raises(ValueError, match="time_increment"):
+        initial(material, strain_new=strain, time_increment=0.)
+
+
 @pytest.mark.parametrize("scale", [1e-200, 1e-9, 1, 1e200])
 @pytest.mark.parametrize("correct", [False, True])
 @pytest.mark.parametrize("shear", ["tensor", "engineering"])

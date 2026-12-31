@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from hashlib import sha256
 from math import sqrt
 from operator import index as integer_index
 
@@ -14,33 +13,16 @@ import numpy as np
 import basix
 import ufl
 from dolfinx import fem
-from dolfinx import geometry as geometry_api
 from mpi4py import MPI
 
 from ._field_metadata import element_degree as _space_degree
 from .. import fields as field_api
 from .. import _axisymmetric
-from .. import _mpi_collectives
 from ..kernel import dofs
-
-
-@dataclass(frozen=True)
-class PointSample:
-    """Point values with distinct mesh coverage and numerical validity masks."""
-    coordinates: np.ndarray
-    values: np.ndarray
-    located: np.ndarray
-    finite: np.ndarray
-
-    def summary(self):
-        count = len(self.located)
-        valid = self.located & self.finite
-        return {"point_count": count, "located_count": int(np.sum(self.located)),
-                "finite_count": int(np.sum(valid)),
-                "mesh_coverage": float(np.mean(self.located)) if count else None,
-                "valid_coverage": float(np.mean(valid)) if count else None,
-                "missing_indices": np.flatnonzero(~self.located).tolist(),
-                "nonfinite_inside_indices": np.flatnonzero(self.located & ~self.finite).tolist()}
+from ._point_sampling import (
+    PointSample as PointSample, probe as probe, sample_points, _point_array,
+    _single_point, _require_collective_points as _require_collective_points,
+)
 
 
 @dataclass(frozen=True)
@@ -123,6 +105,8 @@ class StaticForceBalance:
     normalization_force: float = 0.0
     resultant_normalization_force: float = 0.0
     moment: dict | None = None
+    axial_only: bool = False
+    elastic_support: object | None = None
 
     def as_dict(self) -> dict[str, object]:
         def value(item):
@@ -134,10 +118,20 @@ class StaticForceBalance:
             "external_force_resultant": value(self.external),
             "reaction_force_resultant": value(self.reaction),
             "provider_reaction_force_resultant": value(self.provider_reaction),
+            **({"elastic_support_force_resultant": value(self.elastic_support),
+                "strong_reaction_force_resultant": value(
+                    self.reaction - self.elastic_support - self.provider_reaction)}
+               if self.elastic_support is not None else {}),
             "force_balance_residual": value(self.residual),
             "absolute_error": float(self.absolute_error),
             "relative_error": float(self.relative_error),
-            "definition": "reaction + assembled external force",
+            "definition": ("axial (z) component of reaction + assembled external force"
+                           if self.axial_only else "reaction + assembled external force"),
+            **({"checked_components": ["z"],
+                "excluded_radial_generalized_force": float(
+                    np.asarray(self.external)[0] + np.asarray(self.reaction)[0]),
+                "reason": "Uniform radial variation produces hoop strain, not rigid translation."}
+               if self.axial_only else {}),
             "reaction_scope": self.reaction_scope,
             "normalization_force": float(self.normalization_force),
             "normalization": "max(load dof L1, strong-reaction dof L1, sum of provider resultant norms)",
@@ -205,42 +199,25 @@ class ForceMomentResultant:
 
 
 def integral(expression, *, measure=ufl.dx, comm=None):
-    """Return the global integral of a scalar, vector, or tensor expression."""
-
-    shape = tuple(getattr(expression, "ufl_shape", ()))
-    selected_comm = comm or _comm_from_measure(measure)
-    if not shape:
-        return _assemble_component(expression, measure, selected_comm)
-    values = np.empty(shape, dtype=float)
-    for index in np.ndindex(shape):
-        values[index] = _assemble_component(
-            expression[index],
-            measure,
-            selected_comm,
-        )
-    return values
+    """Integrate a scalar, vector or tensor. By default use the field's mesh."""
+    return _moments(expression, measure, comm)[0]
 
 
 def average(expression, *, measure=ufl.dx, comm=None):
     """Return the measure-weighted global average of an expression."""
-
-    selected_comm = comm or _comm_from_measure(measure)
-    volume = _assemble_component(ufl.as_ufl(1.0), measure, selected_comm)
+    value, volume = _moments(expression, measure, comm, weight=1.)
     if volume <= 0.0:
         raise ValueError("average requires a measure with positive total weight.")
-    return integral(expression, measure=measure, comm=selected_comm) / volume
+    return value / volume
 
 
 def l2_norm(expression, *, measure=ufl.dx, comm=None) -> float:
-    """Return ``sqrt(integral(inner(value, value)))`` globally."""
-
-    selected_comm = comm or _comm_from_measure(measure)
-    squared = _assemble_component(
-        ufl.inner(expression, expression),
-        measure,
-        selected_comm,
-    )
-    return sqrt(max(0.0, squared))
+    """Return the global L² norm. Invalid data must not look like zero error."""
+    field = field_api.unwrap(expression)
+    squared = integral(ufl.inner(field, field), measure=measure, comm=comm)
+    if squared < 0.:
+        raise ValueError("l2_norm requires a nonnegative integral of the squared field.")
+    return sqrt(squared)
 
 
 def quadrature_extrema(
@@ -263,7 +240,7 @@ def quadrature_extrema(
         value = float(expression)
         return value, value
     points, _ = basix.make_quadrature(domain.basix_cell(), int(degree))
-    from ..constitutive.quadrature import _cell_expression
+    from ..assembly import _cell_expression
     evaluator = _cell_expression(expression, points)
     cells = np.arange(
         domain.topology.index_map(domain.topology.dim).size_local,
@@ -286,7 +263,7 @@ def region_integral(expression, *, on, study=None):
     """
 
     weight = _axisymmetric.integration_weight(on.domain, study)
-    return integral(weight * expression, measure=_region_measure(on))
+    return integral(weight * field_api.unwrap(expression), measure=_region_measure(on))
 
 
 def region_average(expression, *, on, study=None):
@@ -294,23 +271,22 @@ def region_average(expression, *, on, study=None):
 
     weight = _axisymmetric.integration_weight(on.domain, study)
     measure = _region_measure(on)
-    denominator = integral(weight, measure=measure, comm=on.domain.comm)
+    value, denominator = _moments(weight * field_api.unwrap(expression), measure, on.domain.comm, weight=weight)
     if denominator <= 0.0:
         from ..validation import ValidationReport, issue
         ValidationReport.from_issues((issue("AFM-REGION-EMPTY", "observation.region",
             "region_average requires a region with positive measure.",
             hint="Inspect the region selector/tag and physical measure before computing an average.",
             region=getattr(on, "name", None), measure=float(denominator)),), scope="result_observation").raise_if_errors()
-    return integral(weight * expression, measure=measure, comm=on.domain.comm) / denominator
+    return value / denominator
 
 
 def region_measure(*, on, study=None) -> float:
     """Return the global length, area, or volume of a named region."""
 
     measure = _region_measure(on)
-    comm = _comm_from_measure(measure)
     weight = _axisymmetric.integration_weight(on.domain, study)
-    return float(_assemble_component(weight, measure, comm))
+    return integral(weight, measure=measure, comm=on.domain.comm)
 
 
 def boundary_resultant(traction, *, on, study=None):
@@ -407,7 +383,8 @@ def field_extrema(
     cell values and the reported location is the cell interpolation point. For
     a vector field ``magnitude=True`` reports nodal vector norms. Tensor
     component extrema retain the compact legacy result and do not claim one
-    unambiguous physical location.
+    unambiguous physical location. For a subfield, global DOF numbers
+    refer to its collapsed space, not the mixed parent.
     """
 
     selected_field = (
@@ -415,7 +392,7 @@ def field_extrema(
         if hasattr(field, "field") and getattr(field, "field") is not None
         else field
     )
-    function = field_api.unwrap(selected_field)
+    function = field_api._standalone(field_api.unwrap(selected_field))
     values = np.asarray(dofs.owned_array(function), dtype=float)
     shape = tuple(getattr(function, "ufl_shape", ()))
     if magnitude:
@@ -538,7 +515,7 @@ def reaction_resultant(
 
     if not hasattr(problem, "reaction_field"):
         raise TypeError("reaction_resultant requires a problem with reaction_field().")
-    reaction = problem.reaction_field(name=name)
+    reaction = field_api._standalone(problem.reaction_field(name=name))
     values = np.asarray(dofs.owned_array(reaction))
     shape = tuple(getattr(reaction, "ufl_shape", ()))
     comm = reaction.function_space.mesh.comm
@@ -663,6 +640,71 @@ def _external_force_evidence(problem, *, nodal_loads=None):
     return global_values.reshape(shape), magnitude
 
 
+def nodal_actions(stiffness, field, *, at, load=None, tolerance=1e-10):
+    """Ordered global nodal actions Ku (or Ku-F) including any rotation block.
+
+    Evaluate before elimination; at a shared node this sums incident members.
+    Only Ku-F on restrained DOFs is a support reaction. Collective on the field.
+    """
+    from .._mpi_collectives import object_allgather
+    from .._nodal import nodal_selection
+    from ._point_sampling import _field_layout
+
+    solution = field_api.unwrap(field)
+    space = solution.function_space
+    comm = space.mesh.comm
+    error = contract = None
+    try:
+        if (space.ufl_element().family_name != "P" or space.ufl_element().discontinuous
+                or any(a.ufl_function_space() != space for a in stiffness.expression.arguments())
+                or stiffness.role != "matrix"):
+            raise ValueError("Expected a stiffness on the same continuous nodal field.")
+        selection = nodal_selection(at=at, tolerance=tolerance)
+        form = ufl.action(stiffness.expression, solution)
+        if load is not None:
+            if load.role != "vector" or load.expression.arguments() != form.arguments():
+                raise ValueError("Supply a force on the same test space.")
+            form -= load.expression
+        if comm.size > 1:
+            contract = (_field_layout(solution), load is not None, form.signature())
+    except (AttributeError, TypeError, ValueError, RuntimeError) as exc:
+        error = str(exc)
+    reports = object_allgather(comm, (error, contract))
+    if any(err is not None for err, _ in reports):
+        raise ValueError("AFM-NODAL-ACTIONS: " + "; ".join(
+            f"rank {rank}: {err}" for rank, (err, _) in enumerate(reports) if err is not None))
+    if any(other != contract for _, other in reports):
+        raise ValueError("AFM-NODAL-ACTIONS: field layout, stiffness and load forms must agree on every rank.")
+    _, indices = selection._bind_space(space)
+    solution.x.scatter_forward()
+    rows = _owned_loads(form, space).reshape(-1, space.dofmap.index_map_bs)
+    local = np.zeros((len(indices), rows.shape[1]), dtype=rows.dtype)
+    ids = np.asarray(indices)
+    local[ids >= 0] = rows[ids[ids >= 0]]
+    comm.Allreduce(MPI.IN_PLACE, local, op=MPI.SUM)
+    return local
+
+
+def nodal_loads(load):
+    """Return the unconstrained load per owned node, in local DOF order.
+
+    Accept a linear form or OperatorForm on a nodal scalar or blocked vector
+    space. Rows exclude ghost copies; sum across ranks for a global resultant.
+    Components retain their original order, including independent traces.
+    """
+    expression = getattr(load, "expression", load)
+    args = expression.arguments()
+    if len(args) != 1 or args[0].number() != 0:
+        raise ValueError("Expected a linear load form with one test argument.")
+    test = args[0]
+    space = test.ufl_function_space()
+    shape = test.ufl_shape
+    if (len(shape) > 1 or space.dofmap.index_map_bs != (shape[0] if shape else 1)
+            or not space.element.interpolation_ident):
+        raise ValueError("Use a nodal scalar or blocked vector test space.")
+    return _owned_loads(expression, space).reshape((-1, *shape))
+
+
 def _owned_loads(expression, space):
     from dolfinx import has_petsc
     if not has_petsc:
@@ -685,7 +727,7 @@ def _owned_loads(expression, space):
         vector.destroy()
 
 
-def _cartesian_moment(reaction, nodal_loads):
+def _cartesian_moment(reaction, nodal_loads, support_loads=None):
     """Sum owned nodal forces about X=0. Valid only for Cartesian nodal solids."""
     space = reaction.function_space
     dim = space.mesh.geometry.dim
@@ -694,6 +736,8 @@ def _cartesian_moment(reaction, nodal_loads):
             or not getattr(space.element, "interpolation_ident", False)):
         return None
     forces = dofs.owned_array(reaction).reshape(-1, dim)
+    if support_loads is not None:
+        forces = forces + support_loads.reshape(-1, dim)
     external = nodal_loads[0].reshape(-1, dim) if nodal_loads else np.zeros_like(forces)
     positions = space.tabulate_dof_coordinates()[:len(forces), :dim]
 
@@ -727,9 +771,12 @@ def static_force_balance(
     constraints=(),
     provider_duals=(),
     cartesian_moment=False,
+    axisymmetric=False,
 ) -> StaticForceBalance:
     """Evaluate ``R + F = 0`` for a converged static solid.
 
+    For axisymmetric solids the resultants retain both generalized components,
+    but only z is a rigid translation. The residual is then a scalar, in z.
     Request cartesian_moment only for linear Cartesian displacement solids.
     The moment is unavailable for provider duals and non-nodal fields.
     Strong-Dirichlet reactions come from the unconstrained residual. Affine
@@ -755,7 +802,7 @@ def static_force_balance(
     external, load_magnitude = (_external_force_evidence(problem) if nodal_loads is None
                                 else _external_force_evidence(problem, nodal_loads=nodal_loads))
     strong_reaction = np.asarray(reaction_resultant(problem))
-    reaction_field = problem.reaction_field()
+    reaction_field = field_api._standalone(problem.reaction_field())
     reaction_magnitude = float(reaction_field.function_space.mesh.comm.allreduce(
         float(np.sum(np.abs(dofs.owned_array(reaction_field)))), op=MPI.SUM,
     ))
@@ -773,7 +820,36 @@ def static_force_balance(
         )
         provider_magnitude += float(np.linalg.norm(selected.reshape(-1)))
     reaction = strong_reaction + provider_reaction
+    stiffness = getattr(getattr(problem, "system", None), "stiffness", None)
+    if getattr(stiffness, "kind", None) == "elastic_joint":
+        # The two independent traces share one physical rigid translation.
+        # Taking their 2*d norm separately counts internal tractions as an
+        # imbalance. Keep the original nodal L1 magnitudes for normalization.
+        dimension = reaction_field.function_space.mesh.geometry.dim
+        if axisymmetric or reaction.shape != (2 * dimension,):
+            raise ValueError("A matching joint requires two Cartesian displacement traces.")
+        external = np.asarray(external).reshape(2, dimension).sum(axis=0)
+        strong_reaction = strong_reaction.reshape(2, dimension).sum(axis=0)
+        provider_reaction = provider_reaction.reshape(2, dimension).sum(axis=0)
+        reaction = strong_reaction + provider_reaction
+    support_form = getattr(stiffness, "support_form", None)
+    backing = backing_loads = None
+    if support_form is not None:
+        import ufl
+        space = reaction_field.function_space
+        if reaction.ndim != 1 or reaction.size != space.dofmap.index_map_bs:
+            raise NotImplementedError("Elastic backing requires a blocked displacement field.")
+        backing_loads = -_owned_loads(ufl.action(support_form, problem._solution()), space)
+        local = backing_loads.reshape(-1, reaction.size).sum(axis=0)
+        backing = np.empty_like(local)
+        space.mesh.comm.Allreduce(local, backing, op=MPI.SUM)
+        reaction_magnitude += space.mesh.comm.allreduce(float(np.abs(backing_loads).sum()), op=MPI.SUM)
+        reaction = reaction + backing
     residual = np.asarray(external) + np.asarray(reaction)
+    if axisymmetric:
+        if residual.shape != (2,) or cartesian_moment:
+            raise ValueError("Axisymmetric balance requires (r,z) and no Cartesian moment.")
+        residual = np.asarray(residual[1])
     absolute = float(np.linalg.norm(np.atleast_1d(residual)))
     resultant_scale = max(
         float(np.linalg.norm(np.atleast_1d(external))),
@@ -798,8 +874,11 @@ def static_force_balance(
         ),
         reaction_scope=str(contract["reaction_scope"]),
         normalization_force=scale,
+        axial_only=axisymmetric,
         resultant_normalization_force=resultant_scale,
-        moment=_cartesian_moment(reaction_field, nodal_loads) if nodal_loads is not None else None,
+        elastic_support=backing,
+        moment=(_cartesian_moment(reaction_field, nodal_loads, backing_loads)
+                if nodal_loads is not None else None),
     )
 
 
@@ -934,132 +1013,6 @@ def static_work_balance(
     )
 
 
-def probe(field, *, at, padding: float = 1.0e-10):
-    """Return one scalar, vector, or tensor field value at a physical point."""
-
-    function = field_api.unwrap(field)
-    point = _single_point(at, function.function_space.mesh)
-    value = sample_points(function, point, padding=padding)[0]
-    return value.item() if np.asarray(value).ndim == 0 else np.asarray(value).copy()
-
-
-def sample_points(
-    field,
-    points,
-    *,
-    padding: float = 1.0e-10,
-    missing: str = "raise",
-    return_info: bool = False,
-) -> np.ndarray | PointSample:
-    """Evaluate a finite-element field at common physical points under MPI.
-
-    Every rank must call this function with identical point coordinates.  One
-    deterministic rank evaluates each point in an owned cell, then the values
-    are shared collectively.  For discontinuous fields, a point exactly on an
-    interelement boundary uses the lowest-rank, lowest-local-cell candidate;
-    sample inside the intended cell when a one-sided value is required.
-    """
-
-    function = field_api.unwrap(field)
-    domain = function.function_space.mesh
-    comm = domain.comm
-    try:
-        selected_padding = float(padding)
-        if not np.isfinite(selected_padding) or selected_padding < 0.0:
-            raise ValueError("sample_points padding must be finite and non-negative.")
-        selected_missing = str(missing).lower()
-        if selected_missing not in {"raise", "nan"}:
-            raise ValueError("sample_points missing must be 'raise' or 'nan'.")
-        coordinates = _point_array(points, domain)
-        coordinate_error = None
-    except (TypeError, ValueError) as exc:
-        coordinate_error = str(exc)
-    coordinate_errors = _mpi_collectives.object_allgather(comm, coordinate_error)
-    if any(error is not None for error in coordinate_errors):
-        raise ValueError("sample_points: " + "; ".join(
-            f"rank {rank}: {error}" for rank, error in enumerate(coordinate_errors)
-            if error is not None))
-    contract = (selected_missing, selected_padding, tuple(function.ufl_shape), function.x.array.dtype.str)
-    contracts = _mpi_collectives.object_allgather(comm, contract)
-    if any(item != contracts[0] for item in contracts):
-        raise ValueError("AFM-POINT-CONTRACT: missing policy, padding, field shape and scalar dtype must agree on every rank.")
-    _require_collective_points(coordinates, comm)
-    point_count = int(coordinates.shape[0])
-    if point_count == 0:
-        shape = tuple(getattr(function, "ufl_shape", ()))
-        empty = np.empty((0, *shape), dtype=function.x.array.dtype)
-        return PointSample(coordinates, empty, np.empty(0, dtype=bool), np.empty(0, dtype=bool)) if return_info else empty
-
-    topology = domain.topology
-    owned_count = int(topology.index_map(topology.dim).size_local)
-    from ..provenance import collective_call
-
-    def locate_owned():
-        local_cells = np.full(point_count, -1, dtype=np.int32)
-        if owned_count:
-            owned_cells = np.arange(owned_count, dtype=np.int32)
-            tree = geometry_api.bb_tree(domain, topology.dim, padding=selected_padding, entities=owned_cells)
-            candidates = geometry_api.compute_collisions_points(tree, coordinates)
-            collisions = geometry_api.compute_colliding_cells(domain, candidates, coordinates)
-            for index in range(point_count):
-                cells = np.asarray(collisions.links(index), dtype=np.int32)
-                cells = cells[cells < owned_count]
-                if cells.size:
-                    local_cells[index] = int(np.min(cells))
-        return local_cells
-
-    local_cells = collective_call(locate_owned, comm=comm, label="AFM-POINT-LOCATION")
-
-    local_owner = np.where(local_cells >= 0, comm.rank, comm.size).astype(np.int32)
-    owner = np.empty_like(local_owner)
-    comm.Allreduce(local_owner, owner, op=MPI.MIN)
-    missing_indices = np.flatnonzero(owner == comm.size)
-    if missing_indices.size and selected_missing == "raise":
-        listed = ", ".join(str(int(index)) for index in missing_indices[:8])
-        from ..validation import ValidationReport, issue
-        ValidationReport.from_issues((issue("AFM-POINT-OUTSIDE", "observation.points",
-            f"sample_points could not locate point indices [{listed}] in the mesh.",
-            hint="Check point units and reference coordinates; use missing='nan' only when incomplete coverage is intentional.",
-            missing_indices=missing_indices.tolist()),), scope="result_observation").raise_if_errors()
-
-    value_shape = tuple(getattr(function, "ufl_shape", ()))
-    value_size = int(np.prod(value_shape, dtype=int)) if value_shape else 1
-    local_values = np.zeros(
-        (point_count, value_size),
-        dtype=function.x.array.dtype,
-    )
-    selected = np.flatnonzero(owner == comm.rank)
-    function.x.scatter_forward()
-
-    def evaluate_owned():
-        if not selected.size:
-            return
-        from ..elements._composite_tet_dolfinx import is_composite_space, interpolation_weights
-        if is_composite_space(function.function_space):
-            V = function.function_space
-            evaluated = np.array([
-                interpolation_weights(V, int(local_cells[i]), coordinates[i])
-                @ function.x.array.reshape(-1, value_size)[V.dofmap.cell_dofs(local_cells[i])]
-                for i in selected
-            ]).reshape(selected.size, value_size)
-        else:
-            evaluated = np.asarray(
-                function.eval(coordinates[selected], local_cells[selected])
-            ).reshape(selected.size, value_size)
-        local_values[selected] = evaluated
-
-    collective_call(evaluate_owned, comm=comm, label="AFM-POINT-EVALUATION")
-    values = np.empty_like(local_values)
-    comm.Allreduce(local_values, values, op=MPI.SUM)
-    if missing_indices.size:
-        values[missing_indices] = np.nan
-    shaped = values.reshape((point_count, *value_shape)) if value_shape else values[:, 0]
-    if return_info:
-        return PointSample(coordinates, shaped, owner < comm.size,
-                           np.all(np.isfinite(values), axis=1))
-    return shaped
-
-
 def sample_path(
     field,
     *,
@@ -1101,19 +1054,23 @@ def sample_path(
 
 
 def _path_coordinates(domain, start, end, vertices, count):
-    selected_count = integer_index(count)
-    if isinstance(count, bool):
+    if isinstance(count, (bool, np.bool_)):
         raise ValueError("sample_path count must be an integer.")
+    selected_count = integer_index(count)
     if selected_count < 2:
         raise ValueError("sample_path count must be at least two.")
     if vertices is not None:
         if start is not None or end is not None:
             raise ValueError("AFM-PATH-INPUT: use vertices or start/end, not both.")
-        waypoints = _point_array(vertices, domain)[:, :domain.geometry.dim]
+        waypoints = _point_array(vertices, domain)
     else:
         if start is None or end is None:
             raise ValueError("AFM-PATH-INPUT: supply start/end or vertices.")
-        waypoints = np.vstack((_single_point(start, domain), _single_point(end, domain)))[:, :domain.geometry.dim]
+        waypoints = np.vstack((_single_point(start, domain), _single_point(end, domain)))
+    dim = domain.geometry.dim
+    if np.any(waypoints[:, dim:] != 0.):
+        raise ValueError("Coordinates outside the geometric dimension must be zero.")
+    waypoints = waypoints[:, :dim]
     if len(waypoints) < 2:
         raise ValueError("AFM-PATH-INPUT: at least two vertices are required.")
     lengths = np.linalg.norm(np.diff(waypoints, axis=0), axis=1)
@@ -1198,65 +1155,45 @@ def sample_rectilinear_grid(
     )
 
 
-def _assemble_component(expression, measure, comm) -> float:
+def _local_integral(form):
+    from dolfinx import has_petsc
     from .. import assembly
-    form = assembly.make_form(expression * measure)
-    local = fem.assemble_scalar(form)
-    return float(comm.allreduce(local, op=MPI.SUM))
+
+    if not has_petsc and len(form.integrals()) > 1:
+        # The precompiled inventory is by integral, not by sum or tag ID.
+        return sum(fem.assemble_scalar(assembly.make_form(ufl.Form([term])))
+                   for term in form.integrals())
+    return fem.assemble_scalar(assembly.make_form(form))
 
 
-def _single_point(point, domain) -> np.ndarray:
-    selected = np.asarray(point, dtype=domain.geometry.x.dtype)
-    if selected.ndim != 1:
-        raise ValueError("A probe point must be one coordinate vector.")
-    return _point_array(selected.reshape(1, -1), domain)
-
-
-def _point_array(points, domain) -> np.ndarray:
-    selected = np.asarray(points, dtype=domain.geometry.x.dtype)
-    if selected.ndim == 1 and domain.geometry.dim == 1:
-        selected = selected.reshape(-1, 1)
-    if selected.ndim != 2:
-        raise ValueError("Point coordinates must have shape (number, dimension).")
-    if not np.all(np.isfinite(selected)):
-        raise ValueError("Point coordinates must be finite; NaN/Inf cannot be located in a mesh.")
-    geometric_dimension = int(domain.geometry.dim)
-    storage_dimension = int(domain.geometry.x.shape[1])
-    if selected.shape[1] == storage_dimension:
-        return np.ascontiguousarray(selected)
-    if selected.shape[1] != geometric_dimension:
-        raise ValueError(
-            "Point coordinates must match the mesh geometric dimension "
-            f"{geometric_dimension}."
-        )
-    coordinates = np.zeros(
-        (selected.shape[0], storage_dimension),
-        dtype=domain.geometry.x.dtype,
-    )
-    coordinates[:, :geometric_dimension] = selected
-    return coordinates
-
-
-def _require_collective_points(points: np.ndarray, comm) -> None:
-    digest = sha256(np.ascontiguousarray(points).tobytes()).hexdigest()
-    identity = (tuple(int(value) for value in points.shape), digest)
-    identities = _mpi_collectives.object_allgather(comm, identity)
-    if any(item != identities[0] for item in identities[1:]):
-        raise ValueError(
-            "sample_points requires identical coordinates on every MPI rank."
-        )
-
-
-def _comm_from_measure(measure):
-    domain = measure.ufl_domain()
-    cargo = None if domain is None else domain.ufl_cargo()
-    comm = getattr(cargo, "comm", None)
+def _moments(expression, measure, comm, *, weight=None):
+    """Reduce every component and the optional normalization in one collective."""
+    field = ufl.as_ufl(field_api.unwrap(expression))
+    if isinstance(measure, ufl.Measure) and measure.ufl_domain() is None:
+        domain = ufl.domain.extract_unique_domain(field)
+        if domain is None:
+            raise ValueError("A constant needs an integration measure with a mesh.")
+        measure = measure.reconstruct(domain=domain)
+    shape = field.ufl_shape
+    terms = [field[i] * measure for i in np.ndindex(shape)] if shape else [field * measure]
+    mesh_comm = ufl.domain.extract_unique_domain(terms[0]).ufl_cargo().comm
     if comm is None:
-        raise ValueError(
-            "Could not infer an MPI communicator from the integration measure; "
-            "pass comm=... explicitly."
-        )
-    return comm
+        comm = mesh_comm
+    elif isinstance(comm, MPI.Comm) and (
+        not comm or MPI.Comm.Compare(mesh_comm, comm) not in (MPI.IDENT, MPI.CONGRUENT)
+    ):
+        raise ValueError("Integration communicator must match the mesh communicator.")
+    if weight is not None:
+        terms.append(ufl.as_ufl(weight) * measure)
+    local = np.array([_local_integral(term) for term in terms], dtype=float)
+    values = np.empty_like(local)
+    comm.Allreduce(local, values, op=MPI.SUM)
+    if not np.isfinite(values).all():
+        raise ValueError("Expected finite integrated results on all ranks.")
+    volume = None
+    if weight is not None:
+        values, volume = values[:-1], float(values[-1])
+    return (values.reshape(shape) if shape else float(values[0])), volume
 
 
 def _region_measure(region):

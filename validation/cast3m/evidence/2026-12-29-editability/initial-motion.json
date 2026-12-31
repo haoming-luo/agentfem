@@ -1,0 +1,641 @@
+{
+  "commit": "745fc4f37bf7364bab1c334543f8ae648546eddf",
+  "wheel_sha256": "4c24db8dd3fc51aaf84db0876c0e8cd3e5f712fccb64a08e7ffd2f08f3d039f1",
+  "version": "0.6.3.dev0",
+  "os": "Darwin",
+  "arch": "arm64",
+  "python": "3.11.15",
+  "scope": "One process, installed macOS PETSc. No Windows, MPI or speed claim.",
+  "input_sha256": {
+    "onebar.py": "31a92f1595196b795c00ae290540a637b19c21f585f93f82c45ef110f7e08208",
+    "support.py": "54f47b55811afa5df5bd82995ca5fc4c5f12c74b6804ca227ef682d4cd1f538c",
+    "release.py": "d28d7d654a99a677ab7ef84410bc2a3d5f6f954e614f746c0e438bd3cc4faa91",
+    "rigid.py": "9e3e4102413635693d08a8f30d8110046bef39075a7592363a3760392971698b",
+    "original/case.py": "daf3a50f7e13670eafa5a96a5c124d65aca1ef972b086c471ae5f2276f13c1ad",
+    "original/agentfem.toml": "fba682d0764e8109201d69c157a379b4f4b916f7b879c3bf9f70812951f3a421",
+    "tie/case.py": "4e63dd7950cbddda11a24704ba728477502e5fb10f4ed31d4832bceeb9d3d371",
+    "tie/agentfem.toml": "25954505a11fc564c80b36a72a2cae943ea9487f70194e879f73b14eaade4ba9",
+    "generic/case.py": "ef9a3c9bab2d4e18edd8b8d4d6df25fa71f8e5e5b061b5497b71e94edc66009b",
+    "generic/agentfem.toml": "64c9d0703a9b2b6f10f97fb365f3e99d131d65db6aac862cb148d908f91808e8"
+  },
+  "script_sha256": "ad2eae7a238dbc3d74743483d5fa7cc5c67fe94318bf82b038ece97cd3102844",
+  "controls": {
+    "onebar": {
+      "constant_exact": {
+        "a0": 0.3,
+        "v1": 0.0002999850002249984,
+        "u1": 1.499962500375318e-07
+      },
+      "constant": {
+        "model": {
+          "U2": [
+            0.0,
+            1.4998875084368672e-07,
+            5.999100101239876e-07
+          ],
+          "V2": [
+            0.0,
+            0.00029997750168737344,
+            0.0005998650168732283
+          ],
+          "A2": [
+            0.3,
+            0.2999550033747469,
+            0.2998200269969628
+          ]
+        },
+        "generic": {
+          "U2": [
+            0.0,
+            1.4998875084368672e-07,
+            5.999100101239876e-07
+          ],
+          "V2": [
+            0.0,
+            0.00029997750168737344,
+            0.0005998650168732283
+          ],
+          "A2": [
+            0.3,
+            0.2999550033747469,
+            0.2998200269969628
+          ]
+        }
+      },
+      "ramp": {
+        "model": {
+          "U2": [
+            0.0,
+            7.499437542184336e-08,
+            3.749493804838372e-07
+          ],
+          "V2": [
+            0.0,
+            0.00014998875084368675,
+            0.00044992125928030094
+          ],
+          "A2": [
+            0.0,
+            0.29997750168737347,
+            0.2998875151858549
+          ]
+        },
+        "generic": {
+          "U2": [
+            0.0,
+            7.499437542184336e-08,
+            3.749493804838372e-07
+          ],
+          "V2": [
+            0.0,
+            0.00014998875084368675,
+            0.00044992125928030094
+          ],
+          "A2": [
+            0.0,
+            0.29997750168737347,
+            0.2998875151858549
+          ]
+        }
+      }
+    },
+    "support": {
+      "model-compatible": {
+        "tip.U2": [
+          0.0001,
+          0.0001,
+          0.0001
+        ],
+        "tip.V2": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tip.A2": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "root.U2": [
+          9.999999999999999e-05,
+          9.999999999999999e-05,
+          9.999999999999999e-05
+        ],
+        "root.V2": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "root.A2": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "generic-compatible": {
+        "tip.U2": [
+          0.0001,
+          0.0001,
+          0.0001
+        ],
+        "tip.V2": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "tip.A2": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "root.U2": [
+          9.999999999999999e-05,
+          9.999999999999999e-05,
+          9.999999999999999e-05
+        ],
+        "root.V2": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "root.A2": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "model-incompatible": {
+        "error": "Expected finite initial data matching fixed supports with zero support velocity and acceleration."
+      },
+      "generic-incompatible": {
+        "error": "Expected finite initial data matching fixed supports with zero support velocity and acceleration."
+      }
+    },
+    "release": {
+      "exact_a0": -0.3,
+      "model-omitted": {
+        "U2": [
+          0.001,
+          0.0009998500112491564,
+          0.0009994000899898761
+        ],
+        "V2": [
+          0.0,
+          -0.0002999775016873735,
+          -0.0005998650168732284
+        ],
+        "A2": [
+          -0.3,
+          -0.29995500337474695,
+          -0.29982002699696286
+        ]
+      },
+      "generic-omitted": {
+        "U2": [
+          0.001,
+          0.0009998500112491564,
+          0.0009994000899898761
+        ],
+        "V2": [
+          0.0,
+          -0.0002999775016873735,
+          -0.0005998650168732284
+        ],
+        "A2": [
+          -0.3,
+          -0.29995500337474695,
+          -0.29982002699696286
+        ]
+      },
+      "model-zero": {
+        "U2": [
+          0.001,
+          0.0009998500112491564,
+          0.0009994000899898761
+        ],
+        "V2": [
+          0.0,
+          -0.0002999775016873735,
+          -0.0005998650168732284
+        ],
+        "A2": [
+          -0.3,
+          -0.29995500337474695,
+          -0.29982002699696286
+        ]
+      },
+      "generic-zero": {
+        "U2": [
+          0.001,
+          0.0009998500112491564,
+          0.0009994000899898761
+        ],
+        "V2": [
+          0.0,
+          -0.0002999775016873735,
+          -0.0005998650168732284
+        ],
+        "A2": [
+          -0.3,
+          -0.29995500337474695,
+          -0.29982002699696286
+        ]
+      }
+    },
+    "rigid": {
+      "model": {
+        "left.U2": [
+          0.0,
+          1.4999999999999997e-07,
+          5.999999999999999e-07
+        ],
+        "left.V2": [
+          0.0,
+          0.0002999999999999999,
+          0.0006
+        ],
+        "left.A2": [
+          0.2999999999999999,
+          0.3,
+          0.3
+        ],
+        "centre.U2": [
+          0.0,
+          1.4999999999999997e-07,
+          5.999999999999998e-07
+        ],
+        "centre.V2": [
+          0.0,
+          0.0002999999999999999,
+          0.0005999999999999998
+        ],
+        "centre.A2": [
+          0.3,
+          0.2999999999999999,
+          0.2999999999999999
+        ],
+        "right.U2": [
+          0.0,
+          1.5e-07,
+          6.000000000000001e-07
+        ],
+        "right.V2": [
+          0.0,
+          0.00030000000000000003,
+          0.0006000000000000002
+        ],
+        "right.A2": [
+          0.29999999999999993,
+          0.3000000000000001,
+          0.3000000000000001
+        ]
+      },
+      "generic": {
+        "left.U2": [
+          0.0,
+          1.4999999999999997e-07,
+          5.999999999999999e-07
+        ],
+        "left.V2": [
+          0.0,
+          0.0002999999999999999,
+          0.0006
+        ],
+        "left.A2": [
+          0.2999999999999999,
+          0.3,
+          0.3
+        ],
+        "centre.U2": [
+          0.0,
+          1.4999999999999997e-07,
+          5.999999999999998e-07
+        ],
+        "centre.V2": [
+          0.0,
+          0.0002999999999999999,
+          0.0005999999999999998
+        ],
+        "centre.A2": [
+          0.3,
+          0.2999999999999999,
+          0.2999999999999999
+        ],
+        "right.U2": [
+          0.0,
+          1.5e-07,
+          6.000000000000001e-07
+        ],
+        "right.V2": [
+          0.0,
+          0.00030000000000000003,
+          0.0006000000000000002
+        ],
+        "right.A2": [
+          0.29999999999999993,
+          0.3000000000000001,
+          0.3000000000000001
+        ]
+      }
+    }
+  },
+  "checks": {
+    "generic_constant": true,
+    "generic_ramp": true,
+    "generic_compatible": true,
+    "generic_incompatible": true,
+    "generic_release_zero": true,
+    "generic_release_omitted": true,
+    "generic_rigid": true,
+    "model_constant": true,
+    "model_ramp": true,
+    "model_compatible": true,
+    "model_incompatible": true,
+    "model_release_zero": true,
+    "model_release_omitted": true,
+    "model_rigid": true,
+    "ramp_matched": true,
+    "constant_matched": true,
+    "tie_nominal": true,
+    "tie_refined": true,
+    "tie_reversal": true,
+    "tie_joint_order": true,
+    "generic_nominal": true,
+    "generic_refined": true,
+    "generic_reversal": true,
+    "generic_joint_order": true,
+    "001-nominal_matched": true,
+    "002-wrong-direction_matched": true,
+    "003-refined_matched": true
+  },
+  "failed": [],
+  "limits": {
+    "root": 1e-09,
+    "scaled_trace": 0.002,
+    "relative_tip_a0": 0.002
+  },
+  "runs": {
+    "original:001-original": {
+      "sha256": "2c1866e3c09475ec6bfad3879264ff389d393de4915a59ab020044b417552758",
+      "id": "20261229T135331Z-a8bb56",
+      "accepted": true,
+      "failed": [],
+      "frames": 56,
+      "exit": 0,
+      "units": {
+        "U": null,
+        "Velocity": null,
+        "Acceleration": null
+      },
+      "centroid_max_error": 1.7763568394002505e-15,
+      "measurements": [
+        10.660164873725808,
+        11.288586287500488
+      ]
+    },
+    "tie:001-nominal": {
+      "sha256": "728914aa8c9e7978fe14d17dc9c6b78cf7ff1b92857fcd2e2cbc96cfadffd1ea",
+      "id": "20261229T135335Z-e5d484",
+      "accepted": true,
+      "failed": [],
+      "frames": 65,
+      "exit": 0,
+      "units": {
+        "U": "m",
+        "Velocity": "m/s",
+        "Acceleration": "m/s^2"
+      },
+      "scaled_error": {
+        "root.U2": 1.8747810612426427e-18,
+        "middle.U2": 0.00013014594300134186,
+        "tip.U2": 0.00018405415767913658,
+        "root.V2": 1.7098834439258384e-18,
+        "middle.V2": 0.00026020958816755683,
+        "tip.V2": 0.0003679919284977007,
+        "root.A2": 1.875084513879816e-18,
+        "middle.A2": 0.000257449554256306,
+        "tip.A2": 0.0003640886595561277
+      },
+      "tip_acceleration_0": 370.44474582943934,
+      "first_tip_velocity": 0.0004483308756310298,
+      "samples": 513
+    },
+    "tie:002-wrong-direction": {
+      "sha256": "fe873c7888c666bac69e758097b80b6d2155c52dda2067fdfce5390e4084fbf4",
+      "id": "20261229T135337Z-ada817",
+      "accepted": false,
+      "failed": [
+        "middle_A2_scaled_error",
+        "middle_U2_scaled_error",
+        "middle_V2_scaled_error",
+        "tip_A2_scaled_error",
+        "tip_U2_scaled_error",
+        "tip_V2_scaled_error",
+        "tip_a0"
+      ],
+      "frames": 65,
+      "exit": 3,
+      "units": {
+        "U": "m",
+        "Velocity": "m/s",
+        "Acceleration": "m/s^2"
+      },
+      "scaled_error": {
+        "root.U2": 1.8747810612426427e-18,
+        "middle.U2": 1.4141676674660055,
+        "tip.U2": 1.99993509479995,
+        "root.V2": 1.7098834439258384e-18,
+        "middle.V2": 1.2897063497265056,
+        "tip.V2": 1.8239202112619097,
+        "root.A2": 1.875084513879816e-18,
+        "middle.A2": 1.4142821125307925,
+        "tip.A2": 2.0000969445633836
+      },
+      "tip_acceleration_0": -370.44474582943934,
+      "first_tip_velocity": -0.0004483308756310298,
+      "samples": 513
+    },
+    "tie:003-refined": {
+      "sha256": "f130687c4f79b33c8d8d5eb08d706faf41d90afdfb4960e807b7b84781c6a40c",
+      "id": "20261229T135339Z-15610b",
+      "accepted": true,
+      "failed": [],
+      "frames": 129,
+      "exit": 0,
+      "units": {
+        "U": "m",
+        "Velocity": "m/s",
+        "Acceleration": "m/s^2"
+      },
+      "scaled_error": {
+        "root.U2": 9.377185993358892e-19,
+        "middle.U2": 3.253785849607893e-05,
+        "tip.U2": 4.6015480777150675e-05,
+        "root.V2": 8.551642487742844e-19,
+        "middle.V2": 6.505092910658943e-05,
+        "tip.V2": 9.199590593881674e-05,
+        "root.A2": 9.377565489150447e-19,
+        "middle.A2": 6.436074505105083e-05,
+        "tip.A2": 9.101986204624879e-05
+      },
+      "tip_acceleration_0": 370.388963115491,
+      "first_tip_velocity": 0.000224139594928027,
+      "samples": 1025
+    },
+    "generic:001-nominal": {
+      "sha256": "24c4e4940fad90fbbf9fa8ef9c64fd73ad8f00814bfc52c6a05b85bb3f12cfcf",
+      "id": "20261229T135341Z-004fa2",
+      "accepted": true,
+      "failed": [],
+      "frames": 65,
+      "exit": 0,
+      "units": {
+        "U": null,
+        "U_t": null,
+        "U_tt": null
+      },
+      "scaled_error": {
+        "root.U2": 1.8747810612426427e-18,
+        "middle.U2": 0.00013014594300134186,
+        "tip.U2": 0.00018405415767913658,
+        "root.V2": 1.7098834439258384e-18,
+        "middle.V2": 0.00026020958816755683,
+        "tip.V2": 0.0003679919284977007,
+        "root.A2": 1.875084513879816e-18,
+        "middle.A2": 0.000257449554256306,
+        "tip.A2": 0.0003640886595561277
+      },
+      "tip_acceleration_0": 370.44474582943934,
+      "first_tip_velocity": 0.0004483308756310298,
+      "samples": 513
+    },
+    "generic:002-wrong-direction": {
+      "sha256": "f4ffc9aa40e8a06281224b6aeae7d96243a1464eb9f2f24d3771e41a905db44a",
+      "id": "20261229T135344Z-ac6b18",
+      "accepted": false,
+      "failed": [
+        "middle_A2_scaled_error",
+        "middle_U2_scaled_error",
+        "middle_V2_scaled_error",
+        "tip_A2_scaled_error",
+        "tip_U2_scaled_error",
+        "tip_V2_scaled_error",
+        "tip_a0"
+      ],
+      "frames": 65,
+      "exit": 3,
+      "units": {
+        "U": null,
+        "U_t": null,
+        "U_tt": null
+      },
+      "scaled_error": {
+        "root.U2": 1.8747810612426427e-18,
+        "middle.U2": 1.4141676674660055,
+        "tip.U2": 1.99993509479995,
+        "root.V2": 1.7098834439258384e-18,
+        "middle.V2": 1.2897063497265056,
+        "tip.V2": 1.8239202112619097,
+        "root.A2": 1.875084513879816e-18,
+        "middle.A2": 1.4142821125307925,
+        "tip.A2": 2.0000969445633836
+      },
+      "tip_acceleration_0": -370.44474582943934,
+      "first_tip_velocity": -0.0004483308756310298,
+      "samples": 513
+    },
+    "generic:003-refined": {
+      "sha256": "7ee94e55cceb237336a3d69cdefb7bf7441432df3f8f810b54f3c00dfd8a4a47",
+      "id": "20261229T135345Z-708d2a",
+      "accepted": true,
+      "failed": [],
+      "frames": 129,
+      "exit": 0,
+      "units": {
+        "U": null,
+        "U_t": null,
+        "U_tt": null
+      },
+      "scaled_error": {
+        "root.U2": 9.377185993358892e-19,
+        "middle.U2": 3.253785849607893e-05,
+        "tip.U2": 4.6015480777150675e-05,
+        "root.V2": 8.551642487742844e-19,
+        "middle.V2": 6.505092910658943e-05,
+        "tip.V2": 9.199590593881674e-05,
+        "root.A2": 9.377565489150447e-19,
+        "middle.A2": 6.436074505105083e-05,
+        "tip.A2": 9.101986204624879e-05
+      },
+      "tip_acceleration_0": 370.388963115491,
+      "first_tip_velocity": 0.000224139594928027,
+      "samples": 1025
+    }
+  },
+  "joint_order": {
+    "tie": {
+      "U2": 1.9999391325336353,
+      "V2": 2.0000325587193455,
+      "A2": 2.000036500361145
+    },
+    "generic": {
+      "U2": 1.9999391325336353,
+      "V2": 2.0000325587193455,
+      "A2": 2.000036500361145
+    }
+  },
+  "between_routes_abs_max": {
+    "001-nominal": {
+      "root.U2": 0.0,
+      "root.V2": 0.0,
+      "root.A2": 0.0,
+      "middle.U2": 0.0,
+      "middle.V2": 0.0,
+      "middle.A2": 0.0,
+      "tip.U2": 0.0,
+      "tip.V2": 0.0,
+      "tip.A2": 0.0
+    },
+    "002-wrong-direction": {
+      "root.U2": 0.0,
+      "root.V2": 0.0,
+      "root.A2": 0.0,
+      "middle.U2": 0.0,
+      "middle.V2": 0.0,
+      "middle.A2": 0.0,
+      "tip.U2": 0.0,
+      "tip.V2": 0.0,
+      "tip.A2": 0.0
+    },
+    "003-refined": {
+      "root.U2": 0.0,
+      "root.V2": 0.0,
+      "root.A2": 0.0,
+      "middle.U2": 0.0,
+      "middle.V2": 0.0,
+      "middle.A2": 0.0,
+      "tip.U2": 0.0,
+      "tip.V2": 0.0,
+      "tip.A2": 0.0
+    }
+  },
+  "comparison": {
+    "before_commit": "2cee781968042cb423a783699cd24118be466ceb",
+    "before_wheel": "efb42239240cc458e97046d9c926a3c039440f44652d65b6fab3886dc31a1b64",
+    "resolved": [
+      "001-nominal_matched",
+      "002-wrong-direction_matched",
+      "003-refined_matched",
+      "constant_matched",
+      "model_constant",
+      "model_incompatible",
+      "model_release_omitted",
+      "model_release_zero",
+      "model_rigid",
+      "tie_joint_order",
+      "tie_nominal",
+      "tie_refined"
+    ],
+    "regressed": []
+  }
+}

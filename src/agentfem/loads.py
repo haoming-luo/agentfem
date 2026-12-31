@@ -389,6 +389,10 @@ class AmplitudeLoad:
     name: str = "amplitude_load"
 
     @property
+    def _time_binding(self):
+        return self.amplitude, self.scale
+
+    @property
     def time_effects(self) -> tuple[str, ...]:
         """Changing load amplitude only invalidates the assembled RHS."""
 
@@ -849,6 +853,8 @@ def pressure(
         raise ValueError("pressure requires a boundary region with a domain.")
     domain = selected_location.domain
     selected_pressure = _as_constant(value, location=selected_location)
+    if selected_pressure.ufl_shape != ():
+        raise ValueError("AFM-LOAD-SHAPE: pressure requires a scalar.")
     reference_normal = normal if normal is not None else ufl.FacetNormal(domain)
     normalized = pressure_configuration(configuration)
     if normalized == "reference":
@@ -995,16 +1001,22 @@ def _normalize_expression(value):
 
 def _as_constant(value, *, location=None, domain=None, target=None):
     value = _normalize_expression(value)
+    owner = domain or location or target
     if _is_ufl_like(value):
-        owner = getattr(location, "domain", domain)
+        # UFL folds 0 * field to a domainless Zero. Bind it before forming
+        # virtual work, or the test function will disappear as well.
+        if isinstance(value, ufl.constantvalue.Zero):
+            if value.ufl_free_indices or len(value.ufl_shape) > 1:
+                raise ValueError("AFM-LOAD-SHAPE: use a scalar or vector without free indices.")
+            if owner is not None:
+                return constants.constant(owner, np.zeros(value.ufl_shape))
         if owner is not None:
-            domains = ufl.domain.extract_domains(value)
-            if any(item != owner.ufl_domain() for item in domains):
+            expected = constants.domain_of(owner).ufl_domain()
+            if any(item != expected for item in ufl.domain.extract_domains(value)):
                 raise ValueError("AFM-LOAD-DOMAIN: expression and load boundary belong to different meshes.")
         return value
-    owner = domain or location or target
     if owner is None:
-        return value
+        return ufl.zero(np.shape(value)) if np.all(np.asarray(value) == 0) else value
     return constants.constant(owner, value)
 
 

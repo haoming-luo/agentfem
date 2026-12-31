@@ -44,8 +44,8 @@ from .step_providers import (
 def _accept_shell_load(model, request):
     if getattr(getattr(model, "study", None), "assumption", None) != "shell":
         return False
-    from .operators._plastic_shell import PlasticShellAssembly
-    return (isinstance(request.target, PlasticShellAssembly)
+    from .operators._shell_path import ShellLoadPath
+    return (isinstance(request.target, ShellLoadPath)
             and _procedure_method(model, request) == "newton" and not _shell_rule_rejection(model, request))
 
 
@@ -57,6 +57,10 @@ def _shell_rule_rejection(model, request):
 
 
 def _lower_shell_load(model, request):
+    from .operators._dkt_shell import DKTAssembly
+    if isinstance(request.target, DKTAssembly):
+        from ._step_dkt_shell import DKTLoadStep
+        return model.add_step(DKTLoadStep(model, request))
     from ._step_plastic_shell import ShellLoadStep
     return model.add_step(ShellLoadStep(model, request))
 
@@ -134,6 +138,38 @@ def _model_material_provider(*, accepts, description, methods=(), diagnose=None,
 
 
 def _linear_static_rejection(model, request):
+    if getattr(model.study, "physics", None) == "heat_transfer":
+        from ._step_builders_thermal import steady_heat_rejection
+        if getattr(request.target, "kind", None) == "mixed_scalar":
+            from .operators.thermal import _shell_rejection
+            return _shell_rejection(model, request.target, request.options.get("K"),
+                                    request.options.get("F"))
+        return steady_heat_rejection(model, K=request.options.get("K"), F=request.options.get("F"))
+    K = request.options.get("K")
+    if getattr(K, "kind", None) == "line_shell":
+        if K.operation != "primitive" or "axisymmetric" not in K.metadata:
+            return "Use one unscaled line shell operator; specify E and thickness directly."
+        assumption = "axisymmetric" if K.metadata["axisymmetric"] else "plane_stress"
+        target = request.target
+        if (model.study.dimension != 2 or model.study.assumption != assumption
+                or target.space.mesh is not model.domain
+                or K.expression.arguments() != (target.test, target.trial)):
+            return f"Use the line shell field of a 2D {assumption} study."
+        force = request.options.get("F")
+        if model.materials or model.loads or model.eigenstrains or model.boundary_models:
+            return "Supply the section in K and the line and end forces in F."
+        if force is not None:
+            if (getattr(force, "role", None) != "vector"
+                    or force.expression.arguments() != (target.test,)):
+                return "Supply a force vector on the line shell test space."
+            terms = [force.summary()]
+            while terms:
+                term = terms.pop()
+                if (term["operation"] == "primitive" and term["kind"] == "line_shell_load"
+                        and term["metadata"].get("axisymmetric") != K.metadata["axisymmetric"]):
+                    return "Line load and stiffness must use the same axisymmetry convention."
+                terms.extend(child["operator"] for child in term["parts"])
+        return None
     if getattr(request.target, "kind", None) != "shell":
         from .loads import NodalForce
         if any(isinstance(load, NodalForce) for load in model.loads):
@@ -167,7 +203,12 @@ def _linear_static_rejection(model, request):
         return None
     if not model.loads:
         return "Apply a shell edge moment, edge traction or force per midsurface area."
+    from .loads import NodalForce
     for load in model.loads:
+        if isinstance(load, NodalForce):
+            if len(load.value) != 3:
+                return "Linear shell nodal forces require three global force components."
+            continue
         reason = _shell_load_rejection(load, model.domain)
         if reason:
             return reason
@@ -194,8 +235,10 @@ def _accept_linear_static(model, request: StepRequest) -> bool:
             or _all_materials_support(model, request, material_predicate)
         )
     if physics == "heat_transfer":
+        if getattr(request.target, "kind", None) == "mixed_scalar":
+            return True  # explicit shell, field and composed operators checked above
         return _is_scalar_target(request.target) and (
-            _has_complete_linear_system(request)
+            request.options.get("K") is not None
             or _all_materials_support(model, request, _supports_conduction)
         )
     return False
@@ -276,6 +319,30 @@ def _lower_coupled_thermoelastic(model, request):
     return thermoelastic(model, request)
 
 
+def _steady_nonlinear_heat_rejection(model, request):
+    if getattr(model.study, "physics", None) == "heat_transfer":
+        if request.options.get("K") is not None or request.options.get("F") is not None:
+            return "Nonlinear steady heat uses registered conductivity and thermal loads, not explicit K/F."
+    return None
+
+
+def _accept_steady_nonlinear_heat(model, request):
+    return (getattr(model.study, "physics", None) == "heat_transfer"
+            and request.target is not None and _is_scalar_target(request.target)
+            and not _steady_nonlinear_heat_rejection(model, request)
+            and _all_materials_support(model, request, _supports_conduction))
+
+
+def _lower_steady_nonlinear_heat(model, request):
+    from ._step_builders_thermal import nonlinear_steady_heat
+
+    return nonlinear_steady_heat(
+        model, target=request.target, constraints=request.options.get("constraints"),
+        name=request.options.get("name") or "steady_heat_transfer",
+        solver_options=request.options.get("solver_options"),
+    )
+
+
 def _accept_transient_heat(model, request: StepRequest) -> bool:
     return (
         request.target is not None
@@ -298,7 +365,9 @@ def _transient_heat_rejection(model, request: StepRequest) -> str | None:
     if (request.procedure is not None and request.procedure.algorithm == "implicit_euler"
             and request.procedure.nonlinear != _uses_enthalpy(materials)):
         return "Implicit Euler nonlinear flag conflicts with the selected thermal material."
-    return heat_operator_rejection(materials, C=request.option("C"), K=request.option("K"))
+    source = request.option("Q") if request.option("Q") is not None else request.option("F")
+    return heat_operator_rejection(materials, C=request.option("C"), K=request.option("K"),
+                                   Q=source, study=model.study)
 
 
 def _lower_transient_heat(model, request: StepRequest):
@@ -393,7 +462,7 @@ def _j2_preconditions(model, request: StepRequest) -> bool:
             getattr(study, "dimension", None) == 3
             or (
                 getattr(study, "dimension", None) == 2
-                and getattr(study, "assumption", None) == "axisymmetric"
+                and getattr(study, "assumption", None) in ("axisymmetric", "plane_strain", "plane_stress")
             )
         )
         and _all_materials_support(
@@ -412,14 +481,18 @@ def _accept_j2(model, request: StepRequest) -> bool:
 
 
 def _small_strain_material_preconditions(model, request: StepRequest) -> bool:
-    from .constitutive.small_strain_user_material import SmallStrainUserMaterial
+    from .constitutive.small_strain_user_material import (
+        SmallStrainUserMaterial, _matches_small_strain_kinematics,
+    )
 
     study = getattr(model, "study", None)
     material = _selected_material(model, request)
     return (
         getattr(study, "analysis", None) == "nonlinear_static"
         and getattr(study, "physics", None) == "solid_mechanics"
-        and getattr(study, "dimension", None) == 3
+        and _matches_small_strain_kinematics(
+            material, getattr(study, "dimension", None), getattr(study, "assumption", None)
+        )
         and _is_vector_target(request.target)
         and isinstance(material, SmallStrainUserMaterial)
     )
@@ -1035,7 +1108,7 @@ def _implicit_creep_preconditions(model, request: StepRequest) -> bool:
             getattr(study, "dimension", None) == 3
             or (
                 getattr(study, "dimension", None) == 2
-                and getattr(study, "assumption", None) == "axisymmetric"
+                and getattr(study, "assumption", None) in {"axisymmetric", "plane_strain"}
             )
         )
         and _is_vector_target(request.target)
@@ -1347,6 +1420,20 @@ def _lower_mixed_neo_hookean(model, request: StepRequest):
     )
 
 
+def _explicit_shell_support_issue(model, request):
+    """A free blank is valid. An explicitly requested support must hit the mesh."""
+    from .constraints import DirichletConstraint, constraint_assets
+
+    # Both explicit shell formulations are serial. A rank-local empty
+    # selection would not establish an empty support in a distributed solve.
+    if model.domain.comm.size == 1:
+        selected = request.option("constraints")
+        for asset in constraint_assets(model.constraints if selected is None else selected):
+            if isinstance(asset, DirichletConstraint) and not len(asset.bc.dof_indices()[0]):
+                return f"Shell support {asset.name!r} selected no DOFs. Check the boundary and units."
+    return None
+
+
 def _explicit_shell_target(model, request):
     if getattr(getattr(model, "study", None), "assumption", None) != "shell":
         return False
@@ -1359,7 +1446,7 @@ def _explicit_shell_rejection(model, request):
     if not _explicit_shell_target(model, request):
         return None
     from ._step_explicit_shell import unsupported
-    reason = unsupported(model, request)
+    reason = unsupported(model, request) or _explicit_shell_support_issue(model, request)
     return "AFM-SHELL-EXPLICIT-SCOPE: " + reason if reason else None
 
 
@@ -1473,7 +1560,7 @@ def _accept_implicit_dynamics(model, request: StepRequest) -> bool:
     from .constitutive import hyperelasticity
 
     complete_system = all(
-        request.options.get(item) is not None for item in ("M", "K", "F")
+        request.options.get(item) is not None for item in ("M", "K")
     )
     selected_material = _selected_material(model, request)
     return (
@@ -1514,7 +1601,8 @@ def _accept_modal(model, request: StepRequest) -> bool:
     complete_system = all(request.options.get(item) is not None for item in ("M", "K"))
     return (
         request.target is not None
-        and _is_vector_target(request.target)
+        and (_is_vector_target(request.target)
+             or (complete_system and getattr(request.target, "kind", None) in {"scalar_unknown", "shell"}))
         and getattr(getattr(model, "study", None), "physics", None) == "solid_mechanics"
         and getattr(getattr(model, "study", None), "analysis", None) == "modal"
         and (
@@ -1528,6 +1616,12 @@ def _lower_modal(model, request: StepRequest):
     from . import _step_builders
 
     options = dict(request.options)
+    if getattr(request.target, "kind", None) in {"scalar_unknown", "shell"}:
+        expected = (request.target.test, request.target.trial)
+        for key in ("M", "K"):
+            form = getattr(options[key], "expression", options[key])
+            if not callable(getattr(form, "arguments", None)) or form.arguments() != expected:
+                raise ValueError(f"AFM-MODAL-SPACE: {key} must be bilinear on the target space.")
     for key in (
         "material",
         "F",
@@ -1561,9 +1655,9 @@ def _option_contract(
 class _ExplicitDynamicsOptions(StepOptionContract):
     """Central difference uses a force residual, not a global K/F solve."""
 
-    def __init__(self, *extra, required, exactly_one_of=()):
+    def __init__(self, *extra, required, exactly_one_of=(), exclude=()):
         common = tuple(
-            key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options"}
+            key for key in _COMMON_STEP_OPTIONS if key not in {"K", "F", "solver_options", *exclude}
         )
         super().__init__(accepted=(*common, *extra), required=required, exactly_one_of=exactly_one_of)
 
@@ -1603,6 +1697,34 @@ class _ExplicitDynamicsOptions(StepOptionContract):
         return issues
 
 
+def _director_target(model, request):
+    from .operators._director import DirectorBlank
+    return (isinstance(request.target, DirectorBlank)
+            and _procedure_method(model, request) == "central_difference")
+
+
+def _director_step(model, request):
+    from ._step_director import DirectorShellStep
+    return DirectorShellStep(model, request)
+
+
+register_step_provider(StepProvider(
+    name="explicit_director_shell",
+    analyses=("explicit_dynamics", "second_order_dynamics"),
+    procedure="explicit/central_difference", priority=182,
+    accepts=lambda m, r: _director_target(m, r) and not _explicit_shell_support_issue(m, r),
+    rejection_reason=lambda m, r: _explicit_shell_support_issue(m, r) if _director_target(m, r) else None,
+    lower=lambda model, request: model.add_step(_director_step(model, request)),
+    inspect_execution=lambda model, request: _director_step(model, request).summary(),
+    description="Native serial one-point director Q4, isotropic plasticity and nodal contact. "
+                "Optional mass_target_dt sets the element-local mass scaling target in time units; "
+                "dt is the actual step size. Check added inertia and response sensitivity.",
+    option_contract=_ExplicitDynamicsOptions(
+        "density", "dt", "steps", "initial_velocity", "mass_target_dt", "method",
+        required=("density", "dt", "steps"), exclude=("material",)),
+))
+
+
 register_step_provider(StepProvider(
     name="explicit_plastic_shell",
     analyses=("explicit_dynamics", "second_order_dynamics"),
@@ -1621,7 +1743,7 @@ register_step_provider(StepProvider(
     name="plastic_shell_load",
     analyses=("nonlinear_static",), procedure="standard/newton",
     accepts=_accept_shell_load, rejection_reason=_shell_rule_rejection, lower=_lower_shell_load, priority=180,
-    description="Finite-rotation plastic shell with reference loads on a flat reference surface. Serial shell_surface pairs support translating 3D analytical or oriented triangle tools with scalar penalty and optional Coulomb friction. Use a separate stage for planar profiles. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
+    description="Plastic shell: serial small-rotation DKT with linearly hardening or ideal J2, proportional prescribed values and dead loads (no contact), or finite rotations with reference loads. For finite rotations, serial shell_surface pairs support translating 3D analytical or oriented triangle tools with scalar penalty and optional Coulomb friction. Use a separate stage for planar profiles. Optional profile-tangent friction is serial; one force-controlled translation supports serial fixed increments.",
     option_contract=StepOptionContract(
         accepted=("K", "F", "constraints", "solver_options", "name", "amplitude", "incrementation", "duration", "output"),
         required=("amplitude", "incrementation", "duration")),
@@ -2033,6 +2155,19 @@ register_step_provider(
 )
 register_step_provider(
     _model_material_provider(
+        name="nonlinear_steady_heat",
+        analyses=("nonlinear_static",),
+        diagnose=_steady_nonlinear_heat_rejection,
+        accepts=_accept_steady_nonlinear_heat,
+        lower=_lower_steady_nonlinear_heat,
+        priority=100,
+        description="Newton equilibrium for steady conduction with k(T), sources, flux and convection.",
+        procedure="standard/newton",
+        option_contract=_option_contract(),
+    )
+)
+register_step_provider(
+    _model_material_provider(
         name="linear_static_operators",
         compute_backend="direct",
         diagnose=_linear_static_rejection,
@@ -2137,8 +2272,8 @@ register_step_provider(
         lower=_lower_j2,
         priority=110,
         description=(
-            "Lower J2 plasticity to quadrature-state Newton equilibrium "
-            "with algorithmic tangent and cutback."
+            "Small-strain J2 in 3D, axisymmetry or unit-thickness plane strain/stress "
+            "(planar: PETSc). Newton equilibrium with consistent tangent and cutback."
         ),
         procedure="standard/newton/stateful",
         option_contract=_option_contract(
@@ -2251,7 +2386,7 @@ register_step_provider(
         accepts=_accept_modal,
         lower=_lower_modal,
         priority=110,
-        description="Lower K/M operators to a constrained SLEPc modal solve.",
+        description="Lower K/M operators to a constrained generalized Hermitian modal solve.",
         procedure="standard/generalized_hermitian_eigenproblem",
         option_contract=_option_contract(
             "M",
@@ -2334,6 +2469,7 @@ register_step_provider(
 
 def _accept_buckling(model, request):
     return (_is_vector_target(request.target)
+            and request.option("reference_axial_force") is None
             and getattr(model.study, "physics", None) == "solid_mechanics"
             and _all_materials_support(model, request, _supports_elasticity))
 
@@ -2341,6 +2477,70 @@ def _accept_buckling(model, request):
 def _lower_buckling(model, request):
     from .mechanics.buckling import lower_buckling
     return lower_buckling(model, request)
+
+
+def _shell_buckling_rejection(model, request):
+    if getattr(request.target, "kind", None) != "shell":
+        return None
+    if (getattr(model.study, "physics", None) != "solid_mechanics"
+            or model.study.dimension != 3 or model.study.assumption != "shell"):
+        return "Use buckling_solid(dimension=3, assumption='shell')."
+    if (model.materials or model.loads or model.eigenstrains or model.boundary_models
+            or request.option("F") is not None or request.option("solver_options") is not None):
+        return "Specify section in K and load the separate preload model only."
+    K = request.option("K")
+    if K is None:
+        return None  # Missing required inputs belong to StepOptionContract.
+    from .operators.geometric import _shell_reference_error
+    reference = request.option("reference_displacement")
+    problem = _shell_reference_error(
+        K, getattr(reference, "value", reference), request.option("follower_pressure"))
+    if problem:
+        return problem
+    target = request.target
+    if target.space.mesh is not model.domain or K.expression.arguments() != (target.test, target.trial):
+        return "Use this model's shell space for both K and target."
+    return None
+
+
+def _accept_shell_buckling(model, request):
+    return (getattr(request.target, "kind", None) == "shell"
+            and _shell_buckling_rejection(model, request) is None)
+
+
+register_step_provider(StepProvider(
+    name="linear_shell_buckling", analyses=("linear_buckling",),
+    accepts=_accept_shell_buckling, lower=_lower_buckling, priority=115,
+    rejection_reason=_shell_buckling_rejection,
+    description="Shell membrane prestress with optional symmetric pressure stiffness.",
+    procedure="standard/generalized_nonhermitian_eigenproblem",
+    option_contract=StepOptionContract(
+        accepted=("K", "F", "solver_options", "reference_displacement", "reference_name",
+                  "follower_pressure", "target_factor", "constraints", "modes",
+                  "tolerance", "maximum_iterations", "name", "output"),
+        required=("K", "reference_displacement", "reference_name")),
+))
+
+
+def _accept_beam_buckling(model, request):
+    return (_is_vector_target(request.target)
+            and getattr(model.study, "physics", None) == "solid_mechanics"
+            and getattr(request.option("K"), "kind", None) in
+            {"timoshenko_beam", "euler_bernoulli_beam", "line_shell"})
+
+
+register_step_provider(StepProvider(
+    name="linear_beam_buckling", analyses=("linear_buckling",),
+    accepts=_accept_beam_buckling, lower=_lower_buckling, priority=115,
+    description="Straight beam stability under a uniform signed axial force (negative compression).",
+    procedure="standard/generalized_nonhermitian_eigenproblem",
+    option_contract=StepOptionContract(
+        # model.step forwards F=None and solver_options=None even when
+        # omitted. lower_buckling rejects actual force or solver overrides.
+        accepted=("K", "F", "solver_options", "reference_axial_force", "reference_name", "constraints", "modes",
+                  "tolerance", "maximum_iterations", "name", "output"),
+        required=("K", "reference_axial_force", "reference_name")),
+))
 
 
 register_step_provider(StepProvider(

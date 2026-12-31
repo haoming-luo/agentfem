@@ -21,6 +21,43 @@ from agentfem import (
 
 
 @pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="requires distributed state")
+def test_partial_operator_alias_and_load_rejection_are_collective():
+    from dolfinx import fem
+    from agentfem import operators
+
+    comm = MPI.COMM_WORLD
+    d = mesh.rectangle((0., 0.), (1., 1.), (4, 4), comm=comm)
+    model = models.create(study=studies.transient_heat_transfer(dimension=2), mesh=d)
+    T = model.field(fields.temperature(d, value=300.))
+    model.material(constitutive.thermoelastic(
+        young=1.e9, poisson=.3, thermal_expansion=1.e-5, density=1.,
+        specific_heat=2., conductivity=1., reference_temperature=300.))
+    reject = False
+
+    def heat(t):
+        if reject and t > 0. and comm.rank == 0:
+            raise ValueError("rank-local heat input")
+        return 1.
+
+    source = model.heat_source(8., amplitude=heat)
+    # Same physical value, but only one partition shares the actual coefficient.
+    k = source.scale if comm.rank == 0 else fem.Constant(d, 1.)
+    opts = dict(target=T, dt=.1, steps=2, progress=False, K=operators.conduction_operator(T, k))
+    with pytest.raises(ValueError, match="AFM-TRANSIENT-OPERATOR-002"):
+        model.step(**opts, operator_policy="reuse")
+    step = model.step(**opts)
+    assert step.operator_lifecycle_summary()["selected_policy"] == "refresh_each_step"
+    reject = True
+    with pytest.raises(RuntimeError, match="rank-local heat input"):
+        step.run()
+    assert not step.completed_steps
+    np.testing.assert_array_equal(T.value.x.array, 300.)
+    reject = False
+    step.run()
+    np.testing.assert_allclose(T.value.x.array, 300.8, rtol=0., atol=1.e-10)
+
+
+@pytest.mark.skipif(MPI.COMM_WORLD.size < 2, reason="requires distributed state")
 def test_distributed_wave_restart_with_declared_cg(tmp_path):
     """Separate checkpoint identity from parallel direct factorization order."""
     from agentfem import problems, solvers
@@ -144,6 +181,18 @@ def _distributed_heat_step(*, checkpoint=None, update_load=None):
     )
 
 
+def _checked_shards(path):
+    """Check correspondence, not just the number of rank files."""
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    assert manifest["rank_count"] == MPI.COMM_WORLD.size
+    shards = manifest["shards"]
+    files = {path.parent / item["path"] for item in shards}
+    assert len(files) == len(shards) == MPI.COMM_WORLD.size
+    assert all(item["sha256"] for item in shards)
+    assert all(file.is_file() for file in files)
+    return files
+
+
 def test_distributed_checkpoint_policy_writes_cadence_and_final(tmp_path):
     if MPI.COMM_WORLD.size < 2:
         pytest.skip("distributed checkpoint cadence requires at least two MPI ranks")
@@ -158,8 +207,7 @@ def test_distributed_checkpoint_policy_writes_cadence_and_final(tmp_path):
     assert [item.coordinate_value for item in step.checkpoints] == [1.0, 1.5]
     if MPI.COMM_WORLD.rank == 0:
         for record in step.checkpoints:
-            manifest = json.loads(record.path.read_text(encoding="utf-8"))
-            assert len(manifest["shards"]) == 2
+            _checked_shards(record.path)
 
 
 def test_distributed_heat_capture_uses_one_physical_time_contract_per_rank():
@@ -249,7 +297,7 @@ def test_distributed_checkpoint_retention_removes_complete_old_generations(tmp_p
     assert step.checkpoints[0].coordinate_value == pytest.approx(1.5)
     if MPI.COMM_WORLD.rank == 0:
         assert len(tuple(directory.glob("*.checkpoint.json"))) == 1
-        assert len(tuple(directory.glob("*.rank-*.npz"))) == 2
+        assert set(directory.glob("*.rank-*.npz")) == _checked_shards(step.checkpoints[0].path)
 
 
 def test_partition_bound_transient_checkpoint_restarts_collectively(tmp_path):
@@ -276,10 +324,7 @@ def test_partition_bound_transient_checkpoint_restarts_collectively(tmp_path):
     assert len(restarted.history_records) == 4
     if MPI.COMM_WORLD.rank == 0:
         assert checkpoint.is_file()
-        manifest = json.loads(checkpoint.read_text(encoding="utf-8"))
-        assert len(manifest["shards"]) == 2
-        assert all(item["sha256"] for item in manifest["shards"])
-        assert len(tuple(Path(root).glob("distributed_heat.*.rank-*.npz"))) == 2
+        assert set(Path(root).glob("distributed_heat.*.rank-*.npz")) == _checked_shards(checkpoint)
 
 
 def test_transient_checkpoint_rejects_rank_divergent_time_identity(tmp_path):

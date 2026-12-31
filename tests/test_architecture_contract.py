@@ -241,6 +241,26 @@ def test_operator_core_does_not_select_concrete_physics():
     assert (PACKAGE / "operators" / "dispatch.py").exists()
 
 
+def test_cell_expression_runtime_selection_stays_in_assembly():
+    """Callers must not silently require JIT on an installed-operator runtime."""
+    bypasses = []
+    for path in PACKAGE.rglob("*.py"):
+        if path == PACKAGE / "assembly.py":
+            continue
+        source = path.read_text(encoding="utf-8")
+        if "Expression" not in source:
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Call):
+                name = ast.unparse(node.func)
+                if name in {"fem.Expression", "dolfinx.fem.Expression", "InstalledExpression"}:
+                    bypasses.append(f"{path.relative_to(PACKAGE)}:{node.lineno}")
+            elif isinstance(node, ast.ImportFrom) and node.module == "dolfinx.fem":
+                if any(item.name == "Expression" for item in node.names):
+                    bypasses.append(f"{path.relative_to(PACKAGE)}:{node.lineno}")
+    assert not bypasses, f"Use assembly._cell_expression for live cell expressions: {bypasses}"
+
+
 def test_forbidden_cross_layer_imports_do_not_regrow():
     violations = []
     for source, forbidden in _architecture_contract.FORBIDDEN_IMPORTS.items():

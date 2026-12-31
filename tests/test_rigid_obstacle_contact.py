@@ -143,6 +143,73 @@ def test_rigid_surface_and_motion_have_exact_geometry_semantics():
     )
 
 
+@pytest.mark.parametrize("cell,mode", [
+    ("triangle", "pointwise"), ("quadrilateral", "pointwise"),
+    ("quadrilateral", "edge_average"),
+])
+def test_plane_gap_at_release_avoids_subtracting_interpolated_world_coordinates(cell, mode):
+    from dolfinx import fem
+    import ufl
+
+    # Exact binary offsets: isolate interpolation from input rounding.
+    y, g, k = 1024., 2.**-13, 1.e7
+    domain = mesh.rectangle((0., y), (2., y+1.), (5, 3), cell_type=cell)
+    side = mesh.face(domain, axis="y", value=y, name="base", tag=1)
+    plane = boundary_models.rigid_plane(point=(0., y-g), normal=(0., 1.))
+    contact = boundary_models.rigid_obstacle_contact(
+        on=side, surface=plane, penalty=k, gap_sampling=mode,
+    )
+    u = fem.Function(fem.functionspace(domain, ("Lagrange", 1, (2,))))
+    vertical = ufl.as_vector((0., 1.))
+    work = fem.form(contact.form(u, vertical))
+    potential = fem.form(contact.energy_form(u))
+    # One compiled form must see opening, exact touch and genuine penetration.
+    for penetration in (-2.**-34, 0., 2.**-34):
+        u.x.array[1::2] = -g - penetration
+        force = -domain.comm.allreduce(fem.assemble_scalar(work))
+        energy = domain.comm.allreduce(fem.assemble_scalar(potential))
+        compression = max(0., penetration)
+        assert force == pytest.approx(2.*k*compression, abs=2.e-11, rel=1.e-8)
+        assert energy == pytest.approx(k*compression**2, abs=1.e-22, rel=1.e-8)
+
+
+def test_translated_inclined_plane_closes_force_energy_and_tangent():
+    from dolfinx import fem
+    import ufl
+
+    # Cut at x = 1/8, a mesh vertex. Over the active length the pressure
+    # decreases linearly to zero. The other edge must remain open.
+    origin, length, k = 2.**24, .375, 2.e4
+    domain = mesh.mapped_grid(axes=(np.linspace(-.25, .25, 5) + origin,
+                                    np.array([0., .5]) - origin), cell_type="quadrilateral")
+    side = mesh.face(domain, axis="y", value=-origin, name="base", tag=1)
+    normal = np.array((.6, .8))
+    plane = boundary_models.rigid_plane(point=(origin, -origin), normal=normal)
+    contact = boundary_models.rigid_obstacle_contact(on=side, surface=plane, penalty=k)
+    u = fem.Function(fem.functionspace(domain, ("Lagrange", 1, (2,))))
+    u.x.array.reshape(-1, 2)[:] = -normal * (.125 * normal[0])
+    n = ufl.as_vector(normal.tolist())
+
+    def integral(expression):
+        return domain.comm.allreduce(fem.assemble_scalar(fem.form(expression)))
+
+    assert -integral(contact.form(u, n)) == pytest.approx(k*.6*length**2/2, rel=1.e-12)
+    assert integral(contact.energy_form(u)) == pytest.approx(k*.6**2*length**3/6, rel=1.e-12)
+    assert integral(contact.tangent(u, n, n)) == pytest.approx(k*length, rel=1.e-12)
+
+
+def test_rigid_projection_preserves_sub_ulp_displacement_and_cutoff():
+    y = float(2**20)
+    plane = boundary_models.rigid_plane(point=(0., y), normal=(0., 1.))
+    tiny = 2.**-40
+    projection = plane.project((0., y), displacement=(0., -tiny))
+    assert projection.signed_gaps[0] == -tiny
+    outside = plane.project((0., y), displacement=(0., -tiny), maximum_distance=tiny / 2.)
+    assert not outside.valid[0]
+    with pytest.raises(ValueError, match="one finite displacement"):
+        plane.project([(0., y), (1., y)], displacement=(0., -tiny))
+
+
 def test_rigid_obstacle_contact_contract_is_explicitly_bounded():
     model, displacement, contact = _contact_model()
 

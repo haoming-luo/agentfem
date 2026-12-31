@@ -1,0 +1,236 @@
+{
+  "acceptable": 58,
+  "actual_values_exact": 395,
+  "artifacts_byte_equal": {
+    "csv": 102,
+    "h5": 63,
+    "json": 9,
+    "npz": 54,
+    "xdmf": 63
+  },
+  "baseline_records_sha256": "44d25633c77561e3f6d6e0590f00038a28d9f8ae1d0f8c8aa0f74ffc3c7fe661",
+  "baseline_summary_sha256": "87b7aeb1ccdf391fa08928d69b60314c157cf9a5e7498683947e61d2910a344d",
+  "baseline_wheel_sha256": "5ad26ad37bc9a14e402a41016268ff57b22b7b92ff03f296c2460bc3a24d12ac",
+  "candidate": "joint063-rc",
+  "checks": 395,
+  "completed": 99,
+  "exceptions": "Batch 11 dyna8 remains out of tolerance on five modes. Changed timf1 and reprise_1 still pass. Batch 12 original testICT3 passes its broad tolerance, not approved for publication. Pure T3 at nu=0.4999 still fails the original bands; the 2% criterion applies only to supplemental mixed formulations.",
+  "failed_checks": 144,
+  "fiber_section_sha256": "b59448890655488db1984b6a019fdf1ec36383d8d95b498eb0d616cee365e206",
+  "groups": {
+    "10:base": {
+      "accepted": 11,
+      "artifacts": 43,
+      "checks": 40,
+      "failed": 0,
+      "runs": 11
+    },
+    "10:changed": {
+      "accepted": 0,
+      "artifacts": 34,
+      "checks": 8,
+      "failed": 7,
+      "runs": 7
+    },
+    "10:preload_subdivisions": {
+      "accepted": 1,
+      "artifacts": 6,
+      "checks": 1,
+      "failed": 0,
+      "runs": 1
+    },
+    "11:base": {
+      "accepted": 12,
+      "artifacts": 46,
+      "checks": 65,
+      "failed": 5,
+      "runs": 13
+    },
+    "11:changed": {
+      "accepted": 2,
+      "artifacts": 46,
+      "checks": 65,
+      "failed": 55,
+      "runs": 13
+    },
+    "12:T3_limit": {
+      "accepted": 0,
+      "artifacts": 12,
+      "checks": 8,
+      "failed": 4,
+      "runs": 4
+    },
+    "12:base": {
+      "accepted": 7,
+      "artifacts": 17,
+      "checks": 39,
+      "failed": 0,
+      "runs": 7
+    },
+    "12:changed": {
+      "accepted": 0,
+      "artifacts": 23,
+      "checks": 43,
+      "failed": 32,
+      "runs": 9
+    },
+    "12:mixed": {
+      "accepted": 16,
+      "artifacts": 48,
+      "checks": 32,
+      "failed": 0,
+      "runs": 16
+    },
+    "13:base": {
+      "accepted": 7,
+      "artifacts": 7,
+      "checks": 34,
+      "failed": 0,
+      "runs": 7
+    },
+    "13:changed": {
+      "accepted": 0,
+      "artifacts": 7,
+      "checks": 34,
+      "failed": 28,
+      "runs": 7
+    },
+    "13:refined": {
+      "accepted": 2,
+      "artifacts": 2,
+      "checks": 13,
+      "failed": 0,
+      "runs": 2
+    },
+    "13:refined_changed": {
+      "accepted": 0,
+      "artifacts": 2,
+      "checks": 13,
+      "failed": 13,
+      "runs": 2
+    }
+  },
+  "installed_members_verified": 967,
+  "installed_section_tests_passed": 36,
+  "machine": "Darwin arm64",
+  "native_modules_available": 4,
+  "numpy": "2.4.6",
+  "parallel_limit": 2,
+  "procedure": "Replayed r10d (including separate CEA history), r11e/r11f, mixed12 final-* and native13 native/fine in fresh output directories. Only execution order, concurrency, audit installation paths and package identity pins were changed. No project edits.",
+  "python": "3.11.15",
+  "records_sha256": "a4f2f6f5c07a4a20f3f971415bbc3099774659c71de07b59881c25142abfaeff",
+  "reference_files_verified": 48,
+  "reference_manifest_sha256": "6b6bb457e1ad7e942c50d7a786ebfb84e1d38f609987f3fcd3cbe6edecc6d6b0",
+  "restart": "Both reprise_1 portable state files are byte-identical by artifact name. Checkpoint JSON differs only in fresh generation IDs and corresponding filenames; both payload references and hashes checked.",
+  "runs": 99,
+  "samples": {
+    "dyna8": {
+      "actual_Hz": [
+        8.471963456498598,
+        16.51678775190891,
+        51.02866234241609,
+        65.70212406381987,
+        130.48851792459,
+        135.24008891154674
+      ],
+      "failed": [
+        "f2",
+        "f3",
+        "f4",
+        "f5",
+        "f6"
+      ],
+      "independent_CU20": {
+        "max_residual": 2.5554642500426146e-11,
+        "relative_frequency_discrepancy": 1.383249070840975e-11
+      },
+      "reference_Hz": [
+        8.391,
+        16.78,
+        52.52,
+        59.75,
+        105,
+        129.6
+      ]
+    },
+    "elasp": {
+      "fine_max_error_percent": 0.7382562661088832,
+      "summary_max_error_percent": 1.170831167816866
+    },
+    "limitT3/final-pure40": {
+      "corner_um": 11.72476333005149,
+      "error_percent": 21.829699779642052,
+      "reference_um": 14.999
+    },
+    "mixed/final-p1n40v4999": {
+      "corner_um": 14.967715976160317,
+      "error_percent": 0.20857406386881605,
+      "reference_um": 14.999
+    },
+    "mixed/final-p2n40v4999": {
+      "corner_um": 14.980502986926544,
+      "error_percent": 0.12332164193249451,
+      "reference_um": 14.999
+    },
+    "plas14": {
+      "curve_L2_percent": 2.3720122568095356,
+      "peak_MN": 0.07724658208102683
+    },
+    "testICT3/final-base": {
+      "corner_um": 10.79180512057601,
+      "error_percent": 27.327911645952785,
+      "reference_um": 14.849999999999998
+    },
+    "tran2": {
+      "T6": {
+        "actual": 1.2679621862355392,
+        "expected": 1.253,
+        "observable": "T6",
+        "unit": "K"
+      },
+      "independent": {
+        "peak_balance_error_W": 2.7137382372772843e-13,
+        "peak_boundary_reaction_difference_W": 8.582704857199199e-15
+      }
+    },
+    "tran8": {
+      "T_C": {
+        "actual": 36.89314483059479,
+        "expected": 36.6,
+        "observable": "T_C",
+        "unit": "degC"
+      },
+      "balance": {
+        "actual": 1.7644197214394808e-10,
+        "expected": 0,
+        "observable": "peak_imbalance",
+        "unit": "W/m"
+      }
+    },
+    "vibr4": {
+      "fine_max_error_percent": 1.9992821222582502,
+      "summary_max_error_percent": 3.9422649448785485
+    }
+  },
+  "scipy": "1.17.1",
+  "scope": "Installed macOS wheel. Historical inputs, targets, tolerances and verdicts checked per claim. No new Cast3M solve. The 40 projects include controls, not 40 independent physical benchmarks.",
+  "sdist_sha256": "86081ef3c3ae8a0c659e91b11bdb43fc760172baa3cafaf0802ae44e2faa09c3",
+  "sealed_artifacts_checked": {
+    "csv": 102,
+    "h5": 63,
+    "json": 11,
+    "npz": 54,
+    "xdmf": 63
+  },
+  "source_manifest_sha256": "364ef805196566408f860d65b125b0484411b84ef7fe5513e67634d5a5db27d2",
+  "source_python_files_verified": 681,
+  "unchanged_project_pairs": 40,
+  "unchanged_run_sections": {
+    "history_records": 99,
+    "quantity_records": 99,
+    "verification": 99
+  },
+  "verdicts_unchanged": 99,
+  "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+  "wheel_sha256": "2db47561bd5771bfd8fe3f5da6ea0621b4493f9b4f20c6beaab8b45f05593098"
+}

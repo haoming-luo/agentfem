@@ -6,11 +6,17 @@ from dataclasses import replace
 
 import numpy as np
 
-from .contact_friction import TangentialContactRecord
+from .contact_friction import PenaltyCoulombFrictionLaw, TangentialContactRecord
+from .contact_response import FrictionlessPenaltyContactLaw, _normal_response
 
 
 def outer(a, b):
     return a[..., :, None] * b[..., None, :]
+
+
+def _built_in_laws(pair):
+    return (type(pair.law) is FrictionlessPenaltyContactLaw
+            and (pair.friction is None or type(pair.friction) is PenaltyCoulombFrictionLaw))
 
 
 def face_response(projector, x, position, old=None, *, tangent=True):
@@ -19,13 +25,28 @@ def face_response(projector, x, position, old=None, *, tangent=True):
     local = x - position
     p, H, outside = projector.evaluate(local)
     n, g = p.normals, p.signed_gaps
-    response = pair.law.evaluate(replace(p, signed_gaps=np.where(outside, 0.0, g)))
-    pressure = response.pressures
+    law = pair.friction
+    # The explicit shell owns the quadrature order and the entire pending
+    # row. Only built-in laws can use their internal point fields directly.
+    aligned = not tangent and _built_in_laws(pair)
+    gaps = np.where(outside, 0.0, g) if outside.any() else g
+    if aligned:
+        # ToolProjector has validated the projection; the shell requires a
+        # positive scalar penalty and rejects invalid projections.
+        penetration, pressure, energy = _normal_response(gaps, pair.law.penalty)
+        active = penetration > 0.
+        normal = pressure[:, None] * n
+        if not (np.isfinite(energy).all() and np.isfinite(normal).all()):
+            raise ValueError("Nonfinite contact energy or traction.")
+    else:
+        response = pair.law.evaluate(p if gaps is g else replace(p, signed_gaps=gaps))
+        pressure = response.pressures
+        active = response.active
+        normal = response.contact_tractions_on_structure
     K = None
     if tangent:
-        dp = -pair.law.penalty * n * response.active[:, None]
+        dp = -pair.law.penalty * n * active[:, None]
         K = outer(n, dp) + pressure[:, None, None] * H
-    normal = response.contact_tractions_on_structure
     data = dict(
         x=x.copy(),
         local=local,
@@ -37,21 +58,21 @@ def face_response(projector, x, position, old=None, *, tangent=True):
         traction=normal,
         facets=p.entity_ids if p.entity_ids is not None else np.full(len(x), -1),
     )
-    law = pair.friction
     if law is None:
         return data, K
 
-    ids = np.arange(len(x))
+    ids = None if aligned else np.arange(len(x))
     accepted = None
-    delta = np.zeros_like(x)
     if tangent:
         P = np.eye(3) - outer(n, n)
         D = P.copy()
-    if old is not None:
+    if old is None:
+        delta = np.zeros_like(x)
+    else:
         delta = local - old["local"]
         # Do not count flight before first touch as sliding. Linear gap
         # interpolation gives the active fraction for a closing increment.
-        closing = (old["gap"] > 0) & response.active & ~old["outside"]
+        closing = (old["gap"] > 0) & active & ~old["outside"]
         i = np.flatnonzero(closing)
         den = old["gap"][i] - g[i]
         fraction = -g[i] / den
@@ -69,7 +90,8 @@ def face_response(projector, x, position, old=None, *, tangent=True):
         delta[old["outside"]] = 0.0
         a = old["elastic_slip"]
         m = np.where((old["pressure"] > 0)[:, None], old["normal"], n)
-        accepted = TangentialContactRecord(ids, m, a, old["dissipation"], old["released"])
+        previous = m, a, old["dissipation"], old["released"]
+        accepted = previous if aligned else TangentialContactRecord(ids, *previous)
         # d[P delta]/dx, including curvature of the current tangent plane.
         # Minimal transport a' = a - (a.n)(m+n)/(1+m.n).
         c = 1.0 + np.sum(m * n, axis=1)
@@ -79,6 +101,11 @@ def face_response(projector, x, position, old=None, *, tangent=True):
             D -= np.sum(n * delta, axis=1)[:, None, None] * H + outer(n, delta) @ H
             beta = np.sum(a * n, axis=1) / c
             D -= beta[:, None, None] * H + outer((m + n) / c[:, None], a - beta[:, None] * m) @ H
+
+    if aligned:
+        data.update(law._aligned_trial(delta, n, active, pressure, accepted))
+        data["traction"] = normal + data["friction"]
+        return data, None
 
     shear = law.evaluate(
         point_ids=ids, normal_response=response, relative_displacement_increment=delta, accepted=accepted

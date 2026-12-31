@@ -238,6 +238,153 @@ published result. The XDMF series still spans the full accepted path.
 
 ## Explicit shell dynamics
 
+### One-point director Q4 (experimental)
+
+Use [the cantilever example](https://github.com/haoming-luo/agentfem/blob/main/examples/director_shell_bending.py)
+for an independent first-period check. Choose the element explicitly:
+one **in-plane** point, with independent history at every thickness point.
+This is a separate formulation, not a backend switch for MITC4 or an S4R replica.
+
+```python
+# On an explicit shell study, assign an isotropic table (all Hill ratios 1).
+sheet = operators.director_shell(model, thickness=t, layers=7, hourglass=hg)
+# Apply homogeneous supports to sheet.displacement and sheet.rotation.
+# For tools, add ContactProperty.shell_surface(..., side=..., rim="leave").
+step = model.step(target=sheet, density=rho, dt=dt, steps=n)
+step.solve(until=n // 2, workers=4)
+step.save(checkpoint, path_identity="press-v1")  # a nonempty string
+
+# In a fresh process, repeat the model and contact definitions above.
+step = model.step(target=sheet, density=rho, dt=dt, steps=n)
+step.load(checkpoint, path_identity="press-v1")
+energy, tools = step.diagnostics()  # valid immediately after load
+print(step.summary()["physical_mass"], energy["kinetic"])
+step.solve(workers=4)
+```
+
+For a final XDMF frame, pass `output="final.xdmf"` to the resumed
+`model.step` and replace the last line with
+`result = step.solve_result(section_fields={"equivalent_plastic_strain": [1, 7]}, strict_output=True)`.
+This writes displacement and the two outer layers at the final accepted
+time. For intermediate frames use `results.AcceptedFields.shell_series`.
+
+- One rank, flat XY, convex Q1 quads, native shell extension. No silent
+  fallback. A free blank needs no supports. Each declared support must
+  select at least one degree of freedom. Use a positive dimensionless hourglass coefficient and check
+  artificial energy and mesh sensitivity. For both explicit shell formulations, pass a translation triple, a mixed
+  velocity field or a pure function as `initial_velocity`. A function receives
+  reference coordinates shaped `(3, n)` and returns `(translation, angular_velocity)`
+  in length/time and radians/time. Each rate is a triple or a `(3, n)` array.
+  The two fields may have different interpolation sites. Rotations describe supports and initial rates;
+  the evolved variable is a unit director without a drilling degree of freedom.
+- The incremental corotational plane-stress J2 return solves one scalar
+  consistency equation. It uses the supplied isotropic table, with a plateau
+  beyond its last entry. This is **not** the logarithmic material history.
+  Section lever arms use the nominal thickness divided by area stretch.
+  Edge shear and stabilization remove the five spurious zero-energy modes
+  without penalizing a quadratic Kirchhoff twist to first order.
+- Translating triangle tools use nodal normal contact and an offset friction
+  couple. Each node carries its own spring. At first touch only the closed
+  fraction slides. Separation releases stored tangential energy. A moving
+  tool beyond the search band cannot load an initially resting blank;
+  this certificate expires on first possible interaction. No self-contact.
+- Contact area, mass and rotary inertia use the same integrated Q4 nodal
+  weights. For area A and adjacent edge cross product Jᵢ at corner i,
+  the reference area carried by that node is (2A + Jᵢ)/12. It reduces
+  to A/4 on a parallelogram. Uniform pressure on a trapezoid acts at
+  its area centroid. The stability estimate accounts for the lightest
+  corner. Rebuild earlier experimental equal-share runs from the start;
+  do not reuse a checkpoint across these discretizations.
+- Contact uses the nominal thickness or an explicit isochoric update.
+  With nominal thickness only, `contact_thickness_limit="facet"` caps the
+  diameter by adjacent cell widths (vertex to opposite segment). It leaves
+  the section, density and inertia unchanged. This local bound does not
+  implement a perimeter shift or another solver's automatic reduction.
+- Check `step.summary()["hardening"]` against the material data. It counts
+  accepted section points and cells beyond the last tabulated plastic
+  strain. The yield stress then stays constant. This is not a damage
+  criterion. Compare a local stretch over the same material edges, not
+  just the whole perimeter. The minimum and maximum contact thickness
+  in the summary describe the initial envelope, not an evolving field.
+- Inspect `step.summary()` for the initial stability estimate. Contact
+  penalties, time step and mesh matter independently. Mass scaling is off
+  unless `mass_target_dt` is set. Verify both mass and rotary factors, rerun
+  at a smaller step with the same mass, then compare to unscaled dynamics.
+  A small final displacement difference need not mean similar forces.
+- Use `step.solve(accepted=observe, every=k)` to sample an absolute interval
+  and the requested endpoint. Here the callback and `frames.with_tools`
+  receive the **step**. Save U and selected equivalent plastic strains;
+  point 1 is the bottom. The restart also carries forces, directors, rates,
+  all section stresses and contact history. For the discrete work balance,
+  compare the change of kinetic energy minus kinetic correction plus
+  projection loss against external minus internal work. Plastic work is
+  integrated along the piecewise-linear yield table, including any plateau.
+  It is part of internal work, not a separate energy source.
+
+#### When one in-plane point misses bending
+
+A linear strain through the **width** of a strip can vanish at its
+centre. Adding section points through the thickness does not resolve it.
+For initially flat, convex Q4s use
+`membrane_stabilization="enhanced"` on `operators.director_shell` to
+derive the in-plane response from the elastic plane-stress law and
+reference shape. The default `"uniform"` keeps the original scalar
+stabilization and its checkpoint identity.
+
+- At setup, integrate the two non-affine displacements and four
+  zero-mean enhanced gradients at 2×2 points and eliminate the latter
+  locally. For a rectangle of sides L, H, thickness t and alternating
+  corner sum h, the linear energy is
+  `E L H t [(h_x/L)² + (h_y/H)²] / 24`. The constitutive update is still
+  one point per layer. No extra dynamic degrees of freedom are introduced.
+- The material directions follow the surface polar rotation. Include the
+  rotation derivative in virtual work. In each eigenmode the baseline
+  stiffness is the lesser of the condensed stiffness and the uniform
+  hourglass stiffness. `membrane_floor_clipped_cells` counts cells for
+  which the uniform value would make at least one mode too stiff.
+- For excess stiffness C above the baseline, set `g = hᵀ C h` in the
+  transported frame. Use energy `g/2` up to
+  `B = 2(1−ν) V σ_last² / E`, then `sqrt(g B) − B/2`. This keeps
+  the energy and its gradient continuous. B follows from the maximum
+  plane-stress compliance norm at the table plateau; it caps the added
+  modal force, **not** the section stress. This is recoverable
+  stabilization, not an additional plastic work term. Monitor hourglass
+  energy, edge stretch and sensitivity to mesh and time step.
+
+For a separate, **mesh-dependent** contact discretization choose
+`contact_thickness_limit="dual"` with `thickness_mode="fixed_nominal"`.
+Join edge midpoints to the Q4 centre. The contact diameter is at most the
+shortest corner-to-opposite-subfacet distance across adjacent cells
+(half a side on a square). A finer mesh therefore changes the collision
+envelope. Do not use this limit as a material thickness or interpret such
+a refinement as fixed-thickness convergence. Neither limiter moves the
+perimeter or reproduces a vendor's proprietary contact algorithm.
+
+Background: [incompatible modes](https://docs.software.vt.edu/abaqusv2025/English/SIMACAETHERefMap/simathe-c-incompatible.htm),
+[section control and plastic bending](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEELMRefMap/simaelm-c-sectioncontrol.htm),
+[general contact thickness and perimeters](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEITNRefMap/simaitn-c-contactcontrolsassign.htm).
+
+#### Independent checks for the one-point element
+
+| Quantity | Check |
+| --- | --- |
+| In-plane bending | Compare energy and end moment on rectangles in both directions, rotate reference axes under stretch, check virtual work before and after saturation and reject a conflicting restart. |
+| Bending and twist | Impose quadratic deflection on a skew patch. Compare edge couples to the analytical moment tensor. A rigid rotation leaves six free modes. |
+| Stress and plastic work | Compare every layer through reversal to a 3-D radial return with an outer solve for zero normal stress. Check a free square against the analytical energy at maximum stretch and first elastic unloading. |
+| Time integration | Check cantilever period and oblique director oscillation. Compare the estimated initial step against the largest eigenvalue of the differentiated residual on a slender cell. |
+| Contact | Check sticking, Coulomb sliding, moment arms, release and recontact. Compare a faceted cylinder to its analytical limit and a skew blank between saddle tools to resolved corner forces. |
+| Failure and restart | Reject folded corners and excessive penetration. Change worker count after a save and compare every accepted field and history. |
+
+For an installed build, run the example outside the source tree and check
+the result manifest. A one-rank arm64 installation with seven layers
+gave 8.75707 ms versus 8.75457 ms in the slender-beam limit (0.029%
+difference, gate 1%). This measures elastic bending, not forming accuracy.
+The contact tests above use synthetic surfaces and require no private inputs.
+On a real part, report tool-force histories, work and layer fields at
+unchanged physical mass before drawing conclusions about mass scaling.
+
+### MITC4 with physical face quadrature
+
 Run the editable `examples/explicit_shell_press` project with
 the same plastic section, physical faces and friction law as a static
 model. Specify density in consistent units. Tool translations use elapsed
@@ -364,12 +511,20 @@ run. Inspect `step.summary()["inertia"]` for the added mass, largest factor
 and number of affected nodes. Controller indices are local, not input labels.
 Compare at fixed dt with and without scaling, then refine time at fixed mass.
 
-For large Hill48 sections, `step.solve(workers=4)` can distribute independent
-blocks to the installed native kernel. The default is one worker. Assembly,
-contact and acceptance stay on the calling thread. An unsupported lane uses
-the checked section route. Read `step.summary()["last_step_sections"]`
-after an increment for the numbers of fused and standard sections on
-that increment. A fresh or just-restored step has no local sample yet.
+Use `step.solve(workers=4)` to share a worker pool across Hill48 section
+blocks and independent triangulated tools with built-in contact laws.
+The default is one worker. Assembly, tool motion and acceptance stay on
+the calling thread. A cached search window reuses **candidate facets**,
+not gaps, projections or forces. An unsupported section takes the checked
+3D route, including all its layers. Read `step.summary()["last_step_sections"]`
+for the fused and standard counts at the last increment of this solve.
+
+For unobserved intermediate increments, the native explicit path can omit
+the section stiffness. It still solves the local material equations. Each
+accepted callback, solve endpoint and recoverable stop exposes the current
+tangent for stability review or restart. To record only selected times,
+call `solve(until=...)` at those stations. Do not change the step size to
+reduce output frequency.
 Never use worker count to change physics.
 
 For triangulated tools, `step.contact_search_diagnostics()` reports query

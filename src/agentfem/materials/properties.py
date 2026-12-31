@@ -222,6 +222,42 @@ def temperature_property(temperatures, values, **kwargs) -> TemperaturePropertyT
     return TemperaturePropertyTable(temperatures, values, **kwargs)
 
 
+def _temperature_coefficient(item, temperature):
+    if isinstance(item, TemperaturePropertyTable):
+        if isinstance(temperature, (int, float, np.ndarray, np.number)):
+            return item(temperature)
+        return item.ufl_value(temperature)
+    return float(item)
+
+
+@dataclass(frozen=True)
+class ThermalConductivity:
+    """Isotropic steady conduction without unrelated mechanical or capacity data."""
+
+    conductivity: float | TemperaturePropertyTable
+    name: str = "thermal conductivity"
+
+    def __post_init__(self):
+        k = self.conductivity
+        if isinstance(k, TemperaturePropertyTable):
+            values = k.values
+        else:
+            if isinstance(k, (bool, np.bool_, str, bytes)) or not np.isscalar(k):
+                raise TypeError("Thermal conductivity requires a real scalar or a temperature table.")
+            values = float(k)
+            object.__setattr__(self, "conductivity", values)
+        if not np.all(np.isfinite(values)) or not np.all(values > 0.0):
+            raise ValueError("Thermal conductivity must be finite and positive.")
+
+    def conductivity_at(self, temperature):
+        return _temperature_coefficient(self.conductivity, temperature)
+
+    def as_dict(self):
+        k = self.conductivity
+        return {"model": "thermal_conductivity", "name": self.name,
+                "conductivity": k.as_dict() if isinstance(k, TemperaturePropertyTable) else float(k)}
+
+
 @dataclass(frozen=True)
 class ElasticIsotropicProperties:
     """Isotropic linear-elastic material properties."""
@@ -388,12 +424,7 @@ class TemperatureDependentThermoElasticProperties:
                 raise ValueError(f"Invalid temperature-dependent {property_name} values.")
 
     def coefficient(self, name: str, temperature):
-        item = getattr(self, name)
-        if isinstance(item, TemperaturePropertyTable):
-            if isinstance(temperature, (int, float, np.ndarray, np.number)):
-                return item(temperature)
-            return item.ufl_value(temperature)
-        return float(item)
+        return _temperature_coefficient(getattr(self, name), temperature)
 
     @property
     def state_dependent_heat_transfer(self) -> bool:

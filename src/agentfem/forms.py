@@ -10,6 +10,53 @@ import ufl
 from . import fields as field_api
 
 
+def _shared_domains(form):
+    """Use one DOLFINx domain table per measure, not one marker namespace per model.
+
+    Independent regions can both use tag 1. Rebind each integral by its own
+    entities, keeping additive sources separate even when their supports overlap.
+    """
+    from dolfinx import fem
+    from dolfinx.fem.forms import get_integration_domains
+    from .mesh._tags import check_tags
+
+    if not isinstance(form, ufl.Form):
+        return form
+    integrals = form.integrals()
+    replacements = {}
+    for kind in ("cell", "exterior_facet", "interior_facet"):
+        group = [i for i in integrals if i.integral_type() == kind]
+        # Even a single tag table can belong to a different mesh. DOLFINx
+        # also accepts explicit integration-domain lists (not MeshTags).
+        for item in group:
+            tags, marker = item.subdomain_data(), item.subdomain_id()
+            if marker == "everywhere" or tags is None or isinstance(tags, list):
+                continue
+            topology = item.ufl_domain().ufl_cargo().topology
+            dim = topology.dim if kind == "cell" else topology.dim - 1
+            check_tags(tags, topology, dim, marker)
+        if len({id(i.subdomain_data()) for i in group}) <= 1:
+            continue
+        if kind == "interior_facet":
+            raise ValueError("Expected one common tag table for interior facets.")
+        table = []
+        for item in group:
+            tags, marker = item.subdomain_data(), item.subdomain_id()
+            if marker != "everywhere":
+                if not isinstance(marker, int) or tags is None or isinstance(tags, list):
+                    raise ValueError(f"Expected individual {kind.replace('_', ' ')} tags on the solution mesh.")
+                (_, entities), = get_integration_domains(getattr(fem.IntegralType, kind), tags, [marker])
+                marker = len(table) + 1
+                table.append((marker, entities))
+            replacements[id(item)] = (marker, table)
+    if not replacements:
+        return form
+    return ufl.Form([
+        i.reconstruct(subdomain_id=replacements[id(i)][0], subdomain_data=replacements[id(i)][1])
+        if id(i) in replacements else i for i in integrals
+    ])
+
+
 def _tet15_templates(space):
     """Only these exact two operators use the certified Tet15 basis."""
     from dolfinx import fem
@@ -59,10 +106,35 @@ def _operator_signature(form):
     return key
 
 
+def _gradient_product(integrand, measure):
+    """Integrate two first derivatives without underintegrating prism modes."""
+    form = integrand * measure
+    # Pk(triangle) x Pk(interval): differentiation leaves the other factor
+    # untouched. UFL 2026.1 discounts one degree per gradient on prisms.
+    # Restore both, retaining the coefficient degree and any user-set rule.
+    updated = None
+    for index, integral in enumerate(form.integrals()):
+        metadata = integral.metadata()
+        if (integral.integral_type() == "cell"
+                and integral.ufl_domain().ufl_cell().cellname == "prism"
+                # Leave higher-order geometry to FFCx: its Jacobian terms
+                # can demand a higher degree than the untransformed form.
+                and integral.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1
+                and metadata.get("quadrature_degree", -1) < 0
+                and metadata.get("quadrature_rule", "default") == "default"):
+            expanded = ufl.algorithms.expand_derivatives(integral.integrand())
+            degree = ufl.algorithms.estimate_total_polynomial_degree(expanded)
+            if updated is None:
+                updated = list(form.integrals())
+            updated[index] = integral.reconstruct(
+                metadata={**metadata, "quadrature_degree": degree + 2})
+    return ufl.Form(updated) if updated is not None else form
+
+
 def stiffness_form(stress, strain_test, measure=ufl.dx):
     """Internal stiffness/virtual-work form, ``sigma : epsilon(test)``."""
 
-    return ufl.inner(stress, strain_test) * measure
+    return _gradient_product(ufl.inner(stress, strain_test), measure)
 
 
 def _material_gradient(field):
@@ -90,9 +162,9 @@ def _j2_tangent_form(z, bulk, test, trial, measure, weight=1.):
     return weight * (bulk * volume + z[6] * shear - z[7] * radial) * measure
 
 
-def _inertia_coefficient(value, trial):
-    # Keep density and viscous coefficients live, like elastic moduli. One
-    # installed kernel serves all material values and both inertia operators.
+def _live_scalar(value, trial):
+    # Keep numeric parameters live on the precompiled path so different
+    # loads and material values can share a kernel.
     if isinstance(value, (int, float)):
         from dolfinx import fem, has_petsc
         if not has_petsc:
@@ -106,7 +178,7 @@ def mass_form(density, trial_function, test_function, measure=ufl.dx):
     """Consistent mass form, ``rho * trial . test``."""
 
     trial_function = field_api.unwrap(trial_function)
-    density = _inertia_coefficient(density, trial_function)
+    density = _live_scalar(density, trial_function)
     return ufl.inner(density * trial_function, test_function) * measure
 
 
@@ -114,7 +186,7 @@ def damping_form(coefficient, trial_function, test_function, measure=ufl.dx):
     """Viscous damping form, ``c * trial . test``."""
 
     trial_function = field_api.unwrap(trial_function)
-    coefficient = _inertia_coefficient(coefficient, trial_function)
+    coefficient = _live_scalar(coefficient, trial_function)
     return ufl.inner(coefficient * trial_function, test_function) * measure
 
 
@@ -122,7 +194,8 @@ def diffusion_form(conductivity, trial_function, test_function, measure=ufl.dx):
     """Diffusion/conduction form, ``k * grad(trial) . grad(test)``."""
 
     trial_function = field_api.unwrap(trial_function)
-    return conductivity * ufl.inner(ufl.grad(trial_function), ufl.grad(test_function)) * measure
+    integrand = conductivity * ufl.inner(ufl.grad(trial_function), ufl.grad(test_function))
+    return _gradient_product(integrand, measure)
 
 
 def inertial_form(density, acceleration, test_function, measure=ufl.dx):
@@ -132,22 +205,34 @@ def inertial_form(density, acceleration, test_function, measure=ufl.dx):
     return ufl.inner(density * acceleration, test_function) * measure
 
 
+def _load_integrand(value, test_function):
+    value = field_api.unwrap(value)
+    if isinstance(value, ufl.constantvalue.Zero):
+        # Unbound loads acquire their mesh only when the test field is known.
+        import numpy as np
+        from .kernel.constants import constant
+
+        if value.ufl_free_indices or value.ufl_shape != test_function.ufl_shape:
+            raise ValueError("AFM-LOAD-SHAPE: zero load must match the test field.")
+        value = constant(ufl.domain.extract_unique_domain(test_function), np.zeros(value.ufl_shape))
+    if _is_scalar(test_function):
+        return value * test_function
+    return ufl.inner(value, test_function)
+
+
 def body_load_form(force, test_function, measure=ufl.dx):
     """Body-force/source virtual-work form, ``force . test``."""
 
-    force = field_api.unwrap(force)
-    if _is_scalar(test_function):
-        return force * test_function * measure
-    return ufl.inner(force, test_function) * measure
+    return _load_integrand(force, test_function) * measure
 
 
 def boundary_load_form(load, test_function, measure):
     """Boundary flux/traction virtual-work form, ``load . test``."""
 
-    load = field_api.unwrap(load)
-    if _is_scalar(test_function):
-        return load * test_function * measure
-    return ufl.inner(load, test_function) * measure
+    if isinstance(measure, ufl.Measure) and measure.integral_type() == "exterior_facet":
+        from .kernel.constants import _affine_traction
+        load = _affine_traction(load, test_function)
+    return _load_integrand(load, test_function) * measure
 
 
 def scalar_flux_form(flux, test_function, measure):

@@ -32,7 +32,8 @@ def oscillator(method, alpha, beta, *, solver_options=None):
     p = step.parameters
     m, k = rho / 3., young
     c = alpha * m + beta * k
-    previous = np.zeros(3)
+    # The traction is present from t=0. With u0 = v0 = 0, m a0 = 2 N.
+    previous = (0., 0., 2. / m)
     peak = 0.
     for index in range(1, 6):
         step.run(until_step=index)

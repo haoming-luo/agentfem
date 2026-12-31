@@ -1,0 +1,136 @@
+{
+  "scope": "Direct installed output migration. Includes both wheel and script changes. Not a fresh Cast3M run.",
+  "roots": [
+    "review-063-joint",
+    "engineering-063-unified"
+  ],
+  "builds": [
+    {
+      "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+      "sha256": "5ad26ad37bc9a14e402a41016268ff57b22b7b92ff03f296c2460bc3a24d12ac",
+      "verified_package_files": 965,
+      "python": "3.11.15",
+      "mode": "installed_distribution",
+      "plan": "3a0dd1ccdeaaf239363b766bc0d049697ab32208a7fd5356332ed61459a61101",
+      "runner": "a1d27b04dc1070e1dde930ee74658c181eb239d78f9a7fa8653f138ef74c988f"
+    },
+    {
+      "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+      "sha256": "2db47561bd5771bfd8fe3f5da6ea0621b4493f9b4f20c6beaab8b45f05593098",
+      "verified_package_files": 967,
+      "python": "3.11.15",
+      "mode": "installed_distribution",
+      "plan": "3b4d7052a5e4476aa20778721b214988d6e840ef38896cadd240acb5a1b960ea",
+      "runner": "a1d27b04dc1070e1dde930ee74658c181eb239d78f9a7fa8653f138ef74c988f"
+    }
+  ],
+  "review_sha256": "d6dea2a7ca264e5f8cf0dfe28e1d3653e04bc4dc50533b9ec187d4c2d7b2bc74",
+  "compare_fields_sha256": "35ae14fb51302772b439c7c81989cebd569eb7b266b2e7b7cafed54890c3e579",
+  "checker_sha256": "5cb6e4b23c2cd99f888e0987090a12d1774a137601cffa098bbb71dd3ac1704c",
+  "limit": 1e-9,
+  "metric": "max(abs(new-old)) / max(1, max(abs(old))) per record or dataset; integer topology exact",
+  "projects": 78,
+  "runs": 80,
+  "changed_scripts": 68,
+  "changed_runs": 68,
+  "verified_seals": 160,
+  "input_checks_per_run_set": 302,
+  "gates": 234,
+  "strict": 34,
+  "archives": 185,
+  "archives_with_percent": 172,
+  "archives_over_one_percent": 6,
+  "ip_files": 23,
+  "ip_datasets": 204,
+  "ip_exact": 204,
+  "claims": 254,
+  "artifacts": 241,
+  "histories": 288,
+  "history_samples": 17003,
+  "newton_histories": 43,
+  "fields": 393,
+  "quantities": 979,
+  "xdmf": 83,
+  "heavy_refs": 4923,
+  "changed_refs": 0,
+  "h5": 106,
+  "datasets": 3161,
+  "changed_datasets": 0,
+  "max_history_migration": 0,
+  "max_histories": 0,
+  "max_claims": 0,
+  "max_quantities": 0,
+  "max_field_migration": 0,
+  "max_dataset": 0,
+  "max_gate_migration": 0,
+  "max_archive_migration": 0,
+  "max_ip_migration": 0,
+  "metadata_differences": 0,
+  "changed_values_by_type": {},
+  "failed_migrations": 0,
+  "shell_checks_passed": true,
+  "passed": true,
+  "previous_comparison_only": {
+    "reference": "b8c04b5a2d1b7d94c5672c1b27cb47f66b6e1a97",
+    "migration_passed": false,
+    "note": "These are the earlier reference-to-baseline issues, not part of the direct comparison.",
+    "failures": [
+      {
+        "case": "dyna7",
+        "key": "F1",
+        "source": "gate",
+        "migration": 3.7765090660224487e-7
+      },
+      {
+        "case": "dyna7",
+        "key": "G1",
+        "source": "gate",
+        "migration": 2.4348373173221916e-7
+      },
+      {
+        "case": "dyna7",
+        "key": "F1",
+        "source": "archive",
+        "migration": 3.7765090660224487e-7
+      },
+      {
+        "case": "dyna7",
+        "key": "G1",
+        "source": "archive",
+        "migration": 2.4348373173221916e-7
+      },
+      {
+        "case": "vibr6",
+        "file": "at_rest.h5",
+        "dataset": "/Frames/0000/Point/U",
+        "migration": 2,
+        "opposite": 1.7082738557050448e-9,
+        "mac": 1.0000000000000002
+      },
+      {
+        "case": "vibr6",
+        "file": "at_rest.h5",
+        "dataset": "/Frames/0000/Point/UMAG",
+        "migration": 1.7082738557050448e-9,
+        "opposite": 2,
+        "mac": 1.0000000000000002
+      },
+      {
+        "case": "vibr6",
+        "file": "at_rest.h5",
+        "dataset": "/Frames/0000/Point/shape_2",
+        "migration": 2.2057499160510474e-9,
+        "opposite": 1.999999999974506,
+        "mac": 0.9999999999999998
+      },
+      {
+        "case": "vibr6",
+        "file": "at_rest.h5",
+        "dataset": "/Frames/0000/Point/shape_3",
+        "migration": 2,
+        "opposite": 3.74181463591583e-10,
+        "mac": 0.9999999999999998
+      }
+    ]
+  }
+}

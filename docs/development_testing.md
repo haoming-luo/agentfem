@@ -99,7 +99,7 @@ the native Windows candidate. Windows forbids JIT during the sweep. The
 release audit compares the three reports before certification. Check an
 individual pair with
 `python validation/portability/verify_stiffness.py --compare linux.txt stiffness.json`.
-The release check requires all 66 baseline measurements on each platform.
+The release check requires all 68 baseline measurements on each platform.
 The offline comparison API also reads matching historical 30-item reports.
 The acceptance limit is `1e-12 + 1e-11 * abs(reference)`. Custom user UFL
 outside the supported catalog still needs a JIT-capable runtime.

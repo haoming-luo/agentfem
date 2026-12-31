@@ -11,6 +11,11 @@ on:
       - tests/test_conda_distribution.py
       - tests/test_native_identity.py
       - tools/verify_native_dispatch.py
+      - validation/portability/verify_director.py
+      - tests/test_q4_*.py
+      - tests/test_director_step.py
+      - tests/test_reduced_director_shell.py
+      - examples/director_shell_bending.py
       - src/agentfem/_native_identity.py
       - src/agentfem/__init__.py
       - src/agentfem/platforms.py

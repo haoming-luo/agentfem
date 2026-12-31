@@ -200,6 +200,25 @@ class SmallStrainMaterialPointInput:
     temperature_increment: float | None = None
     field_variables: Mapping[str, float] = field(default_factory=dict)
 
+    @classmethod
+    def initial(cls, material, *, strain_new, time_increment, temperature=None):
+        """First trial from zero total strain and the material's declared initial state.
+
+        For a law carrying its own parameters. Supply a full point instead for a
+        prestrained specimen, field variables or a nonzero starting time.
+        """
+        return cls(
+            strain_old=np.zeros((3, 3)),
+            strain_new=strain_new,
+            time=time_increment,
+            time_increment=time_increment,
+            parameters=material.parameters,
+            parameter_schema=material.parameter_schema,
+            state_old=material.state_schema.initial_state(),
+            state_schema=material.state_schema,
+            temperature=temperature,
+        )
+
     def __post_init__(self) -> None:
         for name in ("strain_old", "strain_new"):
             value = _symmetric_tensor(getattr(self, name), label=name)
@@ -602,6 +621,16 @@ class SmallStrainUserMaterial(Protocol):
         self, point: SmallStrainMaterialPointInput
     ) -> SmallStrainMaterialPointOutput:
         """Advance one point from committed old state to trial new state."""
+
+
+def _matches_small_strain_kinematics(material, dimension, assumption):
+    """Revolution uses all three normal strains; plane stress needs local condensation."""
+    declared = getattr(material, "reduced_kinematics", None)
+    if dimension == 3:
+        return declared is None
+    if dimension == 2 and assumption == "axisymmetric":
+        return declared is None and not getattr(material, "requires_cartesian_3d", False)
+    return dimension == 2 and assumption in ("plane_stress", "plane_strain") and declared == assumption
 
 
 def validated_small_strain_update(

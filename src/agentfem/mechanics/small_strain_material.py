@@ -14,7 +14,7 @@ import numpy as np
 from dolfinx import default_scalar_type, fem, has_petsc
 
 from ._prescribed_loading import scale_prescribed_values as _scale_prescribed_values
-from .. import amplitudes, checkpointing, procedures
+from .. import _axisymmetric, amplitudes, checkpointing, procedures
 from .. import steps as step_controls
 from .._mpi_collectives import object_allgather
 from .._problem_fields import compiled_reaction_field
@@ -244,7 +244,7 @@ class SmallStrainMaterialStep:
             raise NotImplementedError(
                 "Material-point histories require a physical duration."
             )
-        expression = elasticity.strain(self.solution, study=self.study)
+        expression = elasticity.embedded_strain(self.solution, study=self.study)
         self._strain_evaluator = self.response.state.compile_expression(
             expression, value_shape=(3, 3)
         )
@@ -264,7 +264,9 @@ class SmallStrainMaterialStep:
                 "S": {
                     "shape": [3, 3],
                     "unit": getattr(self.unit_system, "stress", None),
-                    "measure": "Cauchy stress; Cartesian tensor",
+                    "measure": ("Cauchy stress; cylindrical tensor (r, theta, z)"
+                                if _axisymmetric.is_axisymmetric(self.study)
+                                else "Cauchy stress; Cartesian tensor"),
                 },
                 "E": {
                     "shape": [3, 3],
@@ -434,6 +436,7 @@ class SmallStrainMaterialStep:
         return self._trial_result
 
     def solve(self, *, until: float = 1.0):
+        self.solver_options.require_residual_search()
         with _newton.correction_plan(self.solver_options) as plan:
             return self._solve_path(until, plan)
 
@@ -529,7 +532,17 @@ class SmallStrainMaterialStep:
                     reporter=reporter,
                     plan=plan,
                 )
-            except RuntimeError as exc:
+            except BaseException as exc:
+                # A policy change in a reporter is not a material cutback.
+                if not isinstance(exc, RuntimeError) or isinstance(exc, NotImplementedError):
+                    if old_response is not None:
+                        self.solution.x.array[:] = displacement
+                        self.solution.x.scatter_forward()
+                        self.response.restore(state)
+                        self._accepted_strain = old_strain
+                        self._apply_loading(accepted_factor)
+                        self._restore_response(old_response)
+                    raise
                 info = SmallStrainMaterialIncrementInfo(
                     increment,
                     attempt,
@@ -541,17 +554,6 @@ class SmallStrainMaterialStep:
                     float("inf"),
                     rejection_reason=str(exc),
                 )
-            except BaseException:
-                # An interrupt or assembly error is not an accepted material
-                # increment. Do not leave trial displacement beside old history.
-                if old_response is not None:
-                    self.solution.x.array[:] = displacement
-                    self.solution.x.scatter_forward()
-                    self.response.restore(state)
-                    self._accepted_strain = old_strain
-                    self._apply_loading(accepted_factor)
-                    self._restore_response(old_response)
-                raise
             if info.converged and info.minimum_suggested_time_scale < 1.0 - 1.0e-12:
                 info = replace(
                     info,
@@ -836,6 +838,7 @@ class SmallStrainMaterialStep:
                 coordinate_unit=self.time_unit,
             )
         reporter.emit(event) if hasattr(reporter, "emit") else reporter(event)
+        self.solver_options.require_residual_search()
 
     def _fail(self, reporter, info, message):
         self._emit(
@@ -1394,6 +1397,10 @@ class SmallStrainMaterialStep:
                     ],
                 },
             }
+        if _axisymmetric.is_axisymmetric(self.study):
+            physical["kinematics"] = "axisymmetric"
+        if getattr(self.material, "reduced_kinematics", None) is not None:
+            physical["reduced_kinematics"] = self.material.reduced_kinematics
         if self._temperature_input is not None:
             physical["temperature"] = self._temperature_input.summary()
         return {
@@ -1458,6 +1465,9 @@ def small_strain_material_step(
         raise TypeError(
             "small_strain_material_step requires a SmallStrainUserMaterial."
         )
+    from ..units import _require_stress_units
+
+    _require_stress_units(getattr(material, "stress_unit", None), unit_system)
     if duration is None and not bool(getattr(material, "rate_independent", False)):
         raise NotImplementedError(
             "The first global small-strain material Step requires an explicit "
@@ -1521,10 +1531,19 @@ def small_strain_material_step(
             raise NotImplementedError(
                 "Displacement-dependent loads require a verified external tangent."
             )
-    if domain.geometry.dim != 3:
+    from ..constitutive.small_strain_user_material import _matches_small_strain_kinematics
+    if not _matches_small_strain_kinematics(
+        material, domain.geometry.dim, getattr(study, "assumption", None)
+    ):
         raise NotImplementedError(
-            "The first generic small-strain material Step supports 3D solids; reduced kinematics require an explicit provider contract."
+            "The generic small-strain Step requires a 3D material or a matching "
+            "reduced_kinematics provider with its own planar tangent."
         )
+    if domain.geometry.dim == 2:
+        from dolfinx import has_petsc
+        if not has_petsc:
+            from ..backends._compiled_forms import UnsupportedForm
+            raise UnsupportedForm("Reduced small-strain providers require the DOLFINx PETSc backend.")
     stored = bool(getattr(material, "provides_stored_energy_density", False))
     dissipation = bool(
         getattr(material, "provides_dissipation_density_increment", False)
@@ -1548,11 +1567,12 @@ def small_strain_material_step(
     if not np.isclose(selected_amplitude(0.0), 0.0):
         raise ValueError("A material Step load amplitude must start at zero.")
     load_factor = fem.Constant(domain, default_scalar_type(0.0))
-    strain_test = elasticity.strain(displacement.test, study=study)
-    strain_trial = elasticity.strain(displacement.trial, study=study)
+    strain_test = elasticity.embedded_strain(displacement.test, study=study)
+    strain_trial = elasticity.embedded_strain(displacement.trial, study=study)
     residual, jacobian = _material_equilibrium(
         response.cauchy_stress.function, response.tangent.function,
         strain_test, strain_trial, response.measure,
+        weight=_axisymmetric.integration_weight(displacement.value, study),
     )
     if external_force is not None:
         residual -= load_factor * external_force.expression
@@ -1578,6 +1598,8 @@ def small_strain_material_step(
             "Physical-time materials require inspectable strong displacement constraints."
         )
     options = newton() if solver_options is None else solver_options
+    if isinstance(options, NewtonSolverOptions):
+        options.require_residual_search()
     r, j = _newton.prepare(residual, jacobian, displacement.value, bcs, options)
     return SmallStrainMaterialStep(
         name=name,

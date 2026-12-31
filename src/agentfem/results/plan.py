@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 from typing import Mapping
 
 import numpy as np
 
+from .._observations import _require_unmasked
+from . import DynamicHistoryRequest
 from .finite_strain import (
     PeriodicCellHistoryRecorder,
     _aligned_increment_evidence,
@@ -78,6 +80,35 @@ class SolverHistoryRequest:
         return {"kind": self.name}
 
 
+def _sample_callback(step, time_value, evaluate, validate, *, label):
+    """Finish a user observation on all ranks before starting another.
+
+    A callback using collectives must itself enter them in the same order
+    everywhere. Propagate its local errors and validate the returned sample
+    before updating peaks, retaining a row, or entering the next probe.
+    """
+    state = getattr(step, "state", None)
+    field = getattr(step, "current", None) if state is None else state.u
+    space = getattr(field, "function_space", None)
+    if space is None or space.mesh.comm.size == 1:
+        return validate(evaluate(step, time_value))
+
+    from ..provenance import collective_call
+
+    failure = None
+    try:
+        observed = evaluate(step, time_value)
+    except BaseException as exc:
+        failure = exc
+
+    def checked():
+        if failure is not None:
+            raise failure
+        return validate(observed)
+
+    return collective_call(checked, comm=space.mesh.comm, label=label)
+
+
 @dataclass(frozen=True)
 class HistoryRequest:
     """Evaluate one scientific quantity on every accepted output frame.
@@ -132,10 +163,15 @@ class HistoryRequest:
     def evaluate_transient(self, step, time_value: float) -> float:
         """Evaluate this request after one accepted transient increment."""
 
-        value = np.asarray(self.evaluate(step, float(time_value)))
-        if value.size != 1:
+        return _sample_callback(step, float(time_value), self.evaluate, self._scalar,
+                                label=f"Transient history {self.name!r}")
+
+    def _scalar(self, observed):
+        _require_unmasked(observed, label=f"Transient history {self.name!r}")
+        value = np.asarray(observed)
+        if value.size != 1 or value.dtype.kind not in "fiu":
             raise ValueError(
-                f"Transient history {self.name!r} must evaluate to one scalar; "
+                f"Transient history {self.name!r} must evaluate to one scalar (real); "
                 "request one component or define separate named histories."
             )
         selected = float(value.reshape(-1)[0])
@@ -736,6 +772,8 @@ class OutputPlan:
             raise ValueError("OutputPlan.basename must not be empty.")
         object.__setattr__(self, "directory", directory)
         object.__setattr__(self, "requests", tuple(self.requests))
+        if any(isinstance(request, DynamicHistoryRequest) for request in self.requests):
+            raise ValueError("Pass motion histories to a transient step via history=, not an output plan.")
         object.__setattr__(self, "basename", basename)
 
     @property
@@ -961,6 +999,77 @@ def history(
     )
 
 
+@dataclass(frozen=True, eq=False)
+class _HeatReactionHistory:
+    name: str
+    bc: object
+    unit: str | None
+    description: str = "Strong temperature reaction, positive into the body; zero initial placeholder."
+    _binding: dict = dc_field(default_factory=dict, init=False, repr=False)
+    needs_increment_reaction = True
+
+    def _support(self, step):
+        return self.bc
+
+    def validate_transient(self, step):
+        problem = getattr(step, "problem", None)
+        linear = getattr(problem, "problem", None)
+        if (not getattr(getattr(step, "study", None), "is_heat_transfer", False)
+                or getattr(problem, "method", None) != "implicit_euler"
+                or linear is None or getattr(linear, "mpc_constraint", None) is not None
+                or step.current.ufl_shape):
+            raise ValueError("Heat reactions require a linear scalar implicit Euler heat step without MPCs.")
+        from weakref import ref
+        from ..kernel.dofs import owned_dirichlet_dofs
+
+        comm = step.current.function_space.mesh.comm
+        support = self._support(step)
+        position = next((i for i, bc in enumerate(problem.bcs) if bc is support), -1)
+        if comm.size > 1:
+            from ..provenance import collective_canonical_record
+            collective_canonical_record(position, comm=comm, label="Temperature support index")
+        if position < 0:
+            raise ValueError("Select an active temperature support of this step.")
+        ids = owned_dirichlet_dofs((support,))
+        if not comm.allreduce(len(ids)):
+            raise ValueError("The selected temperature support has no DOFs.")
+        others = owned_dirichlet_dofs(bc for bc in problem.bcs if bc is not support)
+        if comm.allreduce(np.intersect1d(ids, others, assume_unique=True).size):
+            raise ValueError("Temperature supports overlap. Assign each reaction DOF once.")
+        self._binding.update(step=ref(step), dofs=ids)
+
+    def _observed_dofs(self):
+        return self._binding["dofs"]
+
+    def evaluate_transient(self, step, time_value):
+        if time_value == 0.:
+            return 0.
+        if not self._binding or self._binding["step"]() is not step:
+            self.validate_transient(step)
+        residual = step._increment_reaction
+        local = float(residual.x.array[self._binding["dofs"]].sum())
+        return residual.function_space.mesh.comm.allreduce(local)
+
+    def summary(self):
+        return dict(kind="heat_reaction_history", name=self.name, unit=self.unit,
+                    description=self.description)
+
+
+def heat_reaction_history(name: str, *, on, unit=None):
+    """Record heat entering through one prescribed-temperature support per implicit Euler increment.
+
+    Pass the constraint returned by model.prescribed_temperature, not a geometric
+    marker. Includes capacity, conduction and applied loads. The initial zero is
+    a placeholder, not a measured rate. Use W per unit depth for planar SI.
+    """
+    from ..constraints import constraint_assets
+
+    items = constraint_assets(on)
+    if len(items) != 1 or not hasattr(items[0], "bc"):
+        raise ValueError("Select one prescribed temperature constraint.")
+    return _HeatReactionHistory(name, items[0].bc, unit)
+
+
 def probe_history(
     name: str,
     *,
@@ -969,9 +1078,32 @@ def probe_history(
     component: int | None = None,
     unit: str | None = None,
     description: str = "",
-) -> ProbeHistoryRequest:
-    """Create a point-probe history for accepted static or transient states."""
+) -> ProbeHistoryRequest | DynamicHistoryRequest:
+    """Create a point-probe history for accepted static or transient states.
 
+    On a fixed motion mesh, use e.g. probe_history("uy", field="U",
+    at=(1., .1), component=1, unit="m") for one named displacement channel.
+    "V" and "A" select velocity and acceleration. Components are zero-based;
+    the interpolation weights are bound once per space. Omit field for the
+    default solution or supply a field callback for saved snapshots.
+    """
+
+    if isinstance(field, str):
+        from numbers import Integral
+        from .core import _finite_array
+
+        if field not in ("U", "V", "A"):
+            raise ValueError("Use field='U', 'V' or 'A' for a motion probe.")
+        if not isinstance(name, str) or not name.strip() or name.strip() == "time":
+            raise ValueError("Supply a history name other than 'time'.")
+        point = _finite_array(at, label="probe_history at=")
+        if point.shape not in ((2,), (3,)):
+            raise ValueError("Supply one 2D or 3D point for a motion history.")
+        if (not isinstance(component, Integral) or isinstance(component, bool)
+                or not 0 <= component < len(point)):
+            raise ValueError("Select one zero-based motion component within the point dimension.")
+        return DynamicHistoryRequest(name.strip(), field, int(component),
+                                     at=tuple(point.tolist()), unit=unit, description=description)
     point = tuple(float(value) for value in np.asarray(at).reshape(-1))
     if not point or not np.all(np.isfinite(point)):
         raise ValueError("probe_history at= must contain finite coordinates.")

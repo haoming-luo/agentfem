@@ -1,0 +1,152 @@
+{
+  "route": "emulate",
+  "against": "unpatched 46a7bfc2 Mac PETSc nominalbase",
+  "projects": {
+    "r15-ortho-vari-coq4": {
+      "case_sha256": "caaa8fb0dc87208ef1a3935128843697c8f6eec03c5c602a34e2f200919d0f7b",
+      "manifest_sha256": "d1e3fddcd0a9bb606cf214aaaf3bbfb633a120f11763db3c98d2e24dce6c78cd",
+      "exit": 0,
+      "path": "ortho-vari-coq4/outputs/r15-ortho-vari-coq4/nominalbase/result.json",
+      "sha256": "4e5b4224d0d2b4ed4975891af894a8bd70470d00eb996b4193cc42fbb19b88ce",
+      "accepted": true,
+      "passed": 7,
+      "claims": {
+        "section12": {
+          "actual": 1.1641532182693481e-10,
+          "abs_delta": 0.0
+        },
+        "section23": {
+          "actual": 1.1641532182693481e-10,
+          "abs_delta": 0.0
+        },
+        "force": {
+          "actual": 2.3283064365386963e-10,
+          "abs_delta": 1.1641532182693481e-10
+        },
+        "moment": {
+          "actual": 0.0,
+          "abs_delta": 0.0
+        },
+        "energy12": {
+          "actual": 1.1368683772161603e-13,
+          "abs_delta": 0.0
+        },
+        "energy23": {
+          "actual": 1.1368683772161603e-13,
+          "abs_delta": 0.0
+        },
+        "energy34": {
+          "actual": 2.8421709430404007e-13,
+          "abs_delta": 0.0
+        }
+      },
+      "reference_sha256": "a1f88bfec1a337d9283d4f09c80050dbfb40b8cd67f3e05919a467cf4d3b274c",
+      "artifacts": {
+        "energy.csv": {
+          "rows": 24,
+          "maximum_delta_by_column": [
+            0.0,
+            0.0,
+            0.0,
+            5.684341886080802e-14,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            1.1641532182693481e-10,
+            0.0,
+            5.684341886080802e-14,
+            5.684341886080802e-14,
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "r15-ortho-coq4": {
+      "case_sha256": "f18823a10c80a3045cb59f18a02e4a3123db3fc8b24a458fdbbdbab8142236a8",
+      "manifest_sha256": "5da4d55f1b229d149b995896067c82faa8da054fa9320c1f25a2ab9ffdb75d79",
+      "exit": 0,
+      "path": "ortho-coq4/outputs/r15-ortho-coq4/nominalbase/result.json",
+      "sha256": "f361736b37e1555871d700ee26a17da4d47d0ea1821f8bb3b5c98974e3aa95d7",
+      "accepted": true,
+      "passed": 3,
+      "claims": {
+        "difference_1_2": {
+          "actual": 1.0658141036401503e-13,
+          "abs_delta": 2.362554596402333e-13
+        },
+        "difference_2_3": {
+          "actual": 0.0,
+          "abs_delta": 0.0
+        },
+        "difference_3_4": {
+          "actual": 1.0658141036401503e-13,
+          "abs_delta": 2.362554596402333e-13
+        }
+      },
+      "reference_sha256": "8d4b3f4944e2493e4ab28e7869aa4dda88ca8caac577a6c63c3875f1b389f9c7",
+      "artifacts": {
+        "plate.npz": {
+          "coordinates": 0.0,
+          "quads": 0.0,
+          "U": 8.739675649849232e-13
+        }
+      }
+    },
+    "r16-flam2": {
+      "case_sha256": "26561c1241e5a02fa1faab0aa5082884e4f299371f5aad40dcc3aa9a97b50535",
+      "manifest_sha256": "d6b320eba30d2baa03e17c72860342e5fe3795f2655d36317fa055a272a5bf96",
+      "exit": 0,
+      "path": "flam2/outputs/r16-flam2/nominalbase/result.json",
+      "sha256": "cfe06bc592e6786aad32a70aa49304e0bbf257ae5eb4b224be4e256846329d8f",
+      "accepted": true,
+      "passed": 2,
+      "claims": {
+        "DKT_follower_factor": {
+          "actual": 6.884588300335694,
+          "abs_delta": 4.902567241060751e-11
+        },
+        "MITC4_follower_factor": {
+          "actual": 6.880604904359867,
+          "abs_delta": 7.93853871527972e-12
+        }
+      },
+      "reference_sha256": "f0d52062a3583aab32c10aed0077dbdab914c95c5037e6e0f6e87ddcc3b7e111",
+      "artifacts": {
+        "DKT_dead.npz": {
+          "coordinates": 0.0,
+          "cells": 0.0,
+          "preload_U": 2.60791280064232e-16,
+          "mode_U": 5.773159728050814e-14,
+          "lambda_cr": 3.1173286174634995e-11,
+          "mode_U_sign_invariant": 5.773159728050814e-14
+        },
+        "DKT_follower.npz": {
+          "coordinates": 0.0,
+          "cells": 0.0,
+          "preload_U": 2.60791280064232e-16,
+          "mode_U": 3.126388037344441e-13,
+          "lambda_cr": 4.902567241060751e-11,
+          "mode_U_sign_invariant": 3.126388037344441e-13
+        },
+        "MITC4_dead.npz": {
+          "coordinates": 0.0,
+          "cells": 0.0,
+          "preload_U": 3.8955384057404174e-16,
+          "mode_U": 1.667554982986985e-13,
+          "lambda_cr": 2.7197799568057235e-11,
+          "mode_U_sign_invariant": 1.667554982986985e-13
+        },
+        "MITC4_follower.npz": {
+          "coordinates": 0.0,
+          "cells": 0.0,
+          "preload_U": 3.8955384057404174e-16,
+          "mode_U": 1.3344880755994382e-13,
+          "lambda_cr": 7.93853871527972e-12,
+          "mode_U_sign_invariant": 1.3344880755994382e-13
+        }
+      }
+    }
+  }
+}

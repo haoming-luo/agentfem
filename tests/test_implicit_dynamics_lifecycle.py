@@ -165,8 +165,9 @@ def test_refresh_policy_matches_reuse_and_assembles_each_step():
     assert refreshed_lifecycle["solve_count"] == 4
 
 
-def test_reuse_fails_closed_if_step_operator_controls_change():
-    step = _implicit_cantilever("reuse", steps=2)
+@pytest.mark.parametrize("policy", ["reuse", "refresh_each_step"])
+def test_reuse_fails_closed_if_step_operator_controls_change(policy):
+    step = _implicit_cantilever(policy, steps=2)
     step.run(until_step=1)
     step.dt *= 2.0
 
@@ -196,7 +197,8 @@ def test_auto_refreshes_for_an_untyped_callback():
     assert lifecycle["matrix_assembly_count"] == 3
     assert lifecycle["time_inputs"]["changes_operator"] is True
     assert lifecycle["time_inputs"]["updates"][0]["declaration"] == "conservative"
-    assert len(evaluations) == 3
+    # Initial equilibrium samples F(0) before the three corrector solves.
+    assert evaluations == pytest.approx([0., step.dt, 2 * step.dt, 3 * step.dt])
 
 
 def test_declared_rhs_callback_keeps_fixed_operator_reuse():

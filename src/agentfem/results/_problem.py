@@ -27,7 +27,7 @@ def _solution_result(problem, solution, *, name, metadata, unit=None):
         from .core import SimulationResult
         result = SimulationResult(name=name, metadata=metadata)
         for key, field in unknown.snapshots().items():
-            result.add_field(key, field, processing={
+            result.add_field(key, field, unit=unit, processing={
                 "method": "primary_finite_element_solution", "representation": "finite_element_dofs",
                 "postprocessed": False, **getattr(field, "_agentfem_processing", {})})
         return result
@@ -45,18 +45,22 @@ def from_linear_system_problem(problem, solution, *, name: str):
     )
 
 
-def from_nonlinear_variational_problem(problem, solution):
+def from_nonlinear_variational_problem(problem, solution, *, output=None, strict_output=False):
     """Build the result of a direct nonlinear variational solve."""
 
-    return _solution_result(
+    from .lifecycle import complete_result
+
+    result = _solution_result(
         problem,
         solution,
         name=problem.name,
+        unit=getattr(problem, "solution_unit", None),
         metadata={
             "problem": problem.summary(),
             "solve": problem.last_solve_info.as_dict(),
         },
     )
+    return complete_result(problem, result, output=output, strict_output=strict_output)
 
 
 __all__ = ()

@@ -154,7 +154,7 @@ def snapshot(model, *, target=None, step_options=None, source_files=()):
             root['constraint_components'].append(list(bc.function_space.component()))
         if getattr(item, 'location', None) is None:
             gaps.append({'path': 'constraints', 'reason': 'direct constraint lacks a registered physical region'})
-    _gaps(root, 'model', gaps)
+    gaps.extend(provenance._input_gaps(root, 'model'))
     sources = provenance.scientific_input_manifest(
         {str(Path(p)): Path(p) for p in source_files}, label='source_files')
     gaps.extend(sources['missing'])
@@ -164,17 +164,6 @@ def snapshot(model, *, target=None, step_options=None, source_files=()):
         'scientific_inputs': record, 'operational': describe(operational),
         'source_files': sources, 'coverage': {'complete': not gaps, 'gaps': gaps,
             'scope': 'registered declarations and explicit Step options; no arbitrary Python or physical-equivalence proof; mesh identity uses checkpoint coordinate policy'}}
-
-
-def _gaps(value, path, output):
-    if isinstance(value, dict):
-        if value.get('serializable') is False or str(value.get('kind', '')).startswith('opaque'):
-            output.append({'path': path, 'reason': 'opaque declaration'})
-        for key, item in value.items():
-            _gaps(item, f'{path}.{key}', output)
-    elif isinstance(value, (tuple, list)):
-        for i, item in enumerate(value):
-            _gaps(item, f'{path}[{i}]', output)
 
 
 def compare(reference, candidate):
@@ -209,7 +198,8 @@ def compare(reference, candidate):
         # Older/external producers can retain a stale complete flag. Derive
         # the conservative view from the actual records; never mutate input.
         gaps = list(declared_gaps)
-        _gaps(record['scientific_inputs']['record'], 'model', gaps)
+        gaps.extend(provenance._input_gaps(record['scientific_inputs']['record'], 'model'))
+        gaps.extend(provenance._input_gaps(record['source_files']['record'], 'source_files'))
         for name in ('scientific_inputs', 'source_files'):
             manifest = record[name]
             gaps.extend(manifest['missing'])

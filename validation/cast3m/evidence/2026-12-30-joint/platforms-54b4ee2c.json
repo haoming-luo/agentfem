@@ -1,0 +1,270 @@
+{
+  "native_ci": "https://github.com/haoming-luo/agentfem/actions/runs/52766188768",
+  "native_commit": "54b4ee2cd9a692d82c6f66eda00aadbc0b8d63de",
+  "petsc_commit": "54b4ee2cd9a692d82c6f66eda00aadbc0b8d63de",
+  "scope": "Independent installed operator and manufactured-solution controls. Not fourteen Windows project runs.",
+  "receipts": {
+    "macos-arm64": {
+      "report_sha256": {
+        "volume_heat": "033daa526a5387f551c61e3565a901f078e53a11389668ac15e7e6e0f87284ad",
+        "shell_patches": "f1c8d3157fea0e22c8a14297ce3aad34e0abd676ec875ff56fa92f715ddff69a",
+        "mixed_patches": "ddecae6d27c413fb7a27f5e0a2b11065ff9102e9f94357ddf8e6ed0e710fa538",
+        "brick_modes": "af4828829ec405fb76888cff87de444e2030e53b9ab0ddd3f85c9b6b340c2ee2"
+      },
+      "heat": {
+        "rejected": [
+          "equ_chaleurVF2_dirneummixte"
+        ],
+        "max_order_delta_vs_mac": 0,
+        "max_error_delta_vs_mac": 0
+      },
+      "modal": {
+        "max_pole_delta_vs_mac_Hz": 0,
+        "max_selected_delta_vs_mac_Hz": 0,
+        "max_residual": 8.13182488790816e-12,
+        "theory_passed": [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "shell": {
+        "cylinder": {
+          "DKT": {
+            "follower": 6.884588300286668,
+            "follower_residual": 2.971332905187324e-11,
+            "dead": 9.186088405302337,
+            "dead_residual": 2.3278143317745884e-11
+          },
+          "MITC4": {
+            "follower": 6.880604904351928,
+            "follower_residual": 1.3609575486583718e-11,
+            "dead": 9.180773978558271,
+            "dead_residual": 1.054401919153061e-11
+          }
+        },
+        "negative_controls": {
+          "missing_transverse_shear": "G13",
+          "DKT_combined": "uniform shell pressure",
+          "MITC4_combined": "uniform shell pressure"
+        }
+      }
+    },
+    "linux-amd64": {
+      "report_sha256": {
+        "volume_heat": "7edbc37701b4435fef5b0969677c7d935122f0dba3c09a18ed0000d2886985f5",
+        "shell_patches": "a24daa104c50e1c03b38c6a2d9943ec2bb9f6d07388d3f3878bc146307becdc5",
+        "mixed_patches": "0ec64db92923595d870d5a51c8a2500f6eca1ca25ef7030a7952e41b26f3c6c4",
+        "brick_modes": "f7099afd3693c5206a62bba640bee05704b5a23b1813ddae463d0162a4693b39"
+      },
+      "heat": {
+        "rejected": [
+          "equ_chaleurVF2_dirneummixte"
+        ],
+        "max_order_delta_vs_mac": 7.028435611289297e-10,
+        "max_error_delta_vs_mac": 3.745215400828561e-13
+      },
+      "modal": {
+        "max_pole_delta_vs_mac_Hz": 2.7920776801693137e-11,
+        "max_selected_delta_vs_mac_Hz": 5.367688515889313e-10,
+        "max_residual": 1.1766402916482347e-11,
+        "theory_passed": [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "shell": {
+        "cylinder": {
+          "DKT": {
+            "follower": 6.884588300281594,
+            "follower_residual": 1.9319056067995505e-11,
+            "dead": 9.186088405332868,
+            "dead_residual": 1.3352855826448658e-11
+          },
+          "MITC4": {
+            "follower": 6.880604904387315,
+            "follower_residual": 1.5083104914624434e-11,
+            "dead": 9.180773978600868,
+            "dead_residual": 1.3240666083718508e-11
+          }
+        },
+        "negative_controls": {
+          "missing_transverse_shear": "G13",
+          "DKT_combined": "uniform shell pressure",
+          "MITC4_combined": "uniform shell pressure"
+        }
+      }
+    },
+    "windows-conda-forge": {
+      "report_sha256": {
+        "volume_heat": "ff9734aa5e0e330b486e545e35df6eb223726f2810371747f462b1f32a7c0f86",
+        "shell_patches": "f9eac10a4db02d8c53f85483c7cba1561333a97e5b31f2997de4f008db2d2d29",
+        "mixed_patches": "0dc28fd95a37e3b25c70de6f3511b123f0e5abe5d709dd7adc7a3d47949a94b1",
+        "brick_modes": "fa690dccd4ba1874bf6b48d3c1910999e074f886c6aca6762e415e8b50766b9f"
+      },
+      "artifact": 18247887260,
+      "install": {
+        "channel": "conda-forge",
+        "version": "0.6.3.dev0",
+        "forms": 673,
+        "modules": 85,
+        "solver_ready": true,
+        "kernel_bytes": 17917440
+      },
+      "heat": {
+        "rejected": [
+          "equ_chaleurVF2_dirneummixte"
+        ],
+        "max_order_delta_vs_mac": 5.045781570345298e-10,
+        "max_error_delta_vs_mac": 2.7818800865317406e-13
+      },
+      "modal": {
+        "max_pole_delta_vs_mac_Hz": 5.136691072493704e-11,
+        "max_selected_delta_vs_mac_Hz": 5.367688515889313e-10,
+        "max_residual": 1.2097162181384328e-11,
+        "theory_passed": [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "shell": {
+        "cylinder": {
+          "DKT": {
+            "follower": 6.884588300322791,
+            "follower_residual": 2.029017505131909e-11,
+            "dead": 9.186088405302947,
+            "dead_residual": 1.0636489924446844e-11
+          },
+          "MITC4": {
+            "follower": 6.880604904370709,
+            "follower_residual": 1.4426411831258346e-11,
+            "dead": 9.18077397852458,
+            "dead_residual": 9.0040681872076e-12
+          }
+        },
+        "negative_controls": {
+          "missing_transverse_shear": "G13",
+          "DKT_combined": "uniform shell pressure",
+          "MITC4_combined": "uniform shell pressure"
+        }
+      }
+    },
+    "windows-tuna": {
+      "report_sha256": {
+        "volume_heat": "ff9734aa5e0e330b486e545e35df6eb223726f2810371747f462b1f32a7c0f86",
+        "shell_patches": "f9eac10a4db02d8c53f85483c7cba1561333a97e5b31f2997de4f008db2d2d29",
+        "mixed_patches": "0dc28fd95a37e3b25c70de6f3511b123f0e5abe5d709dd7adc7a3d47949a94b1",
+        "brick_modes": "fa690dccd4ba1874bf6b48d3c1910999e074f886c6aca6762e415e8b50766b9f"
+      },
+      "artifact": 18248352473,
+      "install": {
+        "channel": "tuna",
+        "version": "0.6.3.dev0",
+        "forms": 673,
+        "modules": 85,
+        "solver_ready": true,
+        "kernel_bytes": 17917440
+      },
+      "heat": {
+        "rejected": [
+          "equ_chaleurVF2_dirneummixte"
+        ],
+        "max_order_delta_vs_mac": 5.045781570345298e-10,
+        "max_error_delta_vs_mac": 2.7818800865317406e-13
+      },
+      "modal": {
+        "max_pole_delta_vs_mac_Hz": 5.136691072493704e-11,
+        "max_selected_delta_vs_mac_Hz": 5.367688515889313e-10,
+        "max_residual": 1.2097162181384328e-11,
+        "theory_passed": [
+          true,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
+      },
+      "shell": {
+        "cylinder": {
+          "DKT": {
+            "follower": 6.884588300322791,
+            "follower_residual": 2.029017505131909e-11,
+            "dead": 9.186088405302947,
+            "dead_residual": 1.0636489924446844e-11
+          },
+          "MITC4": {
+            "follower": 6.880604904370709,
+            "follower_residual": 1.4426411831258346e-11,
+            "dead": 9.18077397852458,
+            "dead_residual": 9.0040681872076e-12
+          }
+        },
+        "negative_controls": {
+          "missing_transverse_shear": "G13",
+          "DKT_combined": "uniform shell pressure",
+          "MITC4_combined": "uniform shell pressure"
+        }
+      }
+    }
+  },
+  "linux_dependencies_vs_058711e8": {
+    "identical_hashes_and_builds": 233,
+    "total": 233
+  },
+  "targeted_CI": {
+    "commit": "5211861b491264ebe55445a0e9b2410634b8f3e4",
+    "url": "https://github.com/haoming-luo/agentfem/actions/runs/52767430608",
+    "scope": "Targeted installed workflow sentinel, serial and MPI smoke tests, lint and documentation only. No full-suite claim."
+  },
+  "installer": {
+    "artifact": 18248600205,
+    "source": "54b4ee2cd9a692d82c6f66eda00aadbc0b8d63de",
+    "scheme": "Windows native Conda; no WSL or JIT required. Build host compiles kernels."
+  },
+  "mac_installed_checks": {
+    "sha256": "a9058b1ee48736fdd05c2b2adc2b2ffa69e6c5a879f7155d811681041db11c57",
+    "import_check": "Isolated wheel under sys.prefix; pytest pythonpath overridden to blank.",
+    "serial": {
+      "passed": 71,
+      "tests": "tests/test_mpfa_heat.py tests/test_symmetric_heat.py tests/test_diamond_heat.py tests/test_sparse_modal_backend.py tests/test_cast3m_inputs.py tests/test_native_operator_contract.py tests/test_portable_operator_evidence.py tests/test_thermal_contact.py"
+    },
+    "two_rank": {
+      "passed": 122,
+      "tests": "tests/test_mapped_grid.py tests/test_laminate_quad.py tests/test_projected_wedge.py tests/test_continuum_shell.py tests/test_shell_modes.py tests/test_shell_buckling.py tests/test_thermal_contact.py tests/test_parallel_modal.py tests/test_modal_backend_mpi_failures.py tests/test_shared_volume_domains.py",
+      "scope": "Two processes; not all checks use distributed communicators."
+    },
+    "capabilities_inspected": [
+      "agentfem.finite_volume.solve_diamond",
+      "agentfem.finite_volume.solve_mpfa",
+      "agentfem.finite_volume.solve_symmetric"
+    ],
+    "two_cell_temperatures": {
+      "physical": [
+        2.75,
+        2.25
+      ],
+      "reversed_flux": [
+        3.25,
+        3.75
+      ]
+    }
+  },
+  "mixed_patch_spreads": {
+    "F4_K": 2.2737367544323206e-13,
+    "power_W": 2.2737367544323206e-11,
+    "uy_m": 1.9815133014229255e-15,
+    "mean_Pa": 0.000007844690117053688
+  }
+}

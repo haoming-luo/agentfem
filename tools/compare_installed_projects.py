@@ -23,7 +23,7 @@ def _xml(node):
     return node.tag, node.attrib, (node.text or "").strip(), tuple(map(_xml, node))
 
 
-def _load(project):
+def _load(project, *, require_fields=True):
     (manifest,) = (project / "outputs").glob("*/result.json")
     record = json.loads(manifest.read_text(encoding="utf-8"))
     saved = record["metadata"].get("field_output", {})
@@ -51,7 +51,7 @@ def _load(project):
                 data["arrays"][f"{file}:/{key}"] = obj[()]
         with h5py.File(path, "r") as archive:
             archive.visititems(collect)
-    if not data["arrays"] or not data["xdmf"]:
+    if require_fields and (not data["arrays"] or not data["xdmf"]):
         raise ValueError("Missing field archive")
     return data
 

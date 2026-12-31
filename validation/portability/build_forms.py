@@ -29,10 +29,14 @@ from agentfem.results.projection import _projection_forms, _small_strain_express
 if __package__:
     from . import structural_forms as _structure
     from .finite_history_forms import finite_history_forms
+    from .affine_trace_forms import affine_trace_forms, affine_traction
+    from .thermal_block_forms import thermal_skin_forms, thermal_volume_forms, volume_domain
     from .finite_strain_forms import finite_strain_forms as _finite_strain
 else:
     import structural_forms as _structure
     from finite_history_forms import finite_history_forms
+    from affine_trace_forms import affine_trace_forms, affine_traction
+    from thermal_block_forms import thermal_skin_forms, thermal_volume_forms, volume_domain
     from finite_strain_forms import finite_strain_forms as _finite_strain
 
 
@@ -45,12 +49,23 @@ def heat_forms(domain, degree, *, transient=False):
     yield forms.scalar_flux_form(h * ambient, v, ufl.ds(1))
     yield forms.boundary_load_form(h, v, ufl.ds(1))
     yield forms.body_load_form(k, v)
+    if not transient:
+        yield from orthotropic_heat_forms(domain, degree)
     if transient:
         capacity = forms.mass_form(fem.Constant(domain, 1.), u, v)
         inverse_dt = fem.Constant(domain, 1.)
         yield capacity
         yield inverse_dt * capacity
         yield inverse_dt * ufl.action(capacity, fem.Function(space))
+
+
+def orthotropic_heat_forms(domain, degree):
+    from agentfem import fields, materials
+    dim = domain.geometry.dim
+    frame = materials.MaterialFrame("axes", np.eye(dim))
+    T = fields.temperature(domain, degree=degree)
+    yield operators.orthotropic_conduction(T, conductivity=np.ones(dim), frame=frame).expression
+    yield operators.heat_source_vector(fem.Function(T.space), T).expression
 
 
 def elasticity_forms(domain, degree):
@@ -62,6 +77,34 @@ def elasticity_forms(domain, degree):
     yield forms.body_load_form(load, v)
     yield forms.mass_form(fem.Constant(domain, 1.), u, v)
     material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
+    if (dim == 2 and domain.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1):
+        from agentfem import fields
+        plane = studies.static_solid(dimension=2, assumption="plane_strain")
+        if domain.topology.cell_name() == "triangle":
+            pair = fields.displacement_pressure(domain, pressure_family="CG",
+                                                displacement_degree=degree, pressure_degree=1)
+            yield operators.mixed_elastic_stiffness(pair, material, study=plane).expression
+            yield affine_traction(domain, pair.displacement.test)
+            yield forms.boundary_load_form(load, pair.displacement.test, ufl.ds(1))
+            yield forms.body_load_form(load, pair.displacement.test)
+        if degree == 2:
+            option = ({"degree": 2} if domain.topology.cell_name() == "triangle"
+                      else {"element": elements.quad8_displacement_element()})
+            field = fields.displacement(domain, **option)
+            yield operators.elastic_stiffness(
+                field, material, study=plane, mean_dilatation="in_plane").expression
+    if (degree == 1 and domain.topology.cell_name() == "quadrilateral"
+            and domain.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1):
+        from agentfem import fields
+        yield operators.elastic_stiffness(
+            fields.displacement(domain), material, mean_dilatation=True,
+            study=studies.static_solid(dimension=2, assumption="plane_strain")).expression
+    if (degree == 1 and domain.topology.cell_name() == "hexahedron"
+            and domain.ufl_domain().ufl_coordinate_element().embedded_superdegree == 1):
+        from agentfem import fields
+        solid = fields.displacement(domain)
+        for axis in range(3):
+            yield operators.solid_shell_stiffness(solid, material, thickness_axis=axis).expression
     for assumption in (("plane_strain", "plane_stress") if dim == 2 else (None,)):
         study = studies.static_solid(dimension=dim, assumption=assumption)
         yield stiffness_operator(u, v, material, study=study).expression
@@ -214,6 +257,18 @@ def tet15_elasticity_forms(domain, degree):
     yield from forms._tet15_templates(space).values()
 
 
+def hex20_elasticity_forms(domain, degree):
+    """Nodal serendipity displacement on trilinear geometry, full tensor rule."""
+    from agentfem.elements._quad8 import hex20_moments
+    material = elasticity.isotropic_elastic(young=1., poisson=.25, density=1.)
+    dx = ufl.dx(degree=2*degree)
+    for element in (elements.hex20_displacement_element(), hex20_moments()):
+        space = fem.functionspace(domain, element)
+        u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
+        yield stiffness_operator(u, v, material, study=studies.static_solid(dimension=3), measure=dx).expression
+        yield forms.mass_form(fem.Constant(domain, 1.), u, v, dx)
+
+
 def curved_solid_forms(domain, degree):
     yield from heat_forms(domain, degree)
     yield from elasticity_forms(domain, degree)
@@ -227,6 +282,7 @@ creep_heat_forms = partial(_history_forms, physics="creep_heat")
 neo_hookean_forms = partial(_finite_strain, physics="neo_hookean")
 stvk_forms = partial(_finite_strain, physics="stvk")
 linear_shell_forms = _structure.surface_forms
+thermal_shell_forms = _structure.thermal_shell_forms
 shell_gradient_forms = partial(_structure.section_forms, equilibrium=False)
 shell_equilibrium_forms = partial(_structure.section_forms, equilibrium=True)
 
@@ -245,7 +301,9 @@ def factories():
 def _domain(physics, cell):
     if physics == "curved_solid":
         return _structure.curved_domain()
-    if physics in {"linear_shell", "shell_gradient", "shell_equilibrium"}:
+    if physics == "thermal_volume":
+        return volume_domain(cell)
+    if physics in {"linear_shell", "thermal_shell", "shell_gradient", "shell_equilibrium", "thermal_skin"}:
         return _structure.surface_domain(cell)
     factory = mesh.create_unit_square if cell in PLANE else mesh.create_unit_cube
     shape = (1, 1) if cell in PLANE else (1, 1, 1)
@@ -277,6 +335,11 @@ def plan():
             else:
                 normalized, _ = signature(expr)
                 yield scope, forms._operator_signature(normalized), normalized
+                # Direct bindings use the whole form; serial assembly binds each
+                # integral independently, including distinct quadrature rules.
+                if len(expr.integrals()) > 1:
+                    for key, term in _integrals([expr]):
+                        yield scope, key, term
 
 
 def _planned_integrals(extra):

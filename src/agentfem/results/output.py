@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 from pathlib import Path
 from types import SimpleNamespace
 import json
@@ -53,9 +53,13 @@ class ResultFieldArtifacts:
     geometry_dimension: int = 3
     physical_model_dimension: int = 3
     warp_compatible: bool = False
+    _field_aliases: dict[str, str] = dc_field(default_factory=dict, init=False, repr=False, hash=False)
 
     def summary(self) -> dict[str, object]:
         visualization = self.paraview if self.paraview is not None else self.xdmf
+        aliases = self._field_aliases.copy()
+        if self.warp_field is not None and self.warp_field_semantic is not None:
+            aliases[self.warp_field_semantic] = self.warp_field
         summary = {
             "status": "completed",
             "backend": self.backend,
@@ -77,11 +81,7 @@ class ResultFieldArtifacts:
             "geometry_dimension": self.geometry_dimension,
             "physical_model_dimension": self.physical_model_dimension,
             "warp_compatible": self.warp_compatible,
-            "field_aliases": (
-                {}
-                if self.warp_field is None or self.warp_field_semantic is None
-                else {self.warp_field_semantic: self.warp_field}
-            ),
+            "field_aliases": aliases,
         }
         if self.paraview is not None:
             summary["paraview"] = str(self.paraview)
@@ -363,6 +363,19 @@ def _unified_vtk_mesh(primary):
     from ..elements.tet15_mass import is_tet15_space, visualization_mesh
     if is_tet15_space(primary.function_space):
         return visualization_mesh(primary.function_space)
+    space = primary.function_space
+    if space.mesh.topology.cell_name() == "quadrilateral" and space.ufl_element().family_name == "custom":
+        from ..elements._quad8 import quad8_displacement_element, quad8_scalar_element
+
+        if space.ufl_element() in (quad8_scalar_element(), quad8_displacement_element()):
+            # VTK_QUADRATIC_QUAD: loop around the corners, then the same
+            # four edges. Basix numbers vertices and edges by entity.
+            dofs = np.asarray(space.dofmap.list)
+            topology = np.empty((len(dofs), 9), dtype=dofs.dtype)
+            topology[:, 0] = 8
+            topology[:, 1:] = dofs[:, [0, 1, 3, 2, 4, 6, 7, 5]]
+            return (topology.ravel(), np.full(len(dofs), 23, dtype=np.uint8),
+                    space.tabulate_dof_coordinates())
     try:
         return plot.vtk_mesh(primary.function_space)
     except KeyError as exc:
@@ -409,11 +422,32 @@ def _unified_vtk_mesh(primary):
         return topology, cell_types, coordinates
 
 
+def _frame_fields(fields, geometry_displacement=None):
+    """Choose the nodal layout independently of the requested attributes."""
+    from ..fields import _warp_role, unwrap
+
+    fields = tuple(map(unwrap, fields))
+    marked = [i for i, field in enumerate(fields) if _warp_role(field) is True]
+    if len(marked) > 1:
+        raise ValueError("Choose just one displacement for the display geometry.")
+    if geometry_displacement is not None:
+        source = unwrap(geometry_displacement)
+        if (_warp_role(source) is not True
+                or tuple(source.ufl_shape) != (source.function_space.mesh.geometry.dim,)):
+            raise ValueError("Display geometry requires a displacement field of the mesh dimension.")
+        if not marked:
+            return source, fields, True
+        if fields[marked[0]] is not source:
+            raise ValueError("Saved and geometry displacement must be the same field.")
+    index = marked[0] if marked else 0
+    return fields[index], fields[:index] + fields[index + 1:], False
+
+
 class UnifiedXDMFTimeSeries:
     """Incremental single-grid XDMF/HDF5 writer for serial result histories.
 
-    Every accepted frame is one XDMF ``Uniform`` grid carrying the primary
-    point field and all compatible point/cell attributes.  Unlike repeated
+    Every accepted frame is one XDMF ``Uniform`` grid carrying the selected
+    point/cell attributes. Unlike repeated
     DOLFINx ``write_function`` calls, this layout opens in ParaView as one
     geometry per time value and therefore needs no ``Extract Block`` step.
     """
@@ -542,7 +576,7 @@ class UnifiedXDMFTimeSeries:
         ET.indent(root, space="  ")
         atomic_write_text(path, ET.tostring(root, encoding="unicode", xml_declaration=True))
 
-    def _initialize(self, primary) -> None:
+    def _initialize(self, primary, *, geometry_only=False) -> None:
         domain = primary.function_space.mesh
         from ..elements._composite_tet_dolfinx import is_composite_space
         if is_composite_space(primary.function_space):
@@ -579,9 +613,12 @@ class UnifiedXDMFTimeSeries:
                 "Unified XDMF primary fields support scalar or vector fields."
             )
         vector_primary = len(primary_shape) == 1
-        from ..fields import _warp_vector
-        self._warp_primary = _warp_vector(primary)
-        if vector_primary and not self._warp_primary and self.deformation_scale:
+        from ..fields import _warp_role, _warp_vector
+        self._geometry_only = geometry_only
+        self._source_name = primary.name
+        self._source_role = _warp_role(primary)
+        self._warp_primary = _warp_vector(primary) and not geometry_only
+        if vector_primary and self._source_role is False and self.deformation_scale:
             raise ValueError("Cannot deform geometry with a non-displacement vector field.")
         primary_name = self.primary_name or (
             "U" if self._warp_primary else str(getattr(primary, "name", "Primary"))
@@ -647,12 +684,9 @@ class UnifiedXDMFTimeSeries:
         self._h5.attrs["primary_semantic_name"] = self._primary_semantic_name
         self._h5.attrs["geometry_dimension"] = self._geometry_dimension
         self._h5.attrs["physical_model_dimension"] = self._physical_model_dimension
-        self._h5.attrs["primary_physical_components"] = (
-            int(self._primary_shape[0]) if self._vector_primary else 1
-        )
-        self._h5.attrs["primary_storage_components"] = (
-            self._geometry_dimension if self._vector_primary else 1
-        )
+        physical, stored = self._saved_primary_components
+        self._h5.attrs["primary_physical_components"] = physical
+        self._h5.attrs["primary_storage_components"] = stored
         self._h5.attrs["warp_compatible"] = bool(self._warp_primary)
         self._h5.attrs["geometry_mode"] = (
             "deformed" if self._effective_scale != 0.0 else "reference"
@@ -677,7 +711,7 @@ class UnifiedXDMFTimeSeries:
                 physical, stored = component_metadata[name]
                 dataset.attrs["physical_components"] = physical
                 dataset.attrs["stored_components"] = stored
-            if name == self._primary_name and self._vector_primary:
+            if name == self._primary_name and len(np.shape(values)) == 2:
                 dataset.attrs["semantic_name"] = self._primary_semantic_name
 
     def _store_frame(self, frame_name, time, geometry, attributes, component_metadata):
@@ -702,8 +736,14 @@ class UnifiedXDMFTimeSeries:
         self._publish_index(self.partial_path, partial=True)
         self._partial_owned = True
 
-    def write_fields(self, time: float, *fields) -> None:
-        """Append one time value with one primary and any auxiliary fields."""
+    def write_fields(self, time: float, *fields, geometry_displacement=None) -> None:
+        """Append one frame with coordinates X + deformation_scale * U.
+
+        A declared displacement can appear anywhere in the fields. Supply
+        geometry_displacement=U to move the grid without saving U or UMAG.
+        Otherwise unmarked inputs retain the legacy primary-first convention.
+        """
+        from ..fields import _warp_role
 
         self._require_open()
         if not fields:
@@ -713,7 +753,18 @@ class UnifiedXDMFTimeSeries:
         time = float(time)
         if not np.isfinite(time) or (self._last_time is not None and time <= self._last_time):
             raise ValueError("Output frame times must be finite and strictly increasing.")
-        primary, *auxiliary = fields
+        if self.primary_name or self.primary_semantic_name:
+            if geometry_displacement is not None:
+                raise ValueError("Use the saved field names with separate geometry.")
+            primary, *auxiliary = fields
+            geometry_only = False
+        else:
+            primary, auxiliary, geometry_only = _frame_fields(fields, geometry_displacement)
+        # Broken nodal fields have distinct vertices on either side of a
+        # joint. Only a cell constant lacks a nodal grid of its own.
+        if (self._root is None and _element_degree(primary.function_space) == 0
+                and _is_discontinuous(primary)):
+            raise ValueError("Cell-only output requires a nodal geometry_displacement.")
         domain = primary.function_space.mesh
         if any((item.field if hasattr(item, "field") else item).function_space.mesh
                is not domain for item in auxiliary):
@@ -722,9 +773,12 @@ class UnifiedXDMFTimeSeries:
             raise ValueError("Single-grid XDMF mesh changed between frames.")
         if self._root is None:
             self._mesh = domain
-            self._initialize(primary)
+            self._initialize(primary, geometry_only=geometry_only)
         if tuple(getattr(primary, "ufl_shape", ())) != self._primary_shape:
             raise ValueError("Unified XDMF primary-field shape changed between frames.")
+        if (geometry_only != self._geometry_only or primary.name != self._source_name
+                or _warp_role(primary) != self._source_role):
+            raise ValueError("Output primary field name or displacement role changed between frames.")
         if primary.function_space != self._primary_space:
             # Mixed-field snapshots may reconstruct an equivalent collapsed
             # space. Object identity is not a scientific layout contract, but
@@ -751,11 +805,13 @@ class UnifiedXDMFTimeSeries:
         geometry = self._reference_coordinates + self._effective_scale * displacement
 
         stored_primary = displacement if self._vector_primary else primary_values[:, 0]
-        attributes = [(self._primary_name, "Node", stored_primary)]
-        physical_shapes = {self._primary_name:tuple(self._primary_shape)}
-        component_metadata = {self._primary_name: (
-            int(self._primary_shape[0]) if self._vector_primary else 1,
-            self._geometry_dimension if self._vector_primary else 1)}
+        attributes, physical_shapes, component_metadata = [], {}, {}
+        if not geometry_only:
+            attributes.append((self._primary_name, "Node", stored_primary))
+            physical_shapes[self._primary_name] = self._primary_shape
+            component_metadata[self._primary_name] = (
+                int(self._primary_shape[0]) if self._vector_primary else 1,
+                self._geometry_dimension if self._vector_primary else 1)
         if self._warp_primary:
             if self._primary_name == "UMAG":
                 raise ValueError("UMAG is reserved for the generated displacement magnitude.")
@@ -810,6 +866,13 @@ class UnifiedXDMFTimeSeries:
             raise ValueError("Component names refer to a field absent from this output frame.")
         if not np.isfinite(geometry).all():
             raise ValueError("Output coordinates must be finite.")
+
+        # Metadata describes the first saved field, not a layout-only source.
+        if self._field_contract is None:
+            if geometry_only:
+                self._primary_name = self._primary_semantic_name = attributes[0][0]
+            _, _, stored, physical = contract[0]
+            self._saved_primary_components = int(np.prod(physical)), int(np.prod(stored))
 
         # Admit the complete frame before touching storage. A rejected schema,
         # time or field cannot poison the next valid frame or publish partial data.
@@ -917,6 +980,34 @@ def write_unified_xdmf_series(
     return xdmf
 
 
+def _result_field_aliases(result, pairs, *, warp_semantic, magnitude, comm):
+    """Keep declared and saved names unambiguous, including unselected records."""
+    declared = {name: name for name in result.fields}
+    if comm.size > 1:
+        from .._mpi_collectives import object_allgather
+
+        contract = (pairs, warp_semantic, sorted(declared))
+        if any(other != contract for other in object_allgather(comm, contract)):
+            raise ValueError("MPI output field names differ across ranks.")
+    if warp_semantic is not None:
+        primary = pairs[0][0]
+        if declared.setdefault(warp_semantic, primary) != primary:
+            raise ValueError(f"Ambiguous output field alias {warp_semantic!r}.")
+    if magnitude and "UMAG" in declared:
+        raise ValueError("UMAG is reserved for the generated displacement magnitude.")
+    stored = {"UMAG"} if magnitude else set()
+    aliases = {}
+    for name, saved in pairs:
+        if saved in stored:
+            raise ValueError(f"Duplicate/reserved output field name {saved!r}.")
+        if declared.get(saved, name) != name:
+            raise ValueError(f"Output name {saved!r} for {name!r} conflicts with another field.")
+        stored.add(saved)
+        if saved != name:
+            aliases[name] = saved
+    return aliases
+
+
 def write_result_fields(
     result,
     path,
@@ -930,6 +1021,8 @@ def write_result_fields(
     Integration-point fields remain first-class entries in ``SimulationResult``
     but are not silently presented as ordinary nodal/cell visualization data.
     Their explicitly recovered ``*_CELL`` counterparts are written instead.
+    The artifact summary maps declared names to their actual saved names,
+    never to a recovery of an omitted field.
     """
 
     requested = tuple(str(item) for item in names)
@@ -1008,11 +1101,8 @@ def write_result_fields(
 
         if solution.function_space.ufl_element() == quad8_displacement_element():
             solution = interpolate_for_xdmf(solution, degree=2)
-    auxiliary = tuple(
-        getattr(item.field, "value", item.field)
-        for item in writable
-        if item is not primary
-    )
+    other_fields = tuple(item for item in writable if item is not primary)
+    auxiliary = tuple(getattr(item.field, "value", item.field) for item in other_fields)
     domain = solution.function_space.mesh
     physical_shape = tuple(getattr(solution, "ufl_shape", ()))
     vector_solution = len(physical_shape) == 1
@@ -1025,11 +1115,11 @@ def write_result_fields(
     stored_components = geometry_dimension if vector_solution else None
     primary_method = str(primary.processing.get("method", ""))
     modal_shape = (
-        vector_solution and primary_method == "generalized_hermitian_eigenproblem"
+        vector_solution and primary_method in {"generalized_hermitian_eigenproblem", "buckling_eigenproblem"}
     )
     if modal_shape:
         storage_name = str(getattr(solution, "name", "") or primary.name)
-        warp_semantic = "Mode shape"
+        warp_semantic = "Buckling mode" if primary_method == "buckling_eigenproblem" else "Mode shape"
     elif can_warp:
         storage_name = "U"
         warp_semantic = "Displacement"
@@ -1038,8 +1128,21 @@ def write_result_fields(
         warp_semantic = None
     selected_path = Path(path)
     from ..elements._composite_tet_dolfinx import is_composite_space
-    if is_composite_space(solution.function_space):
-        from ._composite_tet import CompositeTetTimeSeries
+    composite = is_composite_space(solution.function_space)
+    auxiliary_names = tuple(str(getattr(f, "name", "Field")) for f in auxiliary)
+    if composite:
+        from ._composite_tet import CompositeTetTimeSeries, _composite_storage_name
+
+        storage_name = _composite_storage_name(storage_name, primary=True)
+        auxiliary_names = tuple(_composite_storage_name(n, primary=False) for n in auxiliary_names)
+    pairs = ((primary.name, storage_name),) + tuple(
+        (item.name, name) for item, name in zip(other_fields, auxiliary_names, strict=True)
+    )
+    aliases = _result_field_aliases(
+        result, pairs, warp_semantic=warp_semantic if can_warp else None,
+        magnitude=can_warp and not composite and domain.comm.size == 1, comm=domain.comm,
+    )
+    if composite:
         if deformation_scale != 0:
             raise NotImplementedError("Composite fields use reference geometry; apply Warp By Vector in ParaView.")
         if selected_path.suffix.lower() != ".xdmf":
@@ -1065,19 +1168,12 @@ def write_result_fields(
     else:
         from .. import io
 
-        output_fields = []
-        for function in (solution, *auxiliary):
-            if function is solution:
-                coordinate_maps = getattr(domain.geometry, "cmaps", ())
-                degree = int(
-                    getattr(coordinate_maps[0], "degree", 1) if coordinate_maps else 1
-                )
-                function = io.interpolate_for_xdmf(
-                    function,
-                    degree=degree,
-                    name=storage_name,
-                )
-            output_fields.append(function)
+        coordinate_maps = getattr(domain.geometry, "cmaps", ())
+        degree = int(getattr(coordinate_maps[0], "degree", 1) if coordinate_maps else 1)
+        output_fields = (
+            io.interpolate_for_xdmf(solution, degree=degree, name=storage_name),
+            *auxiliary,
+        )
         with io.XDMFTimeSeries(selected_path, domain) as writer:
             writer.write_fields(float(time), *output_fields)
         paraview = selected_path.with_suffix(".pvd")
@@ -1086,7 +1182,7 @@ def write_result_fields(
         layout = "scientific_xdmf_plus_single_paraview_dataset"
         backend = "dolfinx_collective_xdmf_and_vtk"
     hdf5 = selected_path.with_suffix(".h5")
-    return ResultFieldArtifacts(
+    artifacts = ResultFieldArtifacts(
         xdmf=selected_path,
         hdf5=hdf5 if hdf5.exists() else None,
         paraview=paraview,
@@ -1110,6 +1206,8 @@ def write_result_fields(
             or item.name in recovered_discontinuous
         ),
     )
+    artifacts._field_aliases.update(aliases)
+    return artifacts
 
 
 def attach_result_field_output(
@@ -1193,6 +1291,14 @@ def _discontinuous_visualization_recoveries(result) -> dict[str, str]:
         if not _is_discontinuous(function):
             continue
         if _element_degree(function.function_space) == 0:
+            continue
+        # A primary nodal DG1 field has its own cell-local point grid.
+        # DOLFINx vtk_mesh(space) preserves both traces at a shared facet.
+        space = function.function_space
+        if (item.processing.get("method") == "primary_finite_element_solution"
+                and space.mesh.comm.size == 1 and _element_degree(space) == 1
+                and space.element.basix_element.family.name == "P"
+                and space.element.basix_element.interpolation_is_identity):
             continue
         recovered[item.name] = f"{item.name}_CELL"
     return recovered
@@ -1314,6 +1420,11 @@ def _unified_field_values(
 
     if discontinuous:
         degree = _element_degree(function.function_space)
+        # A DG displacement and its rate can share the very same nodal
+        # space. Preserve both traces, including coincident interface dofs.
+        if degree > 0 and function.function_space == solution_space:
+            shaped = values.reshape(point_count, value_size)
+            return "Node", shaped[:, 0] if value_size == 1 else shaped
         if degree != 0 or values.size != cell_count * value_size:
             raise ValueError(
                 f"Discontinuous field {function.name!r} is degree {degree}; "

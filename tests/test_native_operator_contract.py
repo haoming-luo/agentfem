@@ -107,8 +107,13 @@ def test_public_weak_forms_and_independent_native_requests_are_covered(monkeypat
 
     monkeypatch.setattr(dolfinx, "has_petsc", False)
     groups = {scope: set() for scope in runtime.SCOPES}
-    for scope, key, _ in builder.plan():
+    required = set()
+    for scope, key, obj in builder.plan():
         groups[scope].add(key)
+        if not isinstance(obj, tuple) and len(obj.integrals()) > 1:
+            required.update((scope, part) for part, _ in builder._integrals([obj]))
+    assert required
+    assert not {(scope, part) for scope, part in required if part not in groups[scope]}
     assert all(groups.values())
     available = set().union(*groups.values())
     for name, expr, _, _ in verify_stiffness.patches():

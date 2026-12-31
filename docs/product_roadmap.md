@@ -1,5 +1,52 @@
 # AgentFEM product roadmap
 
+## 0.6.3 · Cast3M engineering verification
+
+Reproduce the physics, independently check the reported values, and make a
+wrong model fail even when the solver converges. **Intake closed at batch
+16: 164 decks (78 + 42 + 44).** The frozen `validation/cast3m/ledger.tsv`
+counts inputs by filename and SHA-256, not successful runs. Further batches,
+new formulations, extra teaching projects and unrelated tuning go to the
+next cycle. Only incorrect results, output, claims or broken existing
+workflows justify code changes during qualification.
+
+| Gate | Release condition |
+| --- | --- |
+| Scope and provenance | Pin each deck, physical assumptions, observable, unit, signed component, denominator and tolerance before solving. Separate archive records from fresh same-input runs. |
+| Baseline | Repeat all 80 installed runs and all 234 original checks. Audit field histories, integration points, signed reactions and independent missing-load controls. Resolve material discrepancies before promoting a claim. |
+| New coverage | Account for each new input and its required paths. Missing physics, unsupported routes or failed checks stay open until fixed or explicitly adjudicated. A substitute mesh or partial path never counts as the original run. |
+| Product | Freeze one source revision. Qualify installed macOS and Linux, supported native Windows workloads or early refusal, affected MPI and restart paths. Preserve the PDE and shell contracts. |
+| First use | Two new agents independently modify three different installed projects each. Predict a change, run it, reopen the exact result and distinguish a failed check from a failed calculation. |
+
+Test engineering owns the frozen source cards. The platform team
+owns shared numerical fixes and independent verification. Integration owns
+shell regressions, CI and distribution checks. No case-specific solver or
+change to a physical limit is a substitute for a missing capability.
+
+**Exit decision, in order:**
+
+1. Preserve the [combined replay](https://github.com/haoming-luo/agentfem/tree/058711e87d9ebfd36219dd77d0fbc8d957dd1d06/validation/portability)
+   for batches 15–16 and the ten cell-centred heat controls. Count the 14
+   projects as 13 source inputs. Keep the mixed-boundary miss open. Obtain
+   the original meshes and paired solver output or record explicit exclusions;
+   a substitute-grid pass is not an original-grid acceptance.
+2. Adjudicate the heat-interface, modal and near-incompressibility
+   discrepancies. Preserve failed measurements and the original denominator
+   even if an alternative approximation passes. Record missing external runs.
+3. Replay the full inventory and negative controls on one installed build,
+   including the download ZIPs. Recheck supported Windows forms, macOS/Linux
+   numerical parity, restart, MPI and the PDE/shell regressions. Repeat the
+   independent first-use gate for changed workflows before signing off.
+
+Stop development after this pass. Freeze the candidate when the table
+above is green and each exception has a named reason and an explicit
+disposition. Unsupported features must fail clearly. A known comparison
+miss may be excluded from the advertised scope, never relabelled as a
+pass. Unexplained regressions, silent field corruption, missing evidence
+for a supported path or an unreviewed exception mean **hold**. Correct the
+blocker and repeat affected checks on the fixed revision; do not start a
+new case campaign. Release authorization is a separate decision.
+
 ## 0.6.2 candidate · verified PDE extensions and optional GPU execution
 
 **Give an agent a new equation, boundary data and a checkable target.**
@@ -96,6 +143,18 @@ The [dynamic press check](reference/plastic_shell_development.md#explicit-shell-
 covers time refinement and restart in an installed serial JIT build. Peak
 plastic strain still changes with mesh refinement. Native Windows support
 and full-stroke validation on a production part remain separate gates.
+
+The opt-in [one-point Q4](reference/plastic_shell_development.md#one-point-director-q4-experimental)
+uses an independent director and rate-form J2 history. Gate it separately
+with skew bend/twist patches, reversed plasticity against a 3-D return,
+vibration, stick/slip, separation, rollback, thread-count and restart
+checks. Compare actual installation-to-result timings at the same settings.
+A complete stroke does not establish manufacturing tolerances.
+The in-plane bending patch and paired contact controls are recorded in
+`evidence/contact/2026-12-28-q4-membrane.md`. For the subsequent change to
+nodal areas, the force comparison and outstanding checks, see
+`evidence/contact/2026-12-28-q4-tributary-area.md`. Passing a part-height
+check does not validate local strain or a mesh-dependent envelope.
 
 ## 0.5.6–0.6.0 baseline: one project from Windows to a workstation
 

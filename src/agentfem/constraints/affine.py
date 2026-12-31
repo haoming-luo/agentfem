@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from hashlib import sha256
 from itertools import product
 import json
@@ -31,6 +31,7 @@ from mpi4py import MPI
 
 from .. import fields as field_api
 from ..mesh.abaqus import AbaqusEquationSet, AbaqusNodeTable
+from .history import _DualHistory
 
 
 @dataclass(frozen=True)
@@ -321,16 +322,10 @@ class AffineMacroGradientLift:
         }
 
 
-@dataclass
-class AffineConstraintDualHistory:
+class AffineConstraintDualHistory(_DualHistory):
     """Restartable accepted-path evidence owned by an affine provider."""
 
-    records: list[dict[str, object]] = field(default_factory=list)
-
     _SCHEMA = "agentfem.affine-constraint-dual-history.v1"
-
-    def clear(self) -> None:
-        self.records.clear()
 
     def append(self, load_factor: float, evidence, *, outgoing_evidence=None) -> None:
         factor = float(load_factor)
@@ -354,16 +349,15 @@ class AffineConstraintDualHistory:
             "resultant": None if resultant is None else resultant.tolist(),
             "source": str(evidence.source),
         }
-        validated = self._validated((*self.records, record))
-        self.records[:] = validated
+        self._append(record)
 
     @classmethod
-    def _validated(cls, records, *, accepted_factor: float | None = None):
+    def _validated(cls, records, *, accepted_factor: float | None = None, start=0):
         selected = []
         force_size = None
         resultant_size = None
         previous = -np.inf
-        for index, raw in enumerate(records):
+        for index, raw in enumerate(records, start=start):
             if not isinstance(raw, dict):
                 raise TypeError(
                     "Affine constraint dual history entries must be mappings."
@@ -429,47 +423,38 @@ class AffineConstraintDualHistory:
             )
         return selected
 
-    def snapshot_runtime_state(self) -> list[dict[str, object]]:
-        return self._validated(self.records)
-
-    def restore_runtime_state(self, records) -> None:
-        self.records[:] = self._validated(records)
-
-    def checkpoint_state(self) -> dict[str, object]:
-        return {"schema": self._SCHEMA, "records": self._validated(self.records)}
-
     def restore_checkpoint_state(self, payload, *, accepted_factor: float) -> None:
         if payload is None:
             self.clear()
             return
         if not isinstance(payload, dict) or payload.get("schema") != self._SCHEMA:
             raise ValueError("Unsupported affine constraint dual history schema.")
-        self.records[:] = self._validated(
+        self._replace(self._validated(
             payload.get("records", ()),
             accepted_factor=accepted_factor,
-        )
+        ))
 
     @property
     def complete(self) -> bool:
         return bool(
-            len(self.records) >= 2
-            and abs(float(self.records[0]["load_factor"])) <= 1.0e-12
+            len(self._records) >= 2
+            and abs(float(self._records[0]["load_factor"])) <= 1.0e-12
         )
 
     @property
     def factors(self) -> np.ndarray:
         return np.asarray(
-            [item["load_factor"] for item in self.records], dtype=float
+            [item["load_factor"] for item in self._records], dtype=float
         )
 
     @property
     def forces(self) -> np.ndarray:
-        return np.asarray([item["force"] for item in self.records], dtype=float)
+        return np.asarray([item["force"] for item in self._records], dtype=float)
 
     @property
     def outgoing_forces(self) -> np.ndarray:
         return np.asarray(
-            [item["outgoing_force"] for item in self.records], dtype=float
+            [item["outgoing_force"] for item in self._records], dtype=float
         )
 
     def work(self) -> float:

@@ -257,6 +257,26 @@ def interaction_integral(samples: InteractionIntegralSamples2D) -> float:
     return value
 
 
+def discrete_mode_intensity(*, material: LinearElasticFractureMaterial2D,
+                            interaction: float, auxiliary_j: float,
+                            interaction_work: float, auxiliary_work: float) -> float:
+    """Signed K for a positive, single-mode discrete auxiliary field.
+
+    The interaction is the full bilinear cross term, not its half.
+    Subtract the virtual work of residual nodal forces for both the cross
+    term and the self term. Use the same virtual extension and orientation
+    throughout. For a unit analytical auxiliary without residuals, this
+    reduces to K = E' M / 2. Not valid for mixed auxiliary modes.
+    """
+    M, J, W, V = map(float, (interaction, auxiliary_j, interaction_work, auxiliary_work))
+    if not all(map(isfinite, (M, J, W, V))) or J <= V:
+        raise ValueError("Require finite signed contributions and positive corrected auxiliary J.")
+    value = .5*(M-W)*np.sqrt(material.effective_modulus/(J-V))
+    if not np.isfinite(value):
+        raise ValueError("Nonfinite mode intensity.")
+    return float(value)
+
+
 def interaction_integral_report(
     *,
     crack: CrackSet2D,
@@ -309,6 +329,7 @@ def interaction_integral_report(
 __all__ = [
     "InteractionIntegralSamples2D",
     "WilliamsField2D",
+    "discrete_mode_intensity",
     "interaction_integral",
     "interaction_integral_report",
 ]

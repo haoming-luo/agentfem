@@ -100,6 +100,12 @@ Read `WORKFLOW.md`, `CONCEPTS.md`, `AGENT_GUIDE.md`, and focused files under
 ## Editing cases and benchmarks
 
 Follow the review matrix in `docs/reference/benchmark_architecture.md`.
+Use `docs/guide/case_writing.md` for the eight review scores. Record the
+source revision and numerical verdict separately; a score cannot clear a failed check.
+Before growing an API, apply its five reuse checks: independent use, editable
+combinations, visible physics, existing primitives first, and transfer by a
+new reader. Record a second configuration and an independent failing control.
+Audit the project sources and the exact distributed copies separately.
 Keep physical assumptions and the measured quantity visible in the project.
 Reuse existing public vocabulary before adding helpers. Do not move case
 policy into Step. Preserve independent reference implementations. Run

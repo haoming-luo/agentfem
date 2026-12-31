@@ -289,13 +289,21 @@ class LinearSystemProblem:
             return self._prepare_serial(None)
         solution = self._solution()
         if self.mpc_constraint is None:
-            return prepare_linear_problem(
-                fem.form(self.system.lhs_form()),
+            prepared = prepare_linear_problem(
+                assembly.make_form(self.system.lhs_form()),
                 assembly.make_form(self.system.rhs_form()),
                 solution,
                 bcs=self.bcs,
                 options=self.solver_options,
             )
+            if (getattr(self.system, "_mixed_units", False)
+                    and self.solver_options in (None, LinearSolverOptions())):
+                try:
+                    prepared._equilibrate()
+                except BaseException:
+                    prepared.close()
+                    raise
+            return prepared
         return prepare_mpc_linear_problem(
             self.system.lhs_form(),
             self.system.rhs_form(),
@@ -404,7 +412,7 @@ class LinearSystemProblem:
         import dolfinx.fem.petsc as fem_petsc
         from petsc4py import PETSc
 
-        lhs = fem.form(self.system.lhs_form())
+        lhs = assembly.make_form(self.system.lhs_form())
         rhs = assembly.make_form(self.system.rhs_form())
         matrix = fem_petsc.assemble_matrix(lhs)
         matrix.assemble()
@@ -445,8 +453,39 @@ class NonlinearVariationalProblem:
     name: str = "nonlinear_problem"
     petsc_options_prefix: str = "agentfem_nonlinear_"
     procedure: object | None = None
+    solution_unit: str | None = None
     last_solve_info: object | None = field(default=None, init=False)
     unknown: fields._NamedMixed | None = field(default=None, init=False, repr=False)
+    _solve_workspace: object | None = field(default=None, init=False, repr=False, compare=False)
+
+    def solve_ramp(self, *, start, target, subdivisions, set_load):
+        """Track one equilibrium through intermediate Newton guesses.
+
+        The caller supplies a reversible setter of the absolute load (including
+        imposed values). Only the last solution is a physical station: keep all
+        history coefficients frozen and commit them separately upon success.
+        If any trial fails, restore the field and reapply the starting load.
+        Use incremental_nonlinear instead when substeps should be committed.
+        """
+        from . import state, steps
+        start, target = float(start), float(target)
+        if not np.isfinite([start, target]).all() or not callable(set_load):
+            raise ValueError("Require finite ramp endpoints and a load setter.")
+        fractions = steps.fixed(subdivisions).load_factors
+        old_info = self.last_solve_info
+        try:
+            with state.field_transaction(solution=self.solution):
+                for s in fractions:
+                    set_load(target if s == 1. else (1.-s)*start + s*target)
+                    self.solve()
+                    if (not self.last_solve_info.converged or
+                            not np.isfinite(self.solution.x.array).all()):
+                        raise RuntimeError("Equilibrium prediction did not converge.")
+        except BaseException:
+            self.last_solve_info = old_info
+            set_load(start)
+            raise
+        return self.solution
 
     def _precompiled_forms(self):
         from .backends._newton import automatic_tangent
@@ -460,7 +499,7 @@ class NonlinearVariationalProblem:
     def solve(self):
         """Solve and return the live DOLFINx solution field."""
 
-        return self._solve_with(solve_nonlinear_problem)
+        return self._solve_with(self._solve_workspace or solve_nonlinear_problem)
 
     def _solve_with(self, solver):
         solution, info = solver(
@@ -474,7 +513,7 @@ class NonlinearVariationalProblem:
         self.last_solve_info = info
         return solution
 
-    def solve_result(self):
+    def solve_result(self, *, output=None, strict_output: bool = False):
         """Solve and return a result with nonlinear convergence evidence."""
 
         from .results._problem import from_nonlinear_variational_problem
@@ -489,6 +528,8 @@ class NonlinearVariationalProblem:
         result = from_nonlinear_variational_problem(
             self,
             solution,
+            output=output,
+            strict_output=strict_output,
         )
         return attach_performance(
             result,
@@ -597,6 +638,7 @@ class AnalysisStep:
         strict_output: bool = False,
         metadata=None,
         start: LinearStart | None = None,
+        moment_reference=None,
     ):
         """Solve while retaining the existing ``solve()`` return contract.
 
@@ -612,11 +654,17 @@ class AnalysisStep:
         For linear static systems, opt into a true-residual check with
         ``start=solvers.LinearStart()``; supply a field and source to start
         from an approximation instead of zero free degrees of freedom.
+
+        For planar frame stiffness (kind="planar_frame", nodal Ux, Uy, Rz)
+        and 3D beams, moment_reference is a common point in the reference
+        geometry, defaulting to the origin. Resultants include nodal couples.
         """
 
         from .results._analysis_step import from_analysis_step
+        from .results._thin_structure import beam_moment_reference
         from .results.performance import attach_performance
 
+        moment_reference = beam_moment_reference(self, moment_reference)
         started = perf_counter()
         solution = self.problem.solve() if start is None else self.solve(start=start)
         solve_seconds = perf_counter() - started
@@ -629,6 +677,7 @@ class AnalysisStep:
             field_variables=field_variables,
             strict_output=strict_output,
             metadata=metadata,
+            moment_reference=moment_reference,
         )
         return attach_performance(
             result,
@@ -670,6 +719,113 @@ from ._transient_problems import (
     FirstOrderTransientStep,
     ImplicitDynamicsStep,
 )
+
+
+def solve_nodal_blocks(blocks, *, coordinates, prescribed, residual_tolerance=1.e-9,
+                       interface="matching"):
+    """Solve scalar blocks with common input IDs, all linear or all quadratic.
+
+    Each (unknown, stiffness, load) uses one cell family, built via
+    mesh.from_arrays with the same coordinate table and Basix ordering.
+    A boundary mesh may contribute just a load. Use None for absent terms.
+    Prescribed values map input vertex IDs to scalars. Returns nodal values
+    and reactions in input order, and the scaled free-DOF residual norm.
+    Fields are updated only after equilibrium is verified.
+
+    Serial real sparse direct solution. The caller supplies conforming
+    interfaces, including load skins. Split quadrilateral faces are
+    rejected by default. For linear blocks only, interface="affine"
+    restricts planar convex split faces to a common affine trace, changing
+    the approximation space. Choose "vertices_only" only for a deliberately
+    nonconforming comparison. No proximity merge or mortar tie.
+
+    Alternatively, pass only operators.scalar_nodal_block objects. These
+    include edge nodes. For a deliberately nonmatching quadrilateral vs
+    triangle trace, interface="shared_nodes" ties only identical node IDs.
+    """
+    from .backends._conforming import solve_blocks
+    from .mesh.neighborhood import _affine_trace_rows, _split_quad_faces
+    from .mesh._quadratic import _check_traces
+    from .operators._nodal_block import ScalarNodalBlock
+    from .spaces import locate_input_nodes
+
+    points = np.asarray(coordinates)
+    if (np.ma.isMaskedArray(coordinates) or points.ndim != 2
+            or not len(points) or points.dtype.kind not in "fiu"
+            or not np.isfinite(points).all()):
+        raise ValueError("Provide a finite common coordinate table.")
+    if not np.isfinite(residual_tolerance) or residual_tolerance <= 0:
+        raise ValueError("Expected a positive finite residual tolerance.")
+    fixed = {}
+    for node, value in prescribed.items():
+        if (isinstance(node, bool) or not isinstance(node, (int, np.integer))
+                or not 0 <= node < len(points) or np.asarray(value).ndim
+                or np.asarray(value).dtype.kind not in "fiu" or not np.isfinite(value)):
+            raise ValueError("Invalid prescribed node or value.")
+        fixed[int(node)] = float(value)
+    blocks = tuple(blocks)
+    quadratic = any(isinstance(block, ScalarNodalBlock) for block in blocks)
+    choices = ("matching", "shared_nodes") if quadratic else ("matching", "affine", "vertices_only")
+    if interface not in choices:
+        raise ValueError(f"Choose {' or '.join(choices)} for the block interface.")
+    terms, updates = [], []
+    covered = np.zeros(len(points), dtype=bool)
+    for block in blocks:
+        if quadratic:
+            if not isinstance(block, ScalarNodalBlock):
+                raise ValueError("Do not mix vertex and quadratic nodal blocks.")
+            nodes = block.nodes
+            if nodes[-1] >= len(points) or not np.array_equal(block.coordinates, points[nodes]):
+                raise ValueError("Block nodes do not match the common coordinate table.")
+            if block.matrix is not None:
+                covered[nodes] = True
+            terms.append((nodes, block if block.matrix is not None else None,
+                          block if block.rhs is not None else None))
+            continue
+        field, stiffness, load = block
+        V = field.space
+        domain = V.mesh
+        if field.value.ufl_shape or domain.comm.size != 1:
+            raise ValueError("Use serial scalar vertex fields.")
+        if stiffness is None and load is None:
+            raise ValueError("An empty block contributes no equation.")
+        for operator, arity in ((stiffness, 2), (load, 1)):
+            if operator is not None:
+                args = operator.expression.arguments()
+                if len(args) != arity or any(a.ufl_function_space() != V for a in args):
+                    raise ValueError("Each term must act on its declared field space.")
+        indices = domain.geometry.input_global_indices
+        if (np.any(indices < 0) or np.any(indices >= len(points))
+                or not np.array_equal(domain.geometry.x[:, :domain.geometry.dim], points[indices])):
+            raise ValueError("Block vertices do not match the common coordinate table.")
+        size = V.dofmap.index_map.size_local
+        if len(indices) != size or len(np.unique(indices)) != size:
+            raise ValueError("Each scalar vertex DOF needs one unique input node.")
+        mapping = np.empty(size, dtype=np.int64)
+        mapping[locate_input_nodes(V, indices)] = indices
+        if stiffness is not None:
+            covered[mapping] = True
+        terms.append((mapping, stiffness, load))
+        updates.append((field.value, mapping))
+    if not covered.all():
+        raise ValueError("Every input vertex needs a stiffness contribution.")
+    split = []
+    if quadratic:
+        split = _check_traces(blocks, matching=interface == "matching")
+    elif interface != "vertices_only":
+        split = _split_quad_faces(function.function_space for function, _ in updates)
+    if split and interface == "matching":
+        raise ValueError(
+            f"AFM-BLOCK-TRACE: {len(split)} quadrilateral face(s) meet triangular "
+            f"traces, starting at input nodes {split[0]}. Match the face diagonals; "
+            "sharing corner values alone does not enforce continuity."
+        )
+    trace = _affine_trace_rows(points, split) if split else None
+    values, _, reactions, _, error = solve_blocks(
+        terms, len(points), fixed, residual_tolerance, check_constant_mode=True, trace=trace)
+    for function, mapping in updates:
+        function.x.array[:] = values[mapping]
+    return values, reactions, error
 
 
 def linear_system(
@@ -1018,7 +1174,12 @@ def first_order_transient_run(
 
     from . import procedures
     from .diagnostics import ThermalBalanceMonitor
+    from ._operator_lifecycle import bind_operator_inputs
 
+    update_load = bind_operator_inputs(
+        update_load, capacity, stiffness,
+        comm=fields.unwrap(current).function_space.mesh.comm, policy=operator_policy,
+    )
     if steps <= 0:
         raise ValueError("first_order_transient_run requires steps > 0.")
     problem = first_order_transient(
@@ -1101,6 +1262,11 @@ def nonlinear_first_order_transient_run(
     if (live.function_space != previous.function_space
             or np.shares_memory(live.x.array, previous.x.array)):
         raise ValueError("Use distinct current and previous functions on the same space.")
+    from ._operator_lifecycle import bind_operator_inputs
+
+    update_load = bind_operator_inputs(
+        update_load, comm=live.function_space.mesh.comm, policy=operator_policy,
+    )
     procedure = procedures.implicit_euler(nonlinear=True)
     problem = nonlinear(
         residual, current, jacobian=jacobian, constraints=constraints, bcs=bcs,
@@ -1249,7 +1415,7 @@ def _effective_problem(terms, force, solution, bcs, options):
             term = weight * ufl.action(form, predictor)
             rhs = -term if rhs is None else rhs - term
     return LinearVariationalProblem(
-        fem.form(lhs), fem.form(rhs), solution, bcs, options  # jit-only: PETSc; serial binds each term above
+        assembly.make_form(lhs), assembly.make_form(rhs), solution, bcs, options
     )
 
 
@@ -1273,7 +1439,7 @@ def second_order_transient_run(
     Quadratic energies assume symmetric mass and stiffness.
     """
     from .state import second_order_state
-    from ._second_order import initialize, fixed_load_update
+    from ._second_order import InitialBalance, initialize, fixed_load_update
 
     if (not np.isfinite(dt) or dt <= 0 or isinstance(steps, bool)
             or not isinstance(steps, (int, np.integer)) or steps <= 0):
@@ -1293,16 +1459,7 @@ def second_order_transient_run(
         solver_options=solver_options, progress=progress, save_every=save_every,
         checkpoint_policy=checkpoint_policy, name=name,
     )
-    if update is not None:
-        update(0.)
-    terms = [(system.M.expression, 1., 0., None)]
-    if system.C is not None:
-        terms.append((system.C.expression, 0., 1., state.v.value))
-    terms.append((system.K.expression, 0., 1., value))
-    _effective_problem(
-        terms, system.F, state.a.value, step.problem.bcs, solver_options
-    ).solve()
-    state.rollback()
+    InitialBalance(system.M, system.K, system.C, system.F).apply(step)
     return step
 
 
@@ -1360,12 +1517,17 @@ def implicit_dynamics(
     if damping is not None:
         terms.append((damping.expression, (1.0 - af) * gamma * dt, 1., v_alpha_predictor))
     terms.append((stiffness.expression, (1.0 - af) * beta * dt**2, 1., u_alpha_predictor))
+    from ._operator_lifecycle import bind_operator_inputs
+
+    update_load = bind_operator_inputs(
+        update_load, mass, damping, stiffness, comm=V.mesh.comm, policy=operator_policy,
+    )
     source_bcs = _collect_bcs(constraints=constraints, bcs=bcs)
     acceleration_bcs = _zero_kinematic_bcs(source_bcs)
     problem = _effective_problem(
         terms, force, state.a_next.value, acceleration_bcs, solver_options
     )
-    return ImplicitDynamicsStep(
+    step = ImplicitDynamicsStep(
         name=name,
         state=state,
         problem=problem,
@@ -1394,6 +1556,16 @@ def implicit_dynamics(
             else procedures.generalized_alpha()
         ),
     )
+    # The corrector only knows about zero accelerations, not the prescribed u.
+    step._fixed_supports = tuple(source_bcs)
+    # The low-level caller supplies u, v and a. Keep the original operators
+    # for transactional input updates, not a second initial acceleration solve.
+    from ._second_order import InitialBalance
+
+    step._initial_balance = InitialBalance(
+        mass, stiffness, damping, force, prescribed_motion=True,
+    )
+    return step
 
 
 def _zero_kinematic_bcs(source_bcs) -> list:
@@ -1412,19 +1584,18 @@ def _zero_kinematic_bcs(source_bcs) -> list:
         source_dofs, source_owned = source.dof_indices()
         constrained_space = source.function_space
         source_value = source.g
+        # dof_indices() returns scalar indices. Both constructors expect blocks.
+        block_size = int(constrained_space.dofmap.bs)
+        blocked_dofs = (source_dofs if block_size == 1 else
+                        np.unique(source_dofs // block_size).astype(source_dofs.dtype, copy=False))
         if hasattr(source_value, "value"):
             value = np.zeros_like(np.asarray(source_value.value))
-            zero = fem.dirichletbc(value, source_dofs, constrained_space)
+            zero = fem.dirichletbc(value, blocked_dofs, constrained_space)
         elif hasattr(source_value, "x"):
             # Function-valued data are used by spatially varying prescribed
             # motion.  Construct the matching C++ Function directly because
             # ``DirichletBC.function_space`` is the wrapped DOLFINx space.
             value = type(source_value)(constrained_space)
-            block_size = int(constrained_space.dofmap.bs)
-            blocked_dofs = np.unique(source_dofs // block_size).astype(
-                source_dofs.dtype,
-                copy=False,
-            )
             zero_cpp = type(source._cpp_object)(value, blocked_dofs)
             zero = fem.DirichletBC(zero_cpp)
         else:  # pragma: no cover - unsupported third-party DOLFINx value

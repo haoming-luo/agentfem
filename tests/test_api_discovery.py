@@ -34,6 +34,22 @@ def test_unloaded_result_function_with_runtime_defaults(name, monkeypatch):
     assert callable_record(f"results.{name}")["parameters"][0]["name"] == "expression"
 
 
+def test_input_node_map_can_be_found_before_and_after_loading_spaces():
+    from agentfem import spaces
+    from agentfem._api_source import source_callable
+
+    cold, kind, _ = source_callable("spaces", "InputNodeMap")
+    assert kind == "constructor"
+    live = callable_record("spaces.InputNodeMap")
+    assert list(cold.parameters) == list(inspect.signature(spaces.InputNodeMap).parameters)
+    assert [p["name"] for p in live["parameters"]] == list(cold.parameters)
+    assert not live["case_executed"]
+    assert set(spaces.__all__) == {
+        name for name, item in vars(spaces).items()
+        if not name.startswith("_") and getattr(item, "__module__", None) == spaces.__name__
+    }
+
+
 def test_field_parameters_do_not_invent_a_name_keyword():
     record = callable_record("fields.displacement")
     parameters = {item["name"]: item for item in record["parameters"]}
@@ -78,6 +94,19 @@ def test_loaded_backend_keeps_declared_lazy_exports_inspectable():
             inspect.signature(getattr(backends, name)).parameters)
     with pytest.raises(ValueError):
         callable_record("backends._additive")
+
+
+def test_installed_high_order_and_crack_guidance_resolves_each_call():
+    from importlib import import_module
+    from agentfem._task_discovery import task_record
+
+    for task in ("mixed-heat", "crack-integrals", "modal-band", "wet-modes"):
+        for path in task_record("task:" + task)["matches"][0]["entrypoints"]:
+            record = callable_record(path)
+            assert record["callable"] == path and not record["case_executed"]
+            module, name = path.rsplit(".", 1)
+            params = inspect.signature(getattr(import_module(module), name)).parameters
+            assert [p["name"] for p in record["parameters"]] == list(params)
 
 
 def test_gpu_task_entrypoints_can_be_inspected_without_a_gpu():

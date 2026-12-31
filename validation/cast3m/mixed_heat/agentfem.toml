@@ -1,0 +1,4 @@
+[project]
+name = "mixed-heat"
+entrypoint = "case.py"
+schema_version = "0.2.0"

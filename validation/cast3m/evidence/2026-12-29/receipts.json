@@ -1,0 +1,639 @@
+{
+  "scope": "macOS ARM64 installed wheels; replayed AgentFEM projects against frozen references. No Cast3M execution or public deployment.",
+  "core": {
+    "commit": "9a21a92dbecc84ff42d0fffbc5667bc822415ae3",
+    "tests": 209,
+    "scientific_cards": 58,
+    "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+    "sha256": "4aa6631a17e41373b35366f60fdd01d3f63d10de68f853c05ee2005d1498f8c8",
+    "verified_package_files": 956,
+    "python": "3.11.15",
+    "mode": "installed_distribution",
+    "reference": "b8c04b5a2d1b7d94c5672c1b27cb47f66b6e1a97",
+    "batches": [
+      {
+        "batch": "batch1-6",
+        "label": "same45",
+        "run_manifest_sha256": "c11f24c06a8f8403d01b6a3e1ed7c3e888b0a86f6b9a568397d1daa42f672095",
+        "gates_sha256": "bce5113a0c3c08fa44b3589e01936255e884fbe0ebf9e1e6b2f88c6258afa09b",
+        "archive_sha256": "d1be3fc9a94f5abd1dde99aebeeaeb4ccc4b2a433ce6949a5797acba78946aae",
+        "runs": 47,
+        "gates": 118,
+        "archive": 121
+      },
+      {
+        "batch": "batch7",
+        "label": "final",
+        "run_manifest_sha256": "3c8e9ef33828559d441c07cb2a52cc46bf050fe7474e415ca1cff92220ebcfd3",
+        "gates_sha256": "bc5859f7c4b27c48b2da7e3572efbcb07c88385feeb700e96d075c59c6cfda13",
+        "archive_sha256": "db350f2a251a4adcd6b8beaa34509e3ab28777dacaedffff2618072a85f78dcc",
+        "runs": 9,
+        "gates": 49,
+        "archive": 17
+      },
+      {
+        "batch": "batch8",
+        "label": "verified",
+        "run_manifest_sha256": "184f3c930f29718452f6881678ef781e6def1801da697bda5547a81edc9a195c",
+        "gates_sha256": "2e01b50f9a05a05a7fb4d033611d08db058991bb04ccf30e815bc653b9868971",
+        "archive_sha256": "f00297f079d776331fadc31fe3814409506e368dc26297289a9237ab11f619af",
+        "runs": 11,
+        "gates": 40,
+        "archive": 24
+      },
+      {
+        "batch": "batch9",
+        "label": "verified",
+        "run_manifest_sha256": "d2c7288e6144a76b5901f056b1cc0f8ac1844fe80faa29900366040450894fa4",
+        "gates_sha256": "5d42d11699e44e8e5634e69b00ac592cb20c86f9938c554f84d5f73126260478",
+        "archive_sha256": "2f0e0a06b74c7e3743036f5514ed9c65a770eee1d332d8984661ab5df65f429b",
+        "runs": 13,
+        "gates": 27,
+        "archive": 23
+      }
+    ],
+    "unique_cases": 78,
+    "runs": 80,
+    "claims": 254,
+    "gates": 234,
+    "strict": 34,
+    "verified_seals": 80,
+    "input_checks": 302,
+    "field_references": 4923,
+    "xdmf": 83,
+    "changed_field_references": 10,
+    "max_field_migration": 2,
+    "histories": 288,
+    "max_history_migration": 0,
+    "max_gate_migration": 3.7765090660224487e-7,
+    "archives": 185,
+    "archives_with_percent": 172,
+    "archives_over_one_percent": 6,
+    "shell_check": {
+      "case": "ther7or",
+      "run_id": "verified",
+      "official_gap_limit": 0.05,
+      "extra_cross_limit_K": 0.05,
+      "shell_max_top_minus_bottom_K": {
+        "convection": 2.0961734899616715,
+        "flux": 0.49999684347422146,
+        "source": 1.4210854715202004e-13
+      },
+      "solid": {
+        "gap_max": 0.030235294116737643,
+        "gaps": {
+          "convection": 0.019528897810457968,
+          "flux": 0.022307282696364394,
+          "source": 0.030235294116737643
+        },
+        "integrated_power_W": {
+          "convection": 4505.364471586113,
+          "flux": 1200,
+          "source": 3500
+        }
+      },
+      "shell": {
+        "gap_max": 0.030235294117511913,
+        "gaps": {
+          "convection": 0.01952131077971142,
+          "flux": 0.022307580021810436,
+          "source": 0.030235294117511913
+        },
+        "integrated_power_W": {
+          "convection": 4505.406482985648,
+          "flux": 1200,
+          "source": 3500
+        }
+      },
+      "max_probe_difference_K": 0.0015869216784949458,
+      "passed": true
+    },
+    "review_digest": "5985f80eca1366314314b41311a546531305ba41f48a13b50bcc8db9c0d1b7c7",
+    "runner": "a1d27b04dc1070e1dde930ee74658c181eb239d78f9a7fa8653f138ef74c988f",
+    "plan": "3a0dd1ccdeaaf239363b766bc0d049697ab32208a7fd5356332ed61459a61101",
+    "migration_limit": 1e-9,
+    "migration_passed": false,
+    "migration_failures": [
+      {
+        "case": "dyna7",
+        "key": "F1",
+        "source": "gate",
+        "migration": 3.7765090660224487e-7
+      },
+      {
+        "case": "dyna7",
+        "key": "G1",
+        "source": "gate",
+        "migration": 2.4348373173221916e-7
+      },
+      {
+        "case": "dyna7",
+        "key": "F1",
+        "source": "archive",
+        "migration": 3.7765090660224487e-7
+      },
+      {
+        "case": "dyna7",
+        "key": "G1",
+        "source": "archive",
+        "migration": 2.4348373173221916e-7
+      },
+      {
+        "case": "vibr6",
+        "file": "at_rest.h5",
+        "dataset": "/Frames/0000/Point/U",
+        "migration": 2,
+        "opposite": 1.7082738557050448e-9,
+        "mac": 1.0000000000000002
+      },
+      {
+        "case": "vibr6",
+        "file": "at_rest.h5",
+        "dataset": "/Frames/0000/Point/UMAG",
+        "migration": 1.7082738557050448e-9,
+        "opposite": 2,
+        "mac": 1.0000000000000002
+      },
+      {
+        "case": "vibr6",
+        "file": "at_rest.h5",
+        "dataset": "/Frames/0000/Point/shape_2",
+        "migration": 2.2057499160510474e-9,
+        "opposite": 1.999999999974506,
+        "mac": 0.9999999999999998
+      },
+      {
+        "case": "vibr6",
+        "file": "at_rest.h5",
+        "dataset": "/Frames/0000/Point/shape_3",
+        "migration": 2,
+        "opposite": 3.74181463591583e-10,
+        "mac": 0.9999999999999998
+      }
+    ],
+    "passed_deck_gates": 234,
+    "unchanged_physical_histories": 288,
+    "integration_point_datasets": {
+      "files": 23,
+      "exact": 204,
+      "total": 204
+    },
+    "archive_percent_gt_one": [
+      {
+        "case": "rupt9",
+        "sub": "",
+        "quantity": "KI_theta",
+        "unit": "MPa sqrt(mm)",
+        "archive_key": "K1",
+        "value": 152.29995927863504,
+        "reference": 150.7384772573524,
+        "migration": 0,
+        "percent_difference": 1.0358881485957696
+      },
+      {
+        "case": "rupt4",
+        "sub": "",
+        "quantity": "K1",
+        "unit": "daN/mm^1.5",
+        "archive_key": "K1",
+        "value": 18.0203665084872,
+        "reference": 17.78359080858838,
+        "migration": 0,
+        "percent_difference": 1.331427957645501
+      },
+      {
+        "case": "elas4",
+        "sub": "",
+        "quantity": "sxx_A",
+        "unit": "MPa",
+        "archive_key": "sxx_A",
+        "value": -108.29655192436684,
+        "reference": -112.7269437551412,
+        "migration": 0,
+        "percent_difference": 3.9301977709941323
+      },
+      {
+        "case": "elas4",
+        "sub": "",
+        "quantity": "uz_tip",
+        "unit": "m",
+        "archive_key": "uz_tip",
+        "value": -0.030442617391050763,
+        "reference": -0.03169793312064362,
+        "migration": 0,
+        "percent_difference": 3.960244741557982
+      },
+      {
+        "case": "elas11",
+        "sub": "",
+        "quantity": "szz_A",
+        "unit": "MPa",
+        "archive_key": "szz_A",
+        "value": -104.64345305480843,
+        "reference": -103.4359231027832,
+        "migration": 0,
+        "percent_difference": 1.1674183550576678
+      },
+      {
+        "case": "endoaxi2",
+        "sub": "",
+        "quantity": "D_4",
+        "unit": "1",
+        "archive_key": "D_end",
+        "value": 0.08144338176252361,
+        "reference": 0.0823297920430382,
+        "migration": 0,
+        "percent_difference": 1.0766579855457594
+      }
+    ]
+  },
+  "later": {
+    "commit": "1058e748abc7900562a19c470334a8b0baf4bd36",
+    "acceptable": 58,
+    "actual_values_exact": 395,
+    "artifacts_byte_equal": {
+      "csv": 102,
+      "h5": 63,
+      "json": 9,
+      "npz": 54,
+      "xdmf": 63
+    },
+    "baseline": "a5c3cb203c1b4cfddb6bc29a0138b9d1b35e38c8",
+    "changed_module_sha256": "b59448890655488db1984b6a019fdf1ec36383d8d95b498eb0d616cee365e206",
+    "checks": 395,
+    "completed": 99,
+    "exceptions": "Batch 11 dyna8 remains out of tolerance on five modes. Changed timf1 and reprise_1 still pass. Batch 12 original testICT3 passes its broad tolerance, not approved for publication. Pure T3 at nu=0.4999 still fails the original bands; the 2% criterion applies only to supplemental mixed formulations.",
+    "failed_checks": 144,
+    "groups": {
+      "10:base": {
+        "accepted": 11,
+        "artifacts": 43,
+        "checks": 40,
+        "failed": 0,
+        "runs": 11
+      },
+      "10:changed": {
+        "accepted": 0,
+        "artifacts": 34,
+        "checks": 8,
+        "failed": 7,
+        "runs": 7
+      },
+      "10:preload_subdivisions": {
+        "accepted": 1,
+        "artifacts": 6,
+        "checks": 1,
+        "failed": 0,
+        "runs": 1
+      },
+      "11:base": {
+        "accepted": 12,
+        "artifacts": 46,
+        "checks": 65,
+        "failed": 5,
+        "runs": 13
+      },
+      "11:changed": {
+        "accepted": 2,
+        "artifacts": 46,
+        "checks": 65,
+        "failed": 55,
+        "runs": 13
+      },
+      "12:T3_limit": {
+        "accepted": 0,
+        "artifacts": 12,
+        "checks": 8,
+        "failed": 4,
+        "runs": 4
+      },
+      "12:base": {
+        "accepted": 7,
+        "artifacts": 17,
+        "checks": 39,
+        "failed": 0,
+        "runs": 7
+      },
+      "12:changed": {
+        "accepted": 0,
+        "artifacts": 23,
+        "checks": 43,
+        "failed": 32,
+        "runs": 9
+      },
+      "12:mixed": {
+        "accepted": 16,
+        "artifacts": 48,
+        "checks": 32,
+        "failed": 0,
+        "runs": 16
+      },
+      "13:base": {
+        "accepted": 7,
+        "artifacts": 7,
+        "checks": 34,
+        "failed": 0,
+        "runs": 7
+      },
+      "13:changed": {
+        "accepted": 0,
+        "artifacts": 7,
+        "checks": 34,
+        "failed": 28,
+        "runs": 7
+      },
+      "13:refined": {
+        "accepted": 2,
+        "artifacts": 2,
+        "checks": 13,
+        "failed": 0,
+        "runs": 2
+      },
+      "13:refined_changed": {
+        "accepted": 0,
+        "artifacts": 2,
+        "checks": 13,
+        "failed": 13,
+        "runs": 2
+      }
+    },
+    "installed_members_verified": 962,
+    "installed_section_tests_passed": 36,
+    "local_runtime_change": "mechanics/fiber_section.py",
+    "machine": "Darwin arm64",
+    "native_modules_available": 4,
+    "numpy": "2.4.6",
+    "procedure": "Replayed r10d (including separate CEA history), r11e/r11f, mixed12 final-* and native13 native/fine. Only the audit installation paths and package identity pins were rebound. No project edits.",
+    "python": "3.11.15",
+    "records_sha256": "cef3044505ae6adf0f72a1f228417917af530ba2550ba5a91b27c1b428666202",
+    "restart": "Both reprise_1 portable state files are byte-identical by artifact name. Checkpoint JSON differs only in fresh generation IDs and corresponding filenames; both payload references and hashes checked.",
+    "runs": 99,
+    "samples": {
+      "dyna8": {
+        "actual_Hz": [
+          8.471963456498598,
+          16.51678775190891,
+          51.02866234241609,
+          65.70212406381987,
+          130.48851792459,
+          135.24008891154674
+        ],
+        "failed": [
+          "f2",
+          "f3",
+          "f4",
+          "f5",
+          "f6"
+        ],
+        "reference_Hz": [
+          8.391,
+          16.78,
+          52.52,
+          59.75,
+          105,
+          129.6
+        ]
+      },
+      "elasp": {
+        "fine_max_error_percent": 0.7382562661088832,
+        "summary_max_error_percent": 1.170831167816866
+      },
+      "limitT3/final-pure40": {
+        "corner_um": 11.72476333005149,
+        "error_percent": 21.829699779642052,
+        "reference_um": 14.999
+      },
+      "mixed/final-p1n40v4999": {
+        "corner_um": 14.967715976160317,
+        "error_percent": 0.20857406386881605,
+        "reference_um": 14.999
+      },
+      "mixed/final-p2n40v4999": {
+        "corner_um": 14.980502986926544,
+        "error_percent": 0.12332164193249451,
+        "reference_um": 14.999
+      },
+      "plas14": {
+        "curve_L2_percent": 2.3720122568095356,
+        "peak_MN": 0.07724658208102683
+      },
+      "testICT3/final-base": {
+        "corner_um": 10.79180512057601,
+        "error_percent": 27.327911645952785,
+        "reference_um": 14.849999999999998
+      },
+      "vibr4": {
+        "fine_max_error_percent": 1.9992821222582502,
+        "summary_max_error_percent": 3.9422649448785485
+      }
+    },
+    "scipy": "1.17.1",
+    "scope": "Installed macOS wheel. Historical inputs, targets, tolerances and verdicts checked per claim. No new Cast3M solve. The 40 projects include controls, not 40 independent physical benchmarks.",
+    "sealed_artifacts_checked": {
+      "csv": 102,
+      "h5": 63,
+      "json": 11,
+      "npz": 54,
+      "xdmf": 63
+    },
+    "source_manifest_sha256": "364ef805196566408f860d65b125b0484411b84ef7fe5513e67634d5a5db27d2",
+    "unchanged_project_pairs": 40,
+    "wheel": "agentfem-0.6.3.dev0-cp311-cp311-macosx_11_0_arm64.whl",
+    "wheel_sha256": "c8433cf449e081a1c02bc29a78f95a3ee81c92280aa61e8fff685229b5e030d1"
+  },
+  "distribution": {
+    "repository": "haoming-luo/agentfem.com",
+    "commit": "02693e9bacef6dfed75f9b774c250c63b8442832",
+    "assets": 119,
+    "batches": {
+      "1": 5,
+      "2": 8,
+      "3": 7,
+      "4": 8,
+      "5": 7,
+      "6": 8,
+      "7": 9,
+      "8": 11,
+      "9": 13,
+      "10": 11,
+      "11": 12,
+      "platform": 20
+    },
+    "ids": 119,
+    "public_calls": 168,
+    "records": 119,
+    "sources": {
+      "media_only": 44,
+      "parsed": 75
+    },
+    "zips": 75,
+    "errors": [],
+    "core_projects": 68,
+    "later_projects": 7,
+    "later_project_claims": 34,
+    "later_histories": 45,
+    "later_heavy_references": 25,
+    "fsi4": {
+      "expected_hz": [
+        18.88,
+        55.278
+      ],
+      "relative_tolerance": 0.05,
+      "from_zip": {
+        "f1": 18.646899085187925,
+        "fluid_residual_1": 1.342286567612454e-13,
+        "f2": 56.04693287573799,
+        "fluid_residual_2": 1.9152304650585296e-15
+      },
+      "mirror_hz": [
+        18.64689908518761,
+        56.046932875737596
+      ],
+      "double_stiffness_hz": [
+        25.90590946406777,
+        78.01039708202802
+      ],
+      "double_stiffness_run": "completed",
+      "double_stiffness_checks": [
+        "failed",
+        "failed"
+      ],
+      "double_stiffness_exit": 3
+    }
+  },
+  "modal": {
+    "limit": 1e-7,
+    "dyna7": {
+      "driver_residual": [
+        7.71562639823222e-7,
+        2.8187329454141325e-7
+      ],
+      "interval_refined_residual": [
+        1.23728161e-11,
+        7.04509087e-13
+      ],
+      "proximity_residual": [
+        2.39353953e-13,
+        2.9811414e-14
+      ],
+      "lanczos_residual": [
+        2.19952465e-13,
+        3.77213294e-14
+      ],
+      "arnoldi_residual": [
+        2.19952465e-13,
+        3.77170261e-14
+      ],
+      "comparison": [
+        {
+          "case": "dyna7",
+          "sub": "",
+          "quantity": "F1",
+          "unit": "Hz",
+          "archive_key": "f_n1",
+          "value": 0.48946936733452506,
+          "reference": 0.4894693673424481,
+          "migration": 3.7765090660224487e-7,
+          "percent_difference": 1.618702135969008e-9
+        },
+        {
+          "case": "dyna7",
+          "sub": "",
+          "quantity": "G1",
+          "unit": "Hz",
+          "archive_key": "f_n3",
+          "value": 0.8638068987681322,
+          "reference": 0.863806898780126,
+          "migration": 2.4348373173221916e-7,
+          "percent_difference": 1.388474594491339e-9
+        }
+      ]
+    },
+    "dyna5": {
+      "subspace": 72,
+      "initial_max_residual": 1.36e-7,
+      "reciprocal_max_residual": 4.02e-12
+    },
+    "vibr6": {
+      "subspace": 200,
+      "initial_max_residual": 1.58e-7,
+      "reciprocal_max_residual": 1.52e-9,
+      "independent_simple_support": {
+        "archive": [
+          {
+            "mode": 1,
+            "hz": 2.776801859362549,
+            "exact_hz": 2.776801836348979,
+            "frequency_rel": 8.2877971152584e-9,
+            "shape_abs": 1.6877547137639226e-9
+          },
+          {
+            "mode": 2,
+            "hz": 11.10720744475283,
+            "exact_hz": 11.107207345395915,
+            "frequency_rel": 8.945265195237084e-9,
+            "shape_abs": 2.1876194189474063e-9
+          },
+          {
+            "mode": 3,
+            "hz": 24.991217892612607,
+            "exact_hz": 24.99121652714081,
+            "frequency_rel": 5.4638068291978925e-8,
+            "shape_abs": 3.6996500307751035e-10
+          },
+          {
+            "mode": 4,
+            "hz": 44.42883707615015,
+            "exact_hz": 44.42882938158366,
+            "frequency_rel": 1.7318859391046715e-7,
+            "shape_abs": 3.760779465622477e-10
+          },
+          {
+            "mode": 5,
+            "hz": 69.42007524149385,
+            "exact_hz": 69.42004590872448,
+            "frequency_rel": 4.225403338331546e-7,
+            "shape_abs": 2.2108254116304238e-10
+          }
+        ],
+        "delivery": [
+          {
+            "mode": 1,
+            "hz": 2.776801838801686,
+            "exact_hz": 2.776801836348979,
+            "frequency_rel": 8.832850006967874e-10,
+            "shape_abs": 2.568067980490696e-11
+          },
+          {
+            "mode": 2,
+            "hz": 11.107207465703937,
+            "exact_hz": 11.107207345395915,
+            "frequency_rel": 1.0831527452737078e-8,
+            "shape_abs": 3.217570654356905e-11
+          },
+          {
+            "mode": 3,
+            "hz": 24.991217896213353,
+            "exact_hz": 24.99121652714081,
+            "frequency_rel": 5.4782148817267284e-8,
+            "shape_abs": 7.837674953492524e-12
+          },
+          {
+            "mode": 4,
+            "hz": 44.42883707196603,
+            "exact_hz": 44.42882938158366,
+            "frequency_rel": 1.730944181321803e-7,
+            "shape_abs": 3.9926950634594505e-12
+          },
+          {
+            "mode": 5,
+            "hz": 69.42007523765555,
+            "exact_hz": 69.42004590872448,
+            "frequency_rel": 4.224850429501714e-7,
+            "shape_abs": 1.3642420526593924e-12
+          }
+        ]
+      }
+    }
+  }
+}

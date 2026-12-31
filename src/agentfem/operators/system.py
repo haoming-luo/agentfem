@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+import ufl
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,32 @@ class LinearSystem:
     damping: object | None = None
     name: str = "linear_system"
 
+    def __post_init__(self):
+        # A literal zero can erase the test argument even before from_ufl().
+        # Only the RHS of K x = F supplies enough context to restore it.
+        rhs = _expression(self.force)
+        if not isinstance(rhs, ufl.Form) or rhs.arguments():
+            return
+        integrals = rhs.integrals()
+        if not integrals or not all(isinstance(i.integrand(), ufl.constantvalue.Zero) for i in integrals):
+            raise ValueError("AFM-SYS-002: a linear load needs a test function, not a scalar integral.")
+        lhs = _expression(self.stiffness)
+        if not isinstance(lhs, ufl.Form) or len(lhs.arguments()) != 2:
+            raise ValueError("AFM-SYS-002: zero load requires a bilinear form with a test space.")
+        test = lhs.arguments()[0]
+        if rhs.ufl_domains() != (ufl.domain.extract_unique_domain(test),):
+            raise ValueError("AFM-LOAD-DOMAIN: zero load and test space belong to different meshes.")
+        from ..forms import _load_integrand
+        from .core import OperatorForm
+
+        zero = _load_integrand(ufl.zero(test.ufl_shape), test)
+        restored = ufl.Form([i.reconstruct(integrand=zero) for i in integrals])
+        if isinstance(self.force, OperatorForm):
+            if self.force.role not in {"scalar", "vector", "operator"}:
+                raise ValueError("AFM-SYS-002: expected a load operator.")
+            restored = replace(self.force, expression=restored, role="vector")
+        object.__setattr__(self, "force", restored)
+
     @property
     def K(self):
         return self.stiffness
@@ -29,6 +57,11 @@ class LinearSystem:
     @property
     def equation(self) -> str:
         return "K x = F"
+
+    @property
+    def _mixed_units(self):
+        """The two diagonal blocks carry different units and finite compliance."""
+        return getattr(self.stiffness, "kind", None) == "mixed_elastic_stiffness"
 
     def lhs_form(self):
         if self.stiffness is None:

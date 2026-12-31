@@ -747,12 +747,21 @@ def _sum_scalars(values):
 
 
 def _expression_domain(expression):
-    domains = (
-        tuple(expression.ufl_domains()) if hasattr(expression, "ufl_domains") else ()
-    )
+    domains = ufl.domain.extract_domains(expression) if hasattr(expression, "ufl_shape") else ()
     if len(domains) != 1:
         return None
-    return domains[0].ufl_cargo()
+    # Reuse the exact wrapper when available: the single-grid writer
+    # deliberately refuses fields associated with different mesh objects.
+    for coefficient in ufl.algorithms.extract_coefficients(expression):
+        mesh = getattr(getattr(coefficient, "function_space", None), "mesh", None)
+        if mesh is not None and mesh.ufl_domain() is domains[0]:
+            return mesh
+    # Pure spatial expressions may have no function carrying a Python mesh.
+    from dolfinx.mesh import Mesh
+    cargo = domains[0].ufl_cargo()
+    if cargo is None or isinstance(cargo, Mesh):
+        return cargo
+    return Mesh(cargo, domains[0])
 
 
 __all__ = [

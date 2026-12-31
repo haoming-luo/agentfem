@@ -13,6 +13,66 @@ from . import loads as load_api
 from ._thermal_facets import thermal_terms
 
 
+def steady_heat_rejection(model, *, K, F):
+    """Avoid silent double weighting and freezing a temperature law by mistake."""
+    from .materials.properties import TemperaturePropertyTable
+
+    if model.study.assumption == "axisymmetric" and (K is not None or F is not None):
+        return ("Use registered conductivity and thermal loads for axisymmetric heat; "
+                "explicit K/F have no declared radial weight.")
+    if K is None and any(isinstance(getattr(r.item, "conductivity", None), TemperaturePropertyTable)
+                         for r in model.materials):
+        return "Temperature-dependent conductivity requires steady_heat_transfer(nonlinear=True)."
+    return None
+
+
+def _weighted_terms(model, target, *, include_loads):
+    from dataclasses import replace
+    from . import _axisymmetric
+    from .boundary_models.thermal import ConvectionBoundary
+
+    boundaries, loads = thermal_terms(model, include_loads=include_loads)
+    if model.study.assumption == "axisymmetric":
+        weight = _axisymmetric.integration_weight(target, model.study)
+        if not all(isinstance(item, ConvectionBoundary) for item in boundaries):
+            raise ValueError("Axisymmetric heat supports convection boundaries only.")
+        boundaries = tuple(replace(item, coefficient=item.coefficient * weight) for item in boundaries)
+    return boundaries, loads
+
+
+def _combine_thermal_sources(source, boundary_sources, *, name):
+    """An explicit source replaces model loads, not the ambient half of Robin exchange."""
+    from . import operators
+
+    terms = () if source is None else (source,)
+    return operators.combine(*terms, *boundary_sources, name=name, kind="thermal_source")
+
+
+def nonlinear_steady_heat(model, *, target, constraints, solver_options, name):
+    """Use the existing nonlinear residual solver with a consistent d(k grad T)/dT."""
+    import ufl
+    from . import problems
+
+    selected = model.constraints if constraints is None else constraints
+    model.check(target=target, step_options={"constraints": selected})
+    update = model._time_update_callback()
+    if update is not None:
+        update(1.)
+    boundaries, loads = _weighted_terms(model, target, include_loads=True)
+    temperature = target.value
+    residual = ufl.action(model.conduction(target).expression, temperature)
+    for item in boundaries:
+        residual += item.residual(temperature, target.test)
+    if loads:
+        residual -= model.external_force(target, loads=loads).expression
+    problem = problems.nonlinear(
+        residual, temperature, jacobian=ufl.derivative(residual, temperature, target.trial),
+        constraints=selected, solver_options=solver_options, name=name,
+    )
+    problem.solution_unit = _linear_static_result_units(model).get("primary")
+    return model.add_step(problem)
+
+
 def linear_static(
     model,
     *,
@@ -41,7 +101,10 @@ def linear_static(
         update_at_step_end(1.0)
 
     if getattr(model.study, "is_heat_transfer", False):
-        boundaries, loads = thermal_terms(model, include_loads=F is None)
+        rejection = steady_heat_rejection(model, K=K, F=F)
+        if rejection:
+            raise ValueError(rejection)
+        boundaries, loads = _weighted_terms(model, target, include_loads=F is None)
         boundary_stiffness, boundary_source = _thermal_boundary_terms(boundaries, target)
         if K is None:
             K = model.conduction(target)
@@ -52,16 +115,12 @@ def linear_static(
                 name="K_thermal",
                 kind="conduction_and_exchange",
             )
-        if F is None:
-            sources = []
-            if loads:
-                sources.append(model.external_force(target, loads=loads))
-            sources.extend(boundary_source)
-            F = (
-                operators.combine(*sources, name="Q", kind="thermal_source")
-                if sources
-                else operators.heat_source_vector(0.0, target)
-            )
+        if F is None and loads:
+            F = model.external_force(target, loads=loads)
+        if loads or boundary_source:
+            F = _combine_thermal_sources(F, boundary_source, name="Q")
+        elif F is None:
+            F = operators.heat_source_vector(0.0, target)
     else:
         eigenstrain_sources = tuple(model.eigenstrains)
         constitutive_temperature = _eigenstrain_temperature(eigenstrain_sources)
@@ -206,9 +265,14 @@ def _uses_enthalpy(materials):
     return any(getattr(item, "state_dependent_heat_transfer", False) for item in materials)
 
 
-def heat_operator_rejection(materials, *, C, K) -> str | None:
+def heat_operator_rejection(materials, *, C, K, Q=None, study=None) -> str | None:
     """Shared admission rule for discovery and the compatibility builder."""
 
+    if getattr(study, "assumption", None) == "axisymmetric":
+        if any(term is not None for term in (C, K, Q)):
+            return "Use registered materials and loads: explicit C/K/Q have no declared radial weight."
+        if _uses_enthalpy(materials):
+            return "Axisymmetric transient heat requires temperature-independent properties."
     if (C is not None or K is not None) and _uses_enthalpy(materials):
         return (
             "Temperature-dependent heat transfer builds one consistent "
@@ -251,7 +315,7 @@ def heat_transfer(
         else tuple(model.materials)
     )
     materials = tuple(record.item for record in records)
-    rejection = heat_operator_rejection(materials, C=C, K=K)
+    rejection = heat_operator_rejection(materials, C=C, K=K, Q=Q, study=model.study)
     if rejection is not None:
         raise ValueError(rejection)
     selected_constraints = model.constraints if constraints is None else constraints
@@ -306,7 +370,7 @@ def heat_transfer(
     if isinstance(stiffness, ufl.Form):
         stiffness = operators.from_ufl(stiffness, name="K", role="matrix")
     operators.first_order_system(capacity, stiffness, Q).check()
-    boundaries, loads = thermal_terms(model, include_loads=Q is None)
+    boundaries, loads = _weighted_terms(model, target, include_loads=Q is None)
     boundary_stiffness, boundary_source = _thermal_boundary_terms(boundaries, target)
     if boundary_stiffness:
         stiffness = operators.combine(
@@ -319,11 +383,7 @@ def heat_transfer(
     if source is None and loads:
         source = model.external_force(target, loads=loads)
     if boundary_source:
-        source = operators.combine(
-            *((() if source is None else (source,)) + tuple(boundary_source)),
-            name="Q_thermal",
-            kind="thermal_source",
-        )
+        source = _combine_thermal_sources(source, boundary_source, name="Q_thermal")
     # Use the same C on both sides of implicit Euler. Keep the action symbolic:
     # the accepted temperature changes between solves even when C is reused.
     history = operators.from_ufl(
@@ -382,7 +442,7 @@ def _nonlinear_heat_transfer(
 
     import ufl
 
-    from . import operators, problems
+    from . import problems
     from .diagnostics import StateDependentThermalBalanceMonitor
 
     temperature = target.value
@@ -449,11 +509,7 @@ def _nonlinear_heat_transfer(
         residual -= getattr(source, "expression", source)
     monitor_source = source
     if boundary_sources:
-        monitor_source = operators.combine(
-            *((() if source is None else (source,)) + tuple(boundary_sources)),
-            name="Q_thermal_ledger",
-            kind="thermal_source",
-        )
+        monitor_source = _combine_thermal_sources(source, boundary_sources, name="Q_thermal_ledger")
     jacobian = ufl.derivative(residual, temperature, direction)
     return problems.nonlinear_first_order_transient_run(
         residual=residual,

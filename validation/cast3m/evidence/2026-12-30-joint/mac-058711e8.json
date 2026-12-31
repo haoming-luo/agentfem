@@ -1,0 +1,218 @@
+{
+  "scope": "AgentFEM installed-wheel nominalbase replay against frozen AgentFEM runs and unchanged per-project gates. No paired Cast3M 2026 executions.",
+  "version": "0.6.3.dev0",
+  "commit": "058711e87d9ebfd36219dd77d0fbc8d957dd1d06",
+  "platform": "macOS arm64, CPython 3.11, serial, Apple clang",
+  "wheel_sha256": "f08f0b5a20d7df09608c3269c98eb660d571f843d3c7c39e62b1ed49bb53d9ec",
+  "modules_checked": 701,
+  "baseline_commits": {
+    "15": "7ab8ac19bcc5ac2f739b2cc8ddbc2c9a4dcd6e49",
+    "16": "d09b2338da6269976ac8447db69823fff2007186"
+  },
+  "nominal": {
+    "decks": 13,
+    "projects": 14,
+    "accepted": 14,
+    "claims_passed": 45
+  },
+  "total": {
+    "runs": 14,
+    "accepted": 14,
+    "expected_rejections": 0,
+    "claims_passed": 45,
+    "claims_expected_outside": 0,
+    "unexpected_outcomes": 0,
+    "quantities": 141,
+    "quantities_exact": 138,
+    "artifacts": 19,
+    "artifacts_byte_equal": 16
+  },
+  "exclusions": "No rerun of the 72 non-primary cases, plate Ritz, alternate loads or independent thermal replay in this final freeze; these previously qualified on 46a7bfc2 only.",
+  "max_delta_definition": "Absolute change in recorded quantities vs frozen AgentFEM run, grouped by unit. Empty object = all exact. Not error against theory.",
+  "limitations": "LE3: local 5% diagnostic. elas14: P2/CR instead of DST. testIC20: PR15, elastic branch only. vibr14_3d tests wave numbers. Uniform thermal contact only.",
+  "checks": "Verified installation vs wheel, deck hashes, per-project inputs, claim names, references, limits and individual pass/fail from observed values; compared quantities and attachments to frozen AgentFEM records.",
+  "artifact_deltas": {
+    "max_le3_displacement_m": 3.3306690738754696e-16,
+    "max_vibr11_solid_subspace_angle_rad": 5.99782376724253e-16
+  },
+  "projects": [
+    {
+      "name": "elas10",
+      "batch": 15,
+      "deck_sha256": "c663347cdd47180f81fd2e20868ac5fbec2d917bb44841819ab1a6585f5e957f",
+      "case_sha256": "4ba29a24213d4944477002800f3ba47bed9fb07ac0a53985e8aa31494ae1972d",
+      "manifest_sha256": "f962b7c0a6475a7059442b7a7ae244088fd72f3dcee124f16f078524d68c2de7",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 1,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {
+        "MPa": 2.4158453015843406e-13
+      }
+    },
+    {
+      "name": "elas14",
+      "batch": 15,
+      "deck_sha256": "7ac54b75217124f1535ed84389b9e017c7f3382d9d2cd39b163313b694e87026",
+      "case_sha256": "1c1efb7cb11c57aa38575a9fec7042e21d13a13af048c08b48fa922add52ecd5",
+      "manifest_sha256": "9337b8388f6943f992567031944cafd13f5a3a0db1b43be40e20f8b0c6e3c0d2",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 1,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "flam2",
+      "batch": 16,
+      "deck_sha256": "66daef72fd0a3613d610cb237ff8a4e757a23dc84392daa57fbbba9822fd61a9",
+      "case_sha256": "26561c1241e5a02fa1faab0aa5082884e4f299371f5aad40dcc3aa9a97b50535",
+      "manifest_sha256": "d6b320eba30d2baa03e17c72860342e5fe3795f2655d36317fa055a272a5bf96",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 2,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "flam3",
+      "batch": 16,
+      "deck_sha256": "d18e0f26e9745d74833684a40151900d84eb6db309fc315215ec0a74418c9639",
+      "case_sha256": "b9a2a51184b25e9f644322e77385b4289a9d6f2b15d6f6827f8860d8c1e6659e",
+      "manifest_sha256": "5a2e251cec83dfb64c54185f6b0bc7478ac73241082a3bbaf5df772b0a3aa508",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 3,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "formation_pasapas_4_solution",
+      "batch": 16,
+      "deck_sha256": "781419d1bc6770eb0abc02afb11f289ae2225c77564bef7e5e0979c2de8cd17a",
+      "case_sha256": "448aea4aa256f41bfcc19843fb137341358612ce22180cda40e3572627068d13",
+      "manifest_sha256": "c9c7d3cd27a3d3ab1d0dd01cb6ab18d54f1a96f7f56ffc0acb5afd6b744f89ab",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 4,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "formation_pasapas_4_solution_bis",
+      "batch": 16,
+      "deck_sha256": "6ec61d1cfc7c40863b51e48485c53fd783bf7d25c91b7a3062ad8b090cc6fd53",
+      "case_sha256": "7af965c49cb941f4b5a1574c81789853dc01e0bf5c01423484a3a11582b359db",
+      "manifest_sha256": "91d914d83ea408ecb2f2afe7442b6d12859d19115a880c49958a2ecbe84f21f8",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 4,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "nafems-le3",
+      "batch": 15,
+      "deck_sha256": "7b83453ac923965bc7652a3ba91fd1f2ee8e1c22d124fe6813b6e4b917719ea4",
+      "case_sha256": "5d27090e35be9402fc9c30c7e1c1ff175b98a70de857dfb8582a7d56be9c5392",
+      "manifest_sha256": "ee45adaac3d2868e513c0a52f7bc0990fafab8845c06262240160430c947a6b5",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 2,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {
+        "m": 1.3877787807814457e-17
+      }
+    },
+    {
+      "name": "nafems-le3-ortho",
+      "batch": 16,
+      "deck_sha256": "6e4a279da89536a602d541f49cbcd6a921ea43d6fe0ca69fc8c76d6b89f304eb",
+      "case_sha256": "f7b9cba497b7ff795c5d0c94c86fd55508b91fc4b27ab676206f0fe311075587",
+      "manifest_sha256": "b229f0c6c33f9761fd9a95a00ff94ce6470a4dd0f1b8d406ab9e9fad52929a1b",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 2,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {
+        "m": 1.3877787807814457e-17
+      }
+    },
+    {
+      "name": "ortho-coq4",
+      "batch": 15,
+      "deck_sha256": "b70f546e8b2189b47e4175bc4ea165fdc8c291373a2453761348627bf94828fb",
+      "case_sha256": "f18823a10c80a3045cb59f18a02e4a3123db3fc8b24a458fdbbdbab8142236a8",
+      "manifest_sha256": "5da4d55f1b229d149b995896067c82faa8da054fa9320c1f25a2ab9ffdb75d79",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 3,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "ortho-vari-coq4",
+      "batch": 15,
+      "deck_sha256": "a4ee05d4093f6c84c53808d1644fe28f034d81945aea770564f088c7378b33af",
+      "case_sha256": "caaa8fb0dc87208ef1a3935128843697c8f6eec03c5c602a34e2f200919d0f7b",
+      "manifest_sha256": "d1e3fddcd0a9bb606cf214aaaf3bbfb633a120f11763db3c98d2e24dce6c78cd",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 7,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "testIC20",
+      "batch": 15,
+      "deck_sha256": "021e66d658de5d5dad434a557dad90cbb26a7c241ec1d82fd6df00a5405c3605",
+      "case_sha256": "665719c559cae35d144cedd391ad20f2b9124e567b439f5ce6f4d03983696156",
+      "manifest_sha256": "2410f6203e8193a8bac4aa6533ac4f7f1921621addd49ca68ebd171d2d7a2581",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 6,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "vibr11",
+      "batch": 16,
+      "deck_sha256": "7e6fe09fea275c2e36e3421f3d38b103afb45010ca07bd504834df95fb096aa0",
+      "case_sha256": "cf30384bae7eacc204c2bff3024875a653ff54af0c75f565bd18e03968ced129",
+      "manifest_sha256": "502126f01f1996057f5bb01cce3c47abdef11fea8b3145d5cbf920bea9babfb6",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 3,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "vibr11-solid",
+      "batch": 16,
+      "deck_sha256": "7e6fe09fea275c2e36e3421f3d38b103afb45010ca07bd504834df95fb096aa0",
+      "case_sha256": "5c9a2f721052e198a537365e53c89a4776df95090403ac9f34f4230dcc1139ab",
+      "manifest_sha256": "91908268ed74685deb01cf4b83ad4e7bebcae3e7dbfcb1dc29a228b16b364bec",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 3,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    },
+    {
+      "name": "vibr14_3d",
+      "batch": 16,
+      "deck_sha256": "16fe80264d80912867b789558a66b02d8ad3b8b8d6ecfee0afe5e9fdf94b8e3f",
+      "case_sha256": "b38efbd8a634a17762cacfb005b8c8f9067767d867cf8367f9c8d3eeef93335b",
+      "manifest_sha256": "7d5f3dcc9da65db2e1d1aac73676c5e8bde63eec038b53e1f18e8b244c4bc021",
+      "runs": 1,
+      "expected_rejections": 0,
+      "claims_passed": 4,
+      "claims_expected_outside": 0,
+      "max_abs_delta": {}
+    }
+  ],
+  "run_index": {
+    "sha256": "614573ac48d70531fffb99d1904981c6fe5c1757f6d5d0b0a52b7940c21eaf65",
+    "encoding": "Canonical sorted compact JSON: batch/projects/name -> run ID -> [scientific input fingerprint, frozen result SHA256, replay result SHA256]."
+  }
+}

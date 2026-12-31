@@ -3,10 +3,9 @@
 
 """Reusable modal, frequency-response, and vibration-signal tools.
 
-The functions in this module operate on arrays and on the structured result
-layer.  They deliberately do not own a particular beam, excitation, or
-material model, so the same contracts can be used by FEM steps, experiments,
-campaigns, and external providers.
+Modal and signal tools accept arrays and structured results. Weak-form
+extensions accept model fields or a modal step, leaving geometry, material
+properties, load history and validation targets with the caller.
 """
 
 from __future__ import annotations
@@ -17,6 +16,18 @@ from operator import index as integer_index
 from typing import Mapping, Sequence
 
 import numpy as np
+
+from ._component_modes import ModalComponent, solve_component_modes
+from ._dynamics_flow import AxialFlowSpectrum, axial_flow_spectrum
+from ._dynamics_generalized import GeneralizedHistory, UnilateralStop, generalized_response
+from ._dynamics_acoustic import (
+    CylindricalShell, FourierAnnulus, WetModes, condense_massless_structure, cylindrical_shell_modes,
+    fourier_pressure_operators,
+)
+from ._modal_search import search_modes
+from ._dynamics_reduction import (
+    ProjectedBuckling, at_station, nodal_projection, projected_buckling, rigid_displacement,
+)
 
 from ._modal import (
     EigenvalueCluster,
@@ -372,6 +383,18 @@ class ModalBasis:
     def mode_count(self) -> int:
         return int(self.eigenvalues.size)
 
+    def nodal_values(self, field):
+        """Copy coordinates and mode shapes in (node, component, mode) order.
+
+        Use the original serial field of a full-space search or a nodal
+        subfield such as shell.displacement. A basis stores no mesh identity:
+        the caller must supply the matching DOF layout. No normalization,
+        sign alignment or sorting is applied.
+        """
+        from ._nodal_layout import nodal_arrays
+
+        return nodal_arrays(field, modes=self.modes)
+
     def clusters(
         self,
         *,
@@ -556,6 +579,77 @@ def damping_from_free_decay(
     )
 
 
+def transverse_bar_residual(displacement, *, axial_rigidity, initial_axial=None):
+    """Transverse force of an axially restrained bar on a 1-D reference mesh.
+
+    The axial preload is transferred as EA times the axial strain at each
+    point, not as a change in reference geometry. A copy freezes that stage.
+    """
+    import ufl
+    from . import fields, operators
+
+    u = fields.unwrap(displacement)
+    space = u.function_space
+    if (space.mesh.geometry.dim != 1 or u.ufl_shape
+            or not np.isfinite(axial_rigidity) or axial_rigidity <= 0):
+        raise ValueError("Use a scalar field on a 1-D bar and positive axial rigidity.")
+    prestrain = 0.
+    if initial_axial is not None:
+        initial = fields.unwrap(initial_axial)
+        if initial.function_space.mesh is not space.mesh or initial.ufl_shape:
+            raise ValueError("Initial axial displacement must be scalar on the same mesh.")
+        prestrain = initial.copy().dx(0)
+    slope = u.dx(0)
+    stretch = ufl.sqrt(1.+slope**2)
+    tension = axial_rigidity*(prestrain+stretch-1.)
+    work = tension*slope/stretch*ufl.TestFunction(space).dx(0)*ufl.dx
+    return operators.from_ufl(work, name="transverse_bar", role="residual")
+
+
+def _dense_eigh(stiffness, mass):
+    try:
+        from scipy.linalg import eigh
+
+        return eigh(stiffness, mass, check_finite=True)
+    except ImportError:
+        chol = np.linalg.cholesky(mass)
+        transformed = np.linalg.solve(chol, stiffness)
+        transformed = np.linalg.solve(chol, transformed.T).T
+        eigenvalues, reduced = np.linalg.eigh(transformed)
+        return eigenvalues, np.linalg.solve(chol.T, reduced)
+
+
+def _positive_modes(stiffness, eigenvalues, vectors):
+    """Reject rigid modes without imposing a global energy floor."""
+    # Compare each modal energy with its own cancellation scale. A stiff,
+    # unrelated degree of freedom must not erase a soft positive mode.
+    positive = eigenvalues > 0
+    small = positive & (eigenvalues <= np.max(np.abs(eigenvalues)) * 1.0e-12)
+    if np.any(small):
+        amplitudes = np.abs(vectors[:, small])
+        scale = np.sum(amplitudes * (np.abs(stiffness) @ amplitudes), axis=0)
+        positive[small] = eigenvalues[small] > scale * 1.0e-12
+    return positive
+
+
+def _recover_positive_pencil(stiffness, mass, selected):
+    """Recover poorly resolved roots by swapping two positive definite forms."""
+    # eigh requires a Cholesky factorization of the second argument. A
+    # numerically positive null mode alone does not establish definiteness.
+    try:
+        inverse, basis = _dense_eigh(mass, stiffness)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("Cannot recover the residual with a singular or indefinite pencil.") from exc
+    if not np.all(np.isfinite(inverse) & (inverse > 0)):
+        raise ValueError("Expected finite positive reciprocal eigenvalues.")
+    spectrum = 1. / inverse[::-1]
+    vectors = basis[:, ::-1][:, selected] * np.sqrt(spectrum[selected])
+    gram = vectors.T @ mass @ vectors
+    if not np.allclose(gram, np.eye(len(gram)), rtol=0, atol=ModalSolveInfo.residual_tolerance):
+        raise ValueError("Reciprocal modes are not mass orthonormal.")
+    return spectrum, vectors
+
+
 def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasis:
     """Solve a small dense symmetric generalized eigenproblem.
 
@@ -563,27 +657,22 @@ def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasi
     tests. Distributed finite-element modes use the SLEPc-backed modal Step.
     """
 
+    from ._modal import _checked_residuals, _relative_residuals, _symmetric
+
+    if np.iscomplexobj(stiffness) or np.iscomplexobj(mass):
+        raise ValueError("Dense modal reference requires real stiffness and mass.")
     stiffness = np.asarray(stiffness, dtype=float)
     mass = np.asarray(mass, dtype=float)
-    if stiffness.ndim != 2 or stiffness.shape[0] != stiffness.shape[1]:
+    if stiffness.ndim != 2 or not stiffness.size or stiffness.shape[0] != stiffness.shape[1]:
         raise ValueError("stiffness must be a square matrix.")
     if mass.shape != stiffness.shape:
         raise ValueError("mass must match stiffness shape.")
     if not np.all(np.isfinite(stiffness)) or not np.all(np.isfinite(mass)):
         raise ValueError("stiffness and mass must contain only finite values.")
-    if not np.allclose(stiffness, stiffness.T) or not np.allclose(mass, mass.T):
+    if not _symmetric(stiffness) or not _symmetric(mass):
         raise ValueError("Dense modal reference requires symmetric stiffness and mass.")
-    try:
-        from scipy.linalg import eigh
-
-        eigenvalues, vectors = eigh(stiffness, mass, check_finite=True)
-    except ImportError:
-        chol = np.linalg.cholesky(mass)
-        transformed = np.linalg.solve(chol, stiffness)
-        transformed = np.linalg.solve(chol, transformed.T).T
-        eigenvalues, reduced = np.linalg.eigh(transformed)
-        vectors = np.linalg.solve(chol.T, reduced)
-    positive = eigenvalues > max(1.0, float(np.max(np.abs(eigenvalues)))) * 1.0e-12
+    eigenvalues, vectors = _dense_eigh(stiffness, mass)
+    positive = _positive_modes(stiffness, eigenvalues, vectors)
     eigenvalues = eigenvalues[positive]
     vectors = vectors[:, positive]
     cluster_tolerance = 1.0e-8
@@ -602,26 +691,28 @@ def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasi
         )
         eigenvalues = eigenvalues[:selected_modes]
         vectors = vectors[:, :selected_modes]
+    limit = ModalSolveInfo.residual_tolerance
+    raw = _relative_residuals(stiffness @ vectors, (mass @ vectors) * eigenvalues)
+    reciprocal = bool(positive.all() and np.isfinite(raw).all() and np.any(raw > limit))
+    if reciprocal:
+        # An SPD pencil has the same eigenvectors in reverse order for M x = μ K x.
+        # Its largest roots resolve low bending modes hidden by very stiff modes.
+        # Never use the reciprocal problem to drop rigid or negative modes.
+        spectrum, vectors = _recover_positive_pencil(stiffness, mass, slice(len(eigenvalues)))
+        selection_complete = selected_clusters_are_complete(
+            spectrum, range(len(eigenvalues)), relative_tolerance=cluster_tolerance
+        )
+        eigenvalues = spectrum[:len(eigenvalues)]
     vectors, anchors = _orient_dense_modes(vectors)
-    residuals = np.asarray(
-        [
-            np.linalg.norm(
-                stiffness @ vectors[:, i] - eigenvalues[i] * mass @ vectors[:, i]
-            )
-            / max(
-                np.finfo(float).tiny,
-                np.linalg.norm(stiffness @ vectors[:, i])
-                + abs(eigenvalues[i]) * np.linalg.norm(mass @ vectors[:, i]),
-            )
-            for i in range(eigenvalues.size)
-        ]
-    )
+    residuals = _checked_residuals(stiffness @ vectors, (mass @ vectors) * eigenvalues, limit=limit)
     return ModalBasis(
         eigenvalues,
         vectors,
         residuals,
         {
             "solver": "dense_reference",
+            "reciprocal_pencil": reciprocal,
+            "initial_max_residual": float(raw.max(initial=0.)),
             "residual_definition": "relative_backward_error",
             "orientation_convention": "largest_component_positive",
             "orientation_anchor_dofs": anchors,
@@ -634,6 +725,62 @@ def solve_dense_modes(stiffness, mass, *, modes: int | None = None) -> ModalBasi
             "repeated_modes_compare_as": "invariant_subspace",
         },
     )
+
+
+@dataclass(frozen=True)
+class ModalLoad:
+    """A mass-orthonormal interval basis and the generalized forces Phi.T @ F."""
+
+    basis: ModalBasis
+    force: np.ndarray
+
+    def __post_init__(self):
+        if not isinstance(self.basis, ModalBasis) or np.iscomplexobj(self.force):
+            raise ValueError("Require a real modal basis and force.")
+        force = _one_dimensional(self.force, name="modal force")
+        if force.size != self.basis.mode_count:
+            raise ValueError("Require one generalized force per mode.")
+        object.__setattr__(self, "force", force.copy())
+
+    def response(self, *, amplitude, dt, steps, method):
+        """Return physical displacements (time, DOF) for a scalar amplitude(t)."""
+        if not callable(amplitude):
+            raise ValueError("Supply an amplitude(t) callable.")
+
+        def applied(t):
+            scale = amplitude(t)
+            if np.ndim(scale) or np.asarray(scale).dtype.kind not in "iuf" or not np.isfinite(scale):
+                raise ValueError("amplitude(t) must give a finite scalar.")
+            return scale * self.force
+
+        history = generalized_response(
+            mass=np.ones(self.basis.mode_count), stiffness=self.basis.eigenvalues,
+            force=applied, dt=dt, steps=steps, method=method,
+        )
+        return history.displacement @ self.basis.modes.T
+
+
+def project_modal_load(step, load, *, frequencies_hz, max_free_dofs=2048) -> ModalLoad:
+    """Project a fixed spatial force on all supported modes in (low, high] Hz.
+
+    Use a serial modal step with the expected count, and an integrated
+    rank-one load operator on that step's space. The independent interval
+    search rejects incomplete bands. The load is sampled once at projection.
+    """
+    from .backends import _dual
+
+    args = load.expression.arguments()
+    V = getattr(step.target, "value", step.target).function_space
+    if load.role != "vector" or len(args) != 1 or args[0].ufl_function_space() != V:
+        raise ValueError("Expected a vector load on the modal step's space.")
+    basis = search_modes(step, method="interval", frequencies_hz=frequencies_hz,
+                         max_free_dofs=max_free_dofs)
+    vector = load.assemble_vector()
+    try:
+        force = basis.modes.T @ _dual.owned(vector)
+    finally:
+        _dual.release(vector)
+    return ModalLoad(basis, force)
 
 
 def modal_frequency_response(
@@ -666,10 +813,32 @@ def modal_frequency_response(
 
 
 __all__ = [
+    "ProjectedBuckling",
+    "at_station",
+    "nodal_projection",
+    "projected_buckling",
+    "rigid_displacement",
+    "GeneralizedHistory",
+    "UnilateralStop",
+    "generalized_response",
+    "ModalLoad",
+    "project_modal_load",
+    "AxialFlowSpectrum",
+    "axial_flow_spectrum",
+    "CylindricalShell",
+    "FourierAnnulus",
+    "WetModes",
+    "condense_massless_structure",
+    "cylindrical_shell_modes",
+    "fourier_pressure_operators",
+    "transverse_bar_residual",
     "DampingEstimate",
     "EigenvalueCluster",
     "FrequencyResponse",
     "ModalBasis",
+    "ModalComponent",
+    "solve_component_modes",
+    "search_modes",
     "ModalBasisComparison",
     "ModalClusterComparison",
     "ModalSolveInfo",

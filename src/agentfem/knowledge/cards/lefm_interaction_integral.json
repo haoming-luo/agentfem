@@ -96,6 +96,30 @@
     ]
   },
   "usage": {
+    "tasks": [
+      {
+        "id": "crack-integrals",
+        "title": "裂尖结果提取 / crack integrals",
+        "aliases": [
+          "J积分",
+          "J 积分",
+          "裂尖应力强度因子",
+          "应力强度因子",
+          "crack tip",
+          "J integral",
+          "stress intensity factor",
+          "mixed mode fracture"
+        ],
+        "entrypoints": [
+          "agentfem.fracture.dolfinx_j_integral_paths",
+          "agentfem.fracture.j_integral_summary",
+          "agentfem.fracture.discrete_tip_study"
+        ],
+        "prerequisites": "Equilibrated 2D elastic solution, known tip frame, symmetry, loads and radii chosen before extraction. Use the model's own units.",
+        "limitations": "Subtract signed face work exactly once. Equivalent K has no mode sign. For unloaded straight tips on serial P1/P2 triangles use discrete_tip_study(..., layers=layers).summary(diagnostics=True) for signed KI, KII and balance.",
+        "snippet": "from agentfem import fracture\npaths = fracture.dolfinx_j_integral_paths(domain, stress, displacement, tip=tip, integration_radii=radii, face_tractions=lip_loads, symmetry_factor=symmetry)\nreport = fracture.j_integral_summary(paths, material=elastic, units=model_units)"
+      }
+    ],
     "minimal_example": "evidence = benchmarks.center_crack_mode_i_benchmark(); assert evidence.status == 'accepted'",
     "examples": [
       "examples/lefm_center_crack_2d.py"

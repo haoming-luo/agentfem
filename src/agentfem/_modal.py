@@ -115,6 +115,37 @@ def cluster_summaries(
     )
 
 
+def _symmetric(matrix, *, rtol=1.e-12):
+    """Operator-relative symmetry with a DOF-local roundoff allowance."""
+    if np.iscomplexobj(matrix) or not np.isfinite(matrix).all():
+        return False
+    values = np.asarray(matrix, dtype=float)
+    magnitude = np.abs(values)
+    scale = np.sqrt(np.abs(values.diagonal()))
+    local = 256 * np.finfo(float).eps * np.outer(scale, scale)
+    skew = np.abs(values - values.T)
+    return bool(np.all(skew <= rtol * magnitude.max(initial=0.))
+                and np.all(skew <= local + 1.e-10 * magnitude))
+
+
+def _relative_residuals(left, right):
+    """Scale each eigenpair before taking norms; never pass an undefined residual."""
+    scale = np.maximum(np.max(np.abs(left), axis=0), np.max(np.abs(right), axis=0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        a, b = left / scale, right / scale
+        return np.linalg.norm(a - b, axis=0) / (np.linalg.norm(a, axis=0) + np.linalg.norm(b, axis=0))
+
+
+def _checked_residuals(left, right, *, limit):
+    residuals = _relative_residuals(left, right)
+    failed = np.flatnonzero(~np.isfinite(residuals) | (residuals > limit))
+    if failed.size:
+        i = failed[0]
+        raise ValueError(f"Eigenmode {i+1} has invalid relative residual {residuals[i]:.6g} "
+                         f"(limit {limit:g}).")
+    return residuals
+
+
 def _metric_matrix(metric, *, size: int) -> np.ndarray:
     if metric is None:
         return np.eye(size)

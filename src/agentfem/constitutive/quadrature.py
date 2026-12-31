@@ -23,19 +23,13 @@ from .plasticity import (
     ChabocheCombinedHardening,
     ChabocheState,
     _J2IsotropicHardening,
+    _plane_stress_update,
     J2PlasticState,
 )
 from ._j2_batch import execution_device, supports_batch as _supports_j2_batch
 from .creep import ImplicitCreepState, IsotropicCreepMaterial, IsotropicPowerLawCreepMaterial
+from ..assembly import _cell_expression
 from ..materials.properties import TemperatureDependentThermoElasticProperties
-
-
-def _cell_expression(expr, points):
-    from dolfinx import has_petsc
-    if has_petsc:
-        return fem.Expression(expr, points)
-    from ..backends._compiled_forms import InstalledExpression
-    return InstalledExpression(expr, points)
 
 
 @dataclass(frozen=True)
@@ -1381,11 +1375,14 @@ class _J2Operations(_StressQuadratureOperations):
             self.tangent.assign(tangent)
 
 
-def _j2_trial(material, points_per_cell, strain, pe, peeq, device, *, factored=False, workspace=None):
+def _j2_trial(material, points_per_cell, strain, pe, peeq, device, *, factored=False,
+              workspace=None, plane_stress=False):
     """Group by material without changing cell order or touching accepted state."""
     from ._j2_batch import integrate
 
-    if _supports_j2_batch(material):
+    if plane_stress and device != "cpu":
+        raise ValueError("Plane-stress J2 currently requires AGENTFEM_J2_DEVICE=cpu.")
+    if not plane_stress and _supports_j2_batch(material):
         return integrate(material, strain, pe, peeq, device=device,
                          factored=factored, workspace=workspace)
     if factored:
@@ -1400,7 +1397,8 @@ def _j2_trial(material, points_per_cell, strain, pe, peeq, device, *, factored=F
         for tag, law in material.materials.items():
             rows = np.flatnonzero(regions == tag)
             if rows.size:
-                result = _j2_trial(law, points_per_cell, strain[rows], pe[rows], peeq[rows], device)
+                result = _j2_trial(law, points_per_cell, strain[rows], pe[rows], peeq[rows],
+                                   device, plane_stress=plane_stress)
                 for column, values in zip(target, result, strict=True):
                     column[rows] = values
         return target
@@ -1409,7 +1407,9 @@ def _j2_trial(material, points_per_cell, strain, pe, peeq, device, *, factored=F
     stress, tangent, trial_pe, trial_peeq, increments = target
     for index, value in enumerate(strain):
         try:
-            update = material.update(value, J2PlasticState(pe[index], peeq[index]))
+            old = J2PlasticState(pe[index], peeq[index])
+            update = (_plane_stress_update(material, value, old)
+                      if plane_stress else material.update(value, old))
         except Exception as exc:
             raise RuntimeError(f"local quadrature point {index}: {exc}") from exc
         stress[index] = update.stress
@@ -1487,6 +1487,8 @@ class J2QuadratureState(_J2Operations):
         self,
         strain_values,
         material: _J2IsotropicHardening | QuadratureMaterialMap,
+        *,
+        plane_stress: bool = False,
     ) -> dict[str, float | int]:
         """Update trial stress/state from the last committed state."""
 
@@ -1512,7 +1514,7 @@ class J2QuadratureState(_J2Operations):
                 self._device_batch = None
             stresses, tangents, trial_pe, trial_peeq, increments = _j2_trial(
                 material, points_per_cell, strains, committed_pe, committed_peeq, execution,
-                factored=factored, workspace=self._device_batch,
+                factored=factored, workspace=self._device_batch, plane_stress=plane_stress,
             )
             owned = increments[:owned_points]
             plastic_points = int(np.count_nonzero(owned))
@@ -1702,6 +1704,8 @@ class ChabocheQuadratureState(_J2Operations):
         self,
         strain_values,
         material: ChabocheCombinedHardening | QuadratureMaterialMap,
+        *,
+        plane_stress: bool = False,
     ) -> dict[str, float | int]:
         strains = np.asarray(strain_values, dtype=float).reshape((-1, 3, 3))
         committed_pe = self.plastic_strain.values
@@ -1736,7 +1740,7 @@ class ChabocheQuadratureState(_J2Operations):
         points_per_cell = len(self.stress.points)
         cell_map = self.domain.topology.index_map(self.domain.topology.dim)
         owned_points = int(cell_map.size_local) * points_per_cell
-        if isinstance(material, ChabocheCombinedHardening):
+        if isinstance(material, ChabocheCombinedHardening) and not plane_stress:
             try:
                 if local_problem:
                     raise ValueError(local_problem)
@@ -1814,7 +1818,8 @@ class ChabocheQuadratureState(_J2Operations):
                 committed_backstress[index],
             )
             try:
-                update = selected_material.update(strain, old)
+                update = (_plane_stress_update(selected_material, strain, old)
+                          if plane_stress else selected_material.update(strain, old))
             except Exception as exc:
                 local_problem = (
                     "Chaboche material update failed at local quadrature point "
@@ -1909,12 +1914,13 @@ class ChabocheQuadratureState(_J2Operations):
         )
 
 
-def _j2_solver_state(domain, material, *, degree):
+def _j2_solver_state(domain, material, *, degree, plane_stress=False):
     # The equilibrium form fixes its tensor convention for the whole solve.
     # Region maps, user laws and combined hardening keep their dense convention.
     # Creating a DOLFINx Function builds a collective scatter plan. Even a
     # rank-local external read of DDSDDE must be safe under MPI.
-    if domain.comm.size == 1 and _supports_j2_batch(material):
+    # The plane-stress Schur complement is not the 3D radial-return tangent.
+    if not plane_stress and domain.comm.size == 1 and _supports_j2_batch(material):
         return J2QuadratureState._create(domain, degree=degree, scheme="default", factored=True)
     return j2_quadrature_state(domain, material, degree=degree)
 

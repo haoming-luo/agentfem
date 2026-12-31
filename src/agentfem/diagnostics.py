@@ -1023,7 +1023,8 @@ class StateDependentThermalBalanceMonitor:
 
     def _assemble_scalar(self, expression, temperature) -> float:
         selected = field_api.unwrap(temperature)
-        local = fem.assemble_scalar(fem.form(expression))
+        from .assembly import make_form
+        local = fem.assemble_scalar(make_form(expression))
         return float(selected.function_space.mesh.comm.allreduce(local, op=MPI.SUM))
 
     def evaluate(self, temperature) -> dict[str, float]:

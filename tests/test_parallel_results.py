@@ -532,6 +532,28 @@ def test_parallel_paraview_series_has_one_dataset_with_point_and_cell_fields(tmp
         assert tree.find(".//PCellData/PDataArray[@Name='MISES']") is not None
 
 
+def test_parallel_result_field_aliases_must_agree_before_output(tmp_path):
+    comm = MPI.COMM_WORLD
+    if comm.size < 2:
+        pytest.skip("collective field aliases require at least two MPI ranks")
+    root = Path(comm.bcast(str(tmp_path) if comm.rank == 0 else None, root=0))
+    domain = mesh.rectangle((0., 0.), (1., 1.), (2, 2), comm=comm)
+    result = results.SimulationResult("heat")
+    temperature = fields.temperature(domain, degree=2)
+    result.add_field("Temperature", temperature, unit="K")
+    temperature.value.name = f"T_{comm.rank}"
+    with pytest.raises(ValueError, match="MPI output field names differ"):
+        results.write_result_fields(result, root / "bad.xdmf")
+    assert not (root / "bad.xdmf").exists()
+    temperature.value.name = "T_flux"
+    files = results.write_result_fields(result, root / "heat.xdmf")
+    assert files.summary()["field_aliases"] == {"Temperature": "T_flux"}
+    comm.barrier()
+    assert ET.parse(files.xdmf).find(".//Attribute[@Name='T_flux']") is not None
+    frame = ET.parse(files.paraview).find(".//DataSet")
+    assert ET.parse(root / frame.attrib["file"]).find(".//PDataArray[@Name='T_flux']") is not None
+
+
 def test_named_boundary_reaction_and_static_result_are_distributed(tmp_path):
     if MPI.COMM_WORLD.size < 2:
         pytest.skip("distributed reaction extraction requires at least two MPI ranks")

@@ -416,9 +416,48 @@ through-thickness placement, reference-surface offset, classical `A/B/D`
 operators, and per-ply recovery. It does not choose a shell element or a
 Solution Procedure.
 
-The first laminate implementation is a locally verified classical-laminate
-section asset. A shell Step may consume it in the future, but its presence does
-not imply finite-rotation shell, contact, or forming capability.
+For small rotations, use `operators.laminated_shell_operator` with DKT
+triangles (thin limit) or Q1 quadrilaterals (MITC4 / warped MITC4+).
+Give every Q1 ply its local `transverse_shear=(G13,G23)` in stress units.
+The section rotates and thickness-integrates the full 2x2 shear law,
+using a common shear strain and correction (default 5/6). The assumption
+does not recover layerwise interlaminar shear. The ordered normal controls
+the signs of bending and shear resultants. Use SF, SM and (Q1 only) SQ;
+a laminate cannot use the homogeneous linear top/bottom stress formula.
+
+```python
+ply = materials.ply(law, 0.002, angle=30., transverse_shear=(4e9, 2e9))
+section = materials.laminate([ply])
+K = operators.laminated_shell_operator(
+    shell.trial, shell.test, section=section, direction=(1., 0., 0.),
+    normal=(0., 0., 1.))
+F = operators.shell_pressure(shell.test, pressure=-800., normal=(0., 0., 1.))
+model.step(target=shell, K=K, F=F).solve()
+W_num = 0.5 * operators.quadratic_form(operators.shell_drilling_operator(K), shell.value)
+```
+
+A positive pressure here follows the **chosen** reference normal. The
+default drilling spring penalizes relative spin. An explicit
+`drilling="normal"` instead stabilizes just the independent normal
+rotation of a flat plate with an unloaded or fixed drill. It is a consistent
+distributed spring, not a discrete nodal diagonal; it penalizes an imposed
+rigid spin and is not for free-body motion. Neither spring is a physical
+ply modulus. The model does not cover large rotations or forming.
+
+### Projected dilatation of wedges
+
+Use `mesh.mapped_grid(..., cell_type="prism")` with linear geometry and
+`elements.prism15_displacement_element()` for six corner and nine edge
+displacements. Under `operators.elastic_stiffness(..., mean_dilatation=True)`
+the small-strain isotropic affine wedge projects divergence onto the four
+linear modes and retains the full deviator. Use
+`operators.projected_dilatation(u)` also for mean stress. This is not
+a curved wedge importer. Mixed triangle/quad facet assembly is not assumed:
+a uniform pressure on the **entire** skin is equivalently the work of
+`operators.stress_work_vector(u.test, -p*np.eye(3), measure=ufl.dx(degree=4))`.
+Do not use that identity for partial, varying or follower loads. These
+extensions are tested on local DOLFINx/PETSc; no precompiled wedge runtime
+or nonlinear projected material update is implied.
 
 ## Surface Constitutive Law
 

@@ -53,6 +53,25 @@ def locate_paired_dofs(space,collapsed,location):
     return fem.locate_dofs_geometrical(spaces,getattr(location,"marker",location))
 
 
+def owned_dirichlet_dofs(bcs, *, dtype=None):
+    """Unique owned scalar indices, sorted in the local layout of one space.
+
+    Input BCs may refer to different components of that same space. Never
+    sum a shared corner twice or include another rank's ghost entries.
+    """
+    import numpy as np
+
+    selected = []
+    for bc in bcs:
+        ids, stop = bc.dof_indices()
+        selected.append(np.asarray(ids[:stop]))
+    if not selected:
+        return np.empty(0, dtype=np.int32 if dtype is None else dtype)
+    flat = selected[0] if len(selected) == 1 else np.concatenate(selected)
+    unique = np.unique(flat)
+    return unique if dtype is None else unique.astype(dtype, copy=False)
+
+
 def owned_size(function: fem.Function) -> int:
     """Number of owned scalar entries in a DOLFINx function vector."""
 

@@ -175,6 +175,11 @@ from .material_driver import (
     SmallStrainMaterialQuadratureResponse,
     update_material_points,
 )
+from .drucker_prager import PlaneStressDruckerPrager
+from .pressure_plasticity import AssociatedDruckerPrager, IsochoricDruckerPrager, ModifiedCamClay
+from .thermal_damage import ThermalLemaitreDamage
+from .tensile_crack import FixedPlaneTension
+from .pressure_voce import PressureScaledVoceJ2
 from .plasticity import (
     ChabocheCombinedHardening,
     ChabocheState,
@@ -222,6 +227,7 @@ from .material_array_batch import (
     MaterialPointArrayBatchOutput,
     validated_material_array_batch_update,
 )
+from ._small_plane_stress import SmallStrainPlaneStress
 from .plane_stress import (
     PlaneStressReduction, PlaneStressPointResponse, PlaneStressTangentCheck,
     reduce_plane_stress, check_plane_stress_tangent,
@@ -304,6 +310,7 @@ __all__ = [
     "PlaneStressReduction",
     "PlaneStressPointResponse",
     "PlaneStressTangentCheck",
+    "SmallStrainPlaneStress",
     "reduce_plane_stress",
     "check_plane_stress_tangent",
     "ArrheniusPowerLawCreep",
@@ -339,6 +346,13 @@ __all__ = [
     "IsotropicElasticMaterial",
     "J2LinearIsotropicHardening",
     "J2TabulatedIsotropicHardening",
+    "PlaneStressDruckerPrager",
+    "AssociatedDruckerPrager",
+    "IsochoricDruckerPrager",
+    "ModifiedCamClay",
+    "ThermalLemaitreDamage",
+    "FixedPlaneTension",
+    "PressureScaledVoceJ2",
     "J2PlasticState",
     "J2Update",
     "PlasticEnergyIncrement",

@@ -673,8 +673,13 @@ class RigidPlaneSurface(SmoothRigidSurface):
         motion: PrescribedRigidMotion | None = None,
         factor: float = 0.0,
         maximum_distance: float | None = None,
+        displacement=None,
     ) -> SurfaceProjection:
-        """Return the exact orthogonal projection onto the current plane."""
+        """Project points onto the current plane.
+
+        For displaced nodes pass reference points and their displacements
+        separately so a large common offset cannot swallow a small gap.
+        """
 
         query = np.asarray(points, dtype=float)
         if query.ndim == 1:
@@ -690,6 +695,14 @@ class RigidPlaneSurface(SmoothRigidSurface):
         point = np.asarray(state["point"], dtype=float)
         normal = np.asarray(state["normal"], dtype=float)
         gaps = (query - point) @ normal
+        if displacement is not None:
+            motion_values = np.asarray(displacement, dtype=float)
+            if motion_values.ndim == 1:
+                motion_values = motion_values.reshape(1, -1)
+            if motion_values.shape != query.shape or not np.isfinite(motion_values).all():
+                raise ValueError("Supply one finite displacement vector per projection point.")
+            gaps += motion_values @ normal
+            query = query + motion_values
         closest = query - gaps[:, None] * normal[None, :]
         normals = np.broadcast_to(normal, query.shape).copy()
         if maximum_distance is None:

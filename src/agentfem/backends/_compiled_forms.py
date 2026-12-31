@@ -39,19 +39,56 @@ def identity():
     }
 
 
+def _stable_ids(expr):
+    """Keep form and point-evaluation keys independent of global UFL counters."""
+    from ufl.algorithms.map_integrands import map_integrand_dags
+    from ufl.variable import Label
+
+    if isinstance(expr, ufl.Form):
+        constants = expr.constants()
+        replacements = {}
+    else:
+        constants = ufl.algorithms.analysis.extract_constants(expr)
+        # FFCx expression signatures do not renumber differentiation labels.
+        labels = ufl.algorithms.analysis.extract_type(expr, Label)
+        replacements = {v: Label(i) for i, v in enumerate(sorted(labels, key=lambda v: v.count()))}
+
+    # UFL sorts Constant terminals by repr before signature renumbering:
+    # c_10 precedes c_9. Equal-width IDs preserve the numerical argument
+    # order without advancing the global counter or expanding derivatives.
+    if len(constants) > 1 and len(str(constants[0].count())) != len(str(constants[-1].count())):
+        start = 10 ** len(str(constants[-1].count()))
+        replacements.update({c: ufl.Constant(c.ufl_domain(), shape=c.ufl_shape, count=start+i)
+                             for i, c in enumerate(constants)})
+    if not replacements:
+        return expr
+
+    def rename(node, *args):
+        if isinstance(node, (ufl.Constant, Label)):
+            return replacements.get(node, node)
+        if all(a is b for a, b in zip(args, node.ufl_operands)):
+            return node
+        return node._ufl_expr_reconstruct_(*args)
+
+    return map_integrand_dags(rename, expr)
+
+
 def signature(expr):
-    # One marked exterior region; the numeric marker is a runtime binding.
-    # Canonicalize only that marker, never coefficient order or quadrature.
-    sides = [i for i in expr.integrals() if i.integral_type() == "exterior_facet"]
-    if not sides:
+    expr = _stable_ids(expr)
+    # The numeric tag is runtime data. Keep dx(1) distinct from dx: the latter
+    # always traverses every owned cell, even if given a region at binding.
+    selected = [i for i in expr.integrals()
+                if i.integral_type() == "exterior_facet" or i.subdomain_id() != "everywhere"]
+    if not selected:
         return expr, None
-    if len(sides) != 1 or not isinstance(sides[0].subdomain_id(), int):
-        raise UnsupportedForm("Expected one marked exterior integral.")
-    side = sides[0]
+    if (len(selected) != 1 or selected[0].integral_type() not in ("cell", "exterior_facet")
+            or type(selected[0].subdomain_id()) is not int):
+        raise UnsupportedForm("Expected one marked cell or exterior facet integral per kernel.")
+    region, = selected
     normalized = ufl.Form([
-        i.reconstruct(subdomain_id=1) if i is side else i for i in expr.integrals()
+        i.reconstruct(subdomain_id=1) if i is region else i for i in expr.integrals()
     ])
-    return normalized, side
+    return normalized, region
 
 
 @lru_cache(maxsize=1)
@@ -129,10 +166,14 @@ def probe(*, load=True):
 PLANE = ("triangle", "quadrilateral")
 SOLID = ("tetrahedron", "hexahedron")
 CATALOG = {
+    "serial_p1_q1_thermal_shell_float64": ("thermal_shell", PLANE, 1),
+    "serial_p2_q2_thermal_shell_float64": ("thermal_shell", PLANE, 2),
+    "serial_p2_q2_orthotropic_heat_float64": ("orthotropic_heat", PLANE + SOLID, 2),
     "serial_shell_equilibrium_float64": ("shell_equilibrium", PLANE, 2),
     "serial_shell_gradient_float64": ("shell_gradient", PLANE, 2),
     "serial_q2_stvk_float64": ("stvk", ("quadrilateral",), 2),
     "serial_q1_shell_float64": ("linear_shell", ("quadrilateral",), 1),
+    "serial_dkt_shell_float64": ("linear_shell", ("triangle",), 1),
     "serial_q2_curved_solid_float64": ("curved_solid", ("hexahedron",), 2),
     "serial_q1_steady_heat_convection_float64": ("heat", ("quadrilateral",), 1),
     "serial_p1_q1_steady_heat_float64": ("heat", PLANE + SOLID, 1),
@@ -142,6 +183,10 @@ CATALOG = {
     "serial_p2_q2_solid_elasticity_float64": ("elasticity", SOLID, 2),
     "serial_p1_q1_transient_heat_float64": ("transient_heat", PLANE + SOLID, 1),
     "serial_tet15_elasticity_float64": ("tet15_elasticity", ("tetrahedron",), 2),
+    "serial_hex20_elasticity_float64": ("hex20_elasticity", ("hexahedron",), 2),
+    "serial_p1_q1_thermal_volume_float64": ("thermal_volume", SOLID + ("prism", "pyramid"), 1),
+    "serial_p1_q1_thermal_skin_float64": ("thermal_skin", PLANE, 1),
+    "serial_p1_affine_trace_float64": ("affine_trace", ("triangle",), 1),
     "serial_p1_q1_j2_float64": ("small_strain_j2", SOLID, 1),
     "serial_p1_q1_periodic_elasticity_float64": ("periodic_elasticity", PLANE + SOLID, 1),
     "serial_p2_q2_periodic_elasticity_float64": ("periodic_elasticity", PLANE, 2),
@@ -165,6 +210,9 @@ def space_records():
             yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
                        enrichment="face_and_cell_bubbles", embedded_superdegree=4,
                        operation="stiffness_and_internal_force")
+        elif physics == "hex20_elasticity":
+            yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
+                       quadrature_degree=2*degree, operation="stiffness_and_consistent_mass")
         elif physics == "axisymmetric_creep":
             yield dict(physics=physics, cells=list(cells), degree=degree, geometry_degree=1,
                        quadrature_degree=2*degree, operation="pressure_and_creep_equilibrium")
@@ -224,23 +272,7 @@ def expression_key(expr, points):
     if x.ndim != 2 or not np.isfinite(x).all():
         raise UnsupportedForm("Expected finite reference cell points.")
     tag = f"{x.shape}:{hashlib.sha256(x.tobytes()).hexdigest()}"
-    # Unlike Form.signature(), FFCx expression keys do not renumber
-    # differentiation labels. The global counter changes with model order.
-    # Rename labels only for lookup; keep distinct variables distinct.
-    from ufl.variable import Label
-    labels = ufl.algorithms.analysis.extract_type(expr, Label)
-    if labels:
-        from ufl.corealg.map_dag import map_expr_dag
-        local = {label: Label(i) for i, label in enumerate(sorted(labels, key=lambda v: v.count()))}
-
-        def canonical(node, *operands):
-            if isinstance(node, Label):
-                return local[node]
-            if all(a is b for a, b in zip(node.ufl_operands, operands)):
-                return node
-            return node._ufl_expr_reconstruct_(*operands)
-
-        expr = map_expr_dag(canonical, expr)
+    expr = _stable_ids(expr)
     return "expression:" + compute_signature([(expr, np.empty((0, 0)))], tag)
 
 
@@ -249,7 +281,7 @@ def _resolve(key, mesh, operation):
         return _load(key)
     except UnsupportedForm as exc:
         raise UnsupportedForm(
-            f"Missing {operation} on {mesh.topology.cell_name()} (key={key})."
+            f"Missing {operation} on {mesh.topology.cell_type.name} (key={key})."
             + (" See agentfem capabilities --task missing-forms --json."
                if operation.endswith("integral") else "")
         ) from exc
@@ -263,9 +295,14 @@ class InstalledExpression(fem.Expression):
 
         domain, = ufl.domain.extract_domains(expr)
         mesh = domain.ufl_cargo()
-        if (mesh.comm.size != 1 or mesh.geometry.x.dtype != np.float64
-                or ufl.algorithms.extract_arguments(expr)):
-            raise UnsupportedForm("Expected a serial float64 cell expression without arguments.")
+        arguments = ufl.algorithms.extract_arguments(expr)
+        if mesh.comm.size != 1 or mesh.geometry.x.dtype != np.float64 or len(arguments) > 1:
+            raise UnsupportedForm("Expected a serial float64 cell expression with at most one argument.")
+        # One argument tabulates the element basis, one column per local DOF.
+        space = arguments[0].ufl_function_space() if arguments else None
+        if space is not None and (not isinstance(space, fem.FunctionSpace)
+                                  or space.mesh.ufl_domain() != domain):
+            raise UnsupportedForm("Expected an argument space on the integration mesh.")
         mod, kernel = _resolve(expression_key(expr, points), mesh, "cell expression")
         fields = ufl.algorithms.extract_coefficients(expr)
         constants = ufl.algorithms.analysis.extract_constants(expr)
@@ -274,13 +311,14 @@ class InstalledExpression(fem.Expression):
                 or any(c.value.dtype != np.float64 for c in constants)):
             raise UnsupportedForm("Expected float64 data on the integration mesh.")
         self._ufl_expression, self._ufcx_expression = expr, kernel
-        self._argument_space, self._code = None, ""
+        self._argument_space = None if space is None else space._cpp_object
+        self._code = ""
         self._module = mod
         positions = kernel.original_coefficient_positions
         self._cpp_object = create_expression_float64(
             mod.ffi.cast("uintptr_t", mod.ffi.addressof(kernel)),
             [fields[positions[i]]._cpp_object for i in range(kernel.num_coefficients)],
-            [c._cpp_object for c in constants], [], None,
+            [c._cpp_object for c in constants], [], self.argument_space,
         )
         if not np.array_equal(self.X(), points):
             raise RuntimeError("AFM-FORM-PACK: unexpected integration points.")
@@ -288,7 +326,10 @@ class InstalledExpression(fem.Expression):
 
 def compile_integral(expr, space):
     """Bind a scalar or single-space diagnostic on the same mesh as the solution."""
-    return fem.form(expr) if dolfinx.has_petsc else bind(expr, space)[0]
+    if dolfinx.has_petsc:
+        from ..assembly import make_form
+        return make_form(expr)
+    return bind(expr, space)[0]
 
 
 def has_kernel(expr):
@@ -299,10 +340,14 @@ def has_kernel(expr):
     return _operator_signature(normalized) in entries
 
 
+class ElementMismatch(RuntimeError):
+    """A compiled custom basis differs from the consumer's Basix identity."""
+
+
 def bind(expr, space):
     if space.mesh.comm.size != 1 or space.mesh.geometry.x.dtype != np.float64:
         raise UnsupportedForm("Requires one rank and real float64 geometry.")
-    normalized, side = signature(expr)
+    normalized, region = signature(expr)
     from ..forms import _operator_signature
     key = _operator_signature(normalized)
     mod, kernel = _resolve(key, space.mesh, f"rank-{len(expr.arguments())} integral")
@@ -312,25 +357,38 @@ def bind(expr, space):
     if any(not isinstance(c, fem.Function) or c.function_space.mesh is not space.mesh
            for c in coefficients):
         raise UnsupportedForm("Expected fields on the integration mesh.")
-    regions = {} if side is None else _exterior_domains(side, space)
-    constants = {c: c for c in normalized.constants()}
+    regions = {} if region is None else _integration_domains(region, space)
+    constants = dict(zip(normalized.constants(), expr.constants(), strict=True))
     if (any(c.x.array.dtype != np.float64 for c in coefficients)
-            or any(c.value.dtype != np.float64 for c in constants)):
+            or any(c.value.dtype != np.float64 for c in constants.values())):
         raise UnsupportedForm("Expected float64 coefficients and constants.")
     compiled = CompiledForm(normalized, kernel, mod, "", np.float64)
-    form = fem.create_form(
-        compiled, [space] * len(expr.arguments()), space.mesh,
-        regions, coefficients, constants,
-    )
+    try:
+        form = fem.create_form(
+            compiled, [space] * len(expr.arguments()), space.mesh,
+            regions, coefficients, constants,
+        )
+    except RuntimeError as exc:
+        if "Elements are different" in str(exc) and expr.arguments():
+            expected = int(kernel.finite_element_hashes[0])
+            actual = space.element.basix_element.hash()
+            if actual != expected:
+                raise ElementMismatch(
+                    f"AFM-FORM-ELEMENT: {key} expects Basix {expected}, found {actual}."
+                ) from exc
+        raise
     return form, key
 
 
-def _exterior_domains(side, space):
-    kind = fem.IntegralType.exterior_facet
-    tags = side.subdomain_data()
-    if tags is None or tags.topology != space.mesh.topology._cpp_object:
-        raise ValueError("AFM-FORM-REGION: expected tags on the solution mesh.")
-    domains = get_integration_domains(kind, tags, [side.subdomain_id()])
+def _integration_domains(region, space):
+    from ..mesh._tags import check_tags
+
+    kind = getattr(fem.IntegralType, region.integral_type())
+    tags = region.subdomain_data()
+    topology = space.mesh.topology
+    dim = topology.dim if kind == fem.IntegralType.cell else topology.dim - 1
+    check_tags(tags, topology._cpp_object, dim, region.subdomain_id())
+    domains = get_integration_domains(kind, tags, [region.subdomain_id()])
     if not domains or not domains[0][1].size:
-        raise ValueError("AFM-FORM-REGION: no exterior facets selected.")
+        raise ValueError("AFM-FORM-REGION: no integration entities selected.")
     return {kind: [(1, domains[0][1])]}

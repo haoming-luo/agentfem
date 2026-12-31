@@ -47,6 +47,10 @@ class Amplitude:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "kind", str(self.kind).strip() or "custom")
         metadata = deepcopy(dict(self.metadata))
+        # A name alone cannot distinguish two custom histories. Keep this
+        # property through scaling, shifts and linear combinations.
+        if self.kind == "custom" and not metadata:
+            object.__setattr__(self, "serializable", False)
         object.__setattr__(self, "metadata", metadata)
         object.__setattr__(self, "_identity_metadata", deepcopy(metadata))
         object.__setattr__(self, "derivatives", selected_derivatives)

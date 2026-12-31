@@ -125,6 +125,9 @@ class Study:
                 )
         if self.dimension == 3 and self.assumption in SOLID_2D_ASSUMPTIONS:
             raise ValueError("plane_stress, plane_strain, and axisymmetric are 2D assumptions.")
+        if self.physics == "heat_transfer" and self.assumption == "axisymmetric":
+            if self.dimension != 2 or self.analysis not in ("linear_static", "nonlinear_static", "first_order_transient"):
+                raise ValueError("Axisymmetric conduction requires a 2D steady or transient heat-transfer study.")
 
     def require(self, *, analysis: str | None = None, physics: str | None = None) -> None:
         """Raise a modeling error if this study does not match a requirement."""
@@ -239,12 +242,17 @@ def static_membrane(*, name: str | None = None) -> Study:
     )
 
 
-def steady_heat_transfer(*, dimension: int, name: str | None = None) -> Study:
-    """Define steady heat conduction, including source, flux, and convection."""
+def steady_heat_transfer(
+    *, dimension: int, assumption: str | None = None, nonlinear: bool = False, name: str | None = None,
+) -> Study:
+    """Steady conduction, optionally on a full 2π (r,z) meridian or with k(T)."""
 
-    return linear_static(
+    if _normalize_optional(assumption) not in (None, "axisymmetric"):
+        raise ValueError("Steady heat transfer supports assumption=None or 'axisymmetric'.")
+    return (nonlinear_static if nonlinear else linear_static)(
         physics="heat_transfer",
         dimension=dimension,
+        assumption=assumption,
         name=name or "steady_heat_transfer",
     )
 
@@ -288,12 +296,18 @@ def transient(
     )
 
 
-def transient_heat_transfer(*, dimension: int, name: str | None = None) -> Study:
-    """Define an implicit first-order heat-transfer study."""
+def transient_heat_transfer(
+    *, dimension: int, assumption: str | None = None, name: str | None = None,
+) -> Study:
+    """Implicit heat transfer; axisymmetric uses a full revolution and constant heat properties."""
+
+    if _normalize_optional(assumption) not in (None, "axisymmetric"):
+        raise ValueError("Transient heat transfer supports assumption=None or 'axisymmetric'.")
 
     return first_order_transient(
         physics="heat_transfer",
         dimension=dimension,
+        assumption=assumption,
         name=name or "transient_heat_transfer",
     )
 

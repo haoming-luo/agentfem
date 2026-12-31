@@ -1,0 +1,221 @@
+{
+  "date": "2026-12-28",
+  "runtime": "a64cdae6d50187a6098d5ce9e8bebab3023924b3",
+  "wheel_sha256": "85d0658c7c19f0730f6fc4f90593db6ae77ec7175dde89b809b908152416eb71",
+  "case_sha256": "66741ad560dc41506e8398b80ed89a1f165d2126524f841c16888f5131ac7b4c",
+  "platform": "macOS arm64, Python 3.11.15, installed 0.6.3.dev0, PETSc serial, CC=/usr/bin/clang",
+  "source": "cast3m/cast3m@66c53ced90cd00ae9cda59f99693a7b8d7daca39/dgibi",
+  "scope": "TRIO tables in tran9 and tran11, not a new execution of Cast3M. Relative errors use degrees Celsius. Energy increments use the staged capacity.",
+  "cli": "check passed; run --local-runtime --require-verified exit 0 on baseline and half_swing, 3 on all insulated controls. inspect completed and verify verified for all 12 outputs.",
+  "readback": "648 frames, both axial edges, all 42 radii. Temperature histories in K, signed increments in J. Station pairs are [mean, maximum] absolute relative error, not percent.",
+  "runs": [
+    {
+      "deck": "tran9.dgibi",
+      "baseline": {
+        "run": "n9a",
+        "frames": 15,
+        "heat_in_J": -740343.9803382966,
+        "max_imbalance_J": 0.000014353656297316775,
+        "end_inner_C": 215.14379069226317,
+        "mean_and_max_relative": {
+          "300": [
+            0.00036333937697071876,
+            0.0012106484581844157
+          ],
+          "700": [
+            0.0018652245182934491,
+            0.0038492600140491717
+          ]
+        }
+      },
+      "half_swing": {
+        "run": "n9ahalf",
+        "frames": 15,
+        "heat_in_J": -371767.91808794416,
+        "max_imbalance_J": 8.158385753631592e-7,
+        "end_inner_C": 251.13032898848712
+      },
+      "insulated": {
+        "run": "n9azero",
+        "frames": 15,
+        "heat_in_J": 0,
+        "max_imbalance_J": 0,
+        "end_inner_C": 287,
+        "mean_and_max_relative": {
+          "300": [
+            0.01600329968652464,
+            0.04535048227259386
+          ],
+          "700": [
+            0.1296026625942382,
+            0.33149672784448914
+          ]
+        }
+      }
+    },
+    {
+      "deck": "tran9.dgibi",
+      "baseline": {
+        "run": "n9f",
+        "frames": 93,
+        "heat_in_J": -7055925.401075731,
+        "max_imbalance_J": 7.040353011689149e-7,
+        "end_inner_C": 53.67033746479132,
+        "mean_and_max_relative": {
+          "300": [
+            0.00009426109177872244,
+            0.00020416576927684282
+          ],
+          "700": [
+            0.001417559048183478,
+            0.00231212779466361
+          ],
+          "1100": [
+            0.0010471011333027366,
+            0.0014595445682072938
+          ],
+          "2300": [
+            0.0029150254718719143,
+            0.004016065565129345
+          ]
+        }
+      },
+      "half_swing": {
+        "run": "n9fhalf",
+        "frames": 93,
+        "heat_in_J": -3597519.6961114113,
+        "max_imbalance_J": 1.827538653742522e-8,
+        "end_inner_C": 170.8466050148515
+      },
+      "insulated": {
+        "run": "n9fzero",
+        "frames": 93,
+        "heat_in_J": 0,
+        "max_imbalance_J": 0,
+        "end_inner_C": 287,
+        "mean_and_max_relative": {
+          "300": [
+            0.01600329968652464,
+            0.04535048227259386
+          ],
+          "700": [
+            0.1296026625942382,
+            0.33149672784448914
+          ],
+          "1100": [
+            0.4449073034384993,
+            1.1275183477079755
+          ],
+          "2300": [
+            1.7974459176360293,
+            4.357952162424677
+          ]
+        }
+      }
+    },
+    {
+      "deck": "tran11.dgibi",
+      "baseline": {
+        "run": "n11a",
+        "frames": 15,
+        "heat_in_J": -795056.6179189178,
+        "max_imbalance_J": 0.00006241518713068217,
+        "end_inner_C": 215.37170121143333,
+        "mean_and_max_relative": {
+          "300": [
+            0.0005676428464985913,
+            0.00116200798222732
+          ],
+          "700": [
+            0.0019799375892440747,
+            0.0030426301013393164
+          ]
+        }
+      },
+      "half_swing": {
+        "run": "n11ahalf",
+        "frames": 15,
+        "heat_in_J": -399465.81244952284,
+        "max_imbalance_J": 0.0000072668590291868895,
+        "end_inner_C": 251.2392101783646
+      },
+      "insulated": {
+        "run": "n11azero",
+        "frames": 15,
+        "heat_in_J": 0,
+        "max_imbalance_J": 0,
+        "end_inner_C": 287,
+        "mean_and_max_relative": {
+          "300": [
+            0.01600329968652464,
+            0.04535048227259386
+          ],
+          "700": [
+            0.1296026625942382,
+            0.33149672784448914
+          ]
+        }
+      }
+    },
+    {
+      "deck": "tran11.dgibi",
+      "baseline": {
+        "run": "n11f",
+        "frames": 93,
+        "heat_in_J": -7068237.8980223695,
+        "max_imbalance_J": 0.000009714538464322686,
+        "end_inner_C": 53.63632878503739,
+        "mean_and_max_relative": {
+          "300": [
+            0.00027313870171822403,
+            0.0005697532856294707
+          ],
+          "700": [
+            0.00026676895805186724,
+            0.0005577884467948824
+          ],
+          "1100": [
+            0.0007882760099106257,
+            0.0012979475900495308
+          ],
+          "2300": [
+            0.0016256424007720465,
+            0.001812645965326487
+          ]
+        }
+      },
+      "half_swing": {
+        "run": "n11fhalf",
+        "frames": 93,
+        "heat_in_J": -3604648.6049503256,
+        "max_imbalance_J": 6.563004717463627e-7,
+        "end_inner_C": 170.83453548340475
+      },
+      "insulated": {
+        "run": "n11fzero",
+        "frames": 93,
+        "heat_in_J": 0,
+        "max_imbalance_J": 0,
+        "end_inner_C": 287,
+        "mean_and_max_relative": {
+          "300": [
+            0.01600329968652464,
+            0.04535048227259386
+          ],
+          "700": [
+            0.1296026625942382,
+            0.33149672784448914
+          ],
+          "1100": [
+            0.4449073034384993,
+            1.1275183477079755
+          ],
+          "2300": [
+            1.7974459176360293,
+            4.357952162424677
+          ]
+        }
+      }
+    }
+  ]
+}

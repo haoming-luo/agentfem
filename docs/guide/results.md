@@ -68,20 +68,86 @@ result = step.solve_result(
             unit="K",
         ),
         results.history(
-            "mean_temperature_dof",
-            lambda accepted_step, time: np.mean(
-                accepted_step.current.x.array
-            ),
+            "mean_temperature",
+            lambda accepted_step, time: results.average(accepted_step.current),
             unit="K",
         ),
     ),
 )
 ```
 
-For dynamics, an omitted `field=` selects displacement; for first-order heat
-it selects current temperature. Pass a live field or callback for another
-state variable. Vector probes require `component=...` because one history
-channel has one scalar engineering meaning.
+The mean above is a spatial integral divided by the region's measure, not a
+mean of mesh nodes. It includes all MPI ranks. The default probe field is
+temperature for heat and displacement for dynamics. Use `field="U"`, `"V"`
+or `"A"` for displacement, velocity or acceleration. Select one zero-based
+component per vector channel. Units label the values; they do not rescale them.
+
+### Stop on a measurement, not on the output schedule
+
+For a serial explicit strip, stop when the mean axial displacement reaches
+a prescribed limit. Use the same reading for the history and the decision.
+
+```python
+travel = results.history_group(
+    lambda step, t: {"mean_ux": results.average(step.state.u.value[0])},
+    units={"mean_ux": "m"},
+)
+solution = step.solve_result(
+    history=travel,
+    output="motion.xdmf",
+    stop_when=lambda info: travel.current["mean_ux"] >= limit_m,
+)
+peak = travel.maximum["mean_ux"]
+```
+
+The group observes the initial state and every accepted increment before
+the stop test. Its maximum is signed, even if the peak falls between retained
+samples. `history_every` sets the curve spacing; `save_every` sets the field
+spacing. The terminal state is saved even off schedule. Use `on_frame(info)`
+only for additional frame output. Both callbacks require serial, unbatched
+explicit dynamics without checkpointing or a pause. Start a fresh group for
+each solve; custom observer state is not checkpointed. If an observation
+fails, start a fresh step and use a new output path. The increment was
+already accepted and a callback may have written part of a frame.
+In contrast, the
+`MAX` channel of `results.dynamic_history` reports the largest magnitude
+at **recorded** stations only.
+
+When restarting, pass the same observations, including location, field,
+component, units and constrained region. New checkpoints retain the declared
+selection. A labelled motion probe also records its original input row
+(`source_rows`): coincident nodes on opposite sides of a seam are distinct.
+For these probes, restart from the initial state if an older checkpoint
+lacks that information. Other older histories may check names only.
+A matching name cannot verify a custom evaluator's formula.
+MPI callbacks must enter any collective
+operations in the same order on all ranks.
+
+For a signed component of the assembled explicit boundary residual, use
+`results.dynamic_residual_history("end", on=end, component=0, initial=0.)`
+only when the initial residual is known to be zero. This value excludes
+inertia; it is not the full support reaction at an accelerating boundary.
+
+### Deformed output without saving displacement
+
+For a custom serial frame, select the saved fields independently of the
+geometry. Here the velocity is saved in m/s and the coordinates are X + U:
+
+```python
+with results.UnifiedXDMFTimeSeries("motion.xdmf", deformation_scale=1.) as series:
+    def record(info):
+        series.write_fields(info.time, step.state.v, geometry_displacement=step.state.u)
+
+    result = step.solve_result(on_frame=record)
+series.attach_to(result, units={"Velocity": "m/s"})
+```
+
+The same keyword supplies the nodal mesh when saving only DG0 cell fields.
+Include the same displacement among the saved fields, in any order, to
+save U and UMAG as well. Scale zero keeps the reference mesh. Do not warp
+already deformed coordinates again. A bare DOLFINx displacement should be
+named `U` or `Displacement`; an untyped primary vector without an explicit
+geometry source retains the legacy displacement-first convention.
 
 ## Points, paths and planar sections
 
@@ -106,6 +172,24 @@ point coordinates when specific stations must be retained. A discontinuous
 field evaluated exactly on a cell interface uses the deterministic containing
 cell choice documented by `sample_points`; sample inside the desired side for
 a one-sided stress trace.
+
+For raw integration-point values, give each expression a name. For example,
+sample a stress tensor and its trace on the same cells:
+
+```python
+x, fields = results.sample_quadrature(
+    {"stress": sigma, "trace": ufl.tr(sigma)}, degree=2, flat=True,
+)
+```
+
+Row `i` of each field belongs to `x[i]`. The tensor keeps its component
+axes. Omit `flat=True` to keep cell and point axes separate. This samples
+the chosen rule; it does not average, project or infer the assembly rule.
+Under MPI use the same names, expressions and rule on every rank. The
+structure check cannot detect a swap of two same-space fields. Only
+owned cells are returned. Use `cells=...` for a local ordered selection
+(`[]` selects none) or `sample_cell_points(..., reference_points=...)`
+for explicit real reference coordinates.
 
 On a 3D mesh, use a physical section without extracting DOLFINx cell arrays:
 

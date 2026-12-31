@@ -13,7 +13,7 @@ from field names.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 import json
 
@@ -168,6 +168,13 @@ def update(
     )
 
 
+@dataclass(frozen=True, kw_only=True)
+class _DrivenInput(TimeInputUpdate):
+    """Process-local update target; only the physical law belongs in the manifest."""
+
+    target: object = field(compare=False, repr=False)
+
+
 def from_asset(asset: object) -> TimeInputUpdate:
     """Create an update from a Model asset, conservatively when untyped."""
 
@@ -175,14 +182,20 @@ def from_asset(asset: object) -> TimeInputUpdate:
     if callback is None or not callable(callback):
         raise TypeError("A time-dependent asset must provide update(time).")
     declared = getattr(asset, "time_effects", None)
-    return TimeInputUpdate(
+    law, target = getattr(asset, "_time_binding", (getattr(asset, "amplitude", None), None))
+    identity = asset.summary() if hasattr(asset, "summary") else None
+    if getattr(law, "serializable", True) is False:
+        # A callable's name cannot certify that two load histories coincide.
+        identity = None
+    return _DrivenInput(
         callback=callback,
+        target=target if law is not None else None,
         effects=(
             _CONSERVATIVE_EFFECTS if declared is None else normalize_effects(declared)
         ),
         name=str(getattr(asset, "name", type(asset).__name__)),
         declaration="conservative" if declared is None else "asset",
-        identity=(asset.summary() if hasattr(asset, "summary") else None),
+        identity=identity,
     )
 
 

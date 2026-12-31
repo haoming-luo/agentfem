@@ -57,6 +57,7 @@ __all__ = [
     "GeneralizedAlphaParameters",
     "generalized_alpha",
     "newmark",
+    "nonlinear_newmark",
     "format_duration",
     "format_quantity",
     "error_step_factor",
@@ -167,7 +168,7 @@ def central_difference_update_velocity(
 
 from . import explicit
 from . import implicit
-from .implicit import GeneralizedAlphaParameters, generalized_alpha, newmark
+from .implicit import GeneralizedAlphaParameters, generalized_alpha, newmark, nonlinear_newmark
 
 
 def error_step_factor(error, tolerance, *, order=1, safety=0.9,

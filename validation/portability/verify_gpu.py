@@ -317,8 +317,9 @@ def dynamic_controls(cuda):
             residual = oscillator(method, .7, .01, solver_options=options)
         checks[method] = {"peak_residual_N": float(residual)}
         if cuda:
-            assert stats["factorizations"] == stats["plans"] == stats["frees"] == 1
-            assert stats["solves"] == 5
+            # One mass solve at t=0, then one effective factor for five steps.
+            assert stats["factorizations"] == stats["plans"] == stats["frees"] == 2
+            assert stats["solves"] == 6
             checks[method]["cudss"] = stats
         else:
             assert stats["plans"] == stats["solves"] == 0

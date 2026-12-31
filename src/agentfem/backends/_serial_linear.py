@@ -8,14 +8,18 @@ from dolfinx import fem
 import numpy as np
 import ufl
 
-from ._compiled_forms import UnsupportedForm, bind, compile_integral
+from ._compiled_forms import ElementMismatch, UnsupportedForm, bind, compile_integral
 
-from ._serial_factor import SingularSystem, algebra, close_factor, direct_options, factorize, residual_norm
+from ._serial_factor import (EquilibratedLU, SingularSystem, algebra, close_factor,
+                             direct_options, factorize, residual_norm)
 from . import _cudss
 
 
-def _factor(matrix, free, package=None):
-    return factorize(matrix[free][:, free], package)
+def _factor(matrix, free, package=None, *, equilibrate=False):
+    reduced = matrix[free][:, free]
+    if equilibrate and package is None:
+        return EquilibratedLU(reduced)
+    return factorize(reduced, package)
 
 
 def _set_constraints(bcs, x):
@@ -31,12 +35,42 @@ def _set_constraints(bcs, x):
     return seen
 
 
+@dataclass(frozen=True)
+class _ChangeOfBasis:
+    form: object
+    transform: object
+
+
+def _bind_term(term, space):
+    try:
+        return bind(term, space)
+    except ElementMismatch as exc:
+        # The custom nodal S2 hash can vary across BLAS implementations.
+        # Never edit UFCx metadata or accept an incompatible compiled form.
+        from ..elements._quad8 import hex20_displacement_element, hex20_moments
+        args = term.arguments()
+        if (len(args) != 2 or term.coefficients()
+                or space.mesh.topology.cell_name() != "hexahedron"
+                or space.ufl_element() != hex20_displacement_element()):
+            raise
+        W = fem.functionspace(space.mesh, hex20_moments())
+        native = ufl.replace(term, {a: ufl.Argument(W, a.number()) for a in args})
+        compiled, key = bind(native, W)
+        # Map nodal values to edge averages (Simpson's rule on a quadratic).
+        # This is a square change of basis before loads or BC elimination.
+        transform = fem.interpolation_matrix(space, W).to_scipy().tocsr(copy=True)
+        transform.eliminate_zeros()
+        import logging
+        logging.getLogger(__name__).info("%s Using equivalent S2 edge moments.", exc)
+        return _ChangeOfBasis(compiled, transform), key
+
+
 def _terms(expression, space, *, jit=False):
     if jit:
         return ((compile_integral(expression, space), None),)
     # Compose installed kernels, not whole problems. A new sum (C/dt + K,
     # convection, multiple loads) needs no extra compiled binary.
-    terms = tuple(bind(ufl.Form([i]), space) for i in expression.integrals())
+    terms = tuple(_bind_term(ufl.Form([i]), space) for i in expression.integrals())
     if not terms:
         raise UnsupportedForm("Expected at least one integral.")
     return terms
@@ -62,12 +96,16 @@ def assembled_load(expression, space=None):
 def _matrix(terms, *, keep_blocks=False):
     matrix = None
     for form, _ in terms:
-        native = fem.assemble_matrix(form)
+        change = isinstance(form, _ChangeOfBasis)
+        native = fem.assemble_matrix(form.form if change else form)
         # A single assembled term can lend its block structure to a Newton
         # correction. Multi-term sums still use the original scalar order.
-        if keep_blocks and len(terms) == 1:
+        if keep_blocks and len(terms) == 1 and not change:
             return native.to_scipy()
         term = native.to_scipy().tocsr(copy=True)
+        if change:
+            P = form.transform
+            term = (P.T @ term @ P).tocsr()
         matrix = term if matrix is None else matrix + term
     return matrix
 
@@ -133,9 +171,11 @@ class PreparedSerialLinear:
                 raise ValueError("MPC belongs to another space.")
         package = _direct_package(options, periodic=graph is not None)
         return cls(system.lhs_form(), system.rhs_form(), solution, bcs,
-                   graph=graph, package=package, plan=plan)
+                   graph=graph, package=package, plan=plan,
+                   equilibrate=getattr(system, "_mixed_units", False))
 
-    def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False, graph=None, package=None, plan=None):
+    def __init__(self, lhs, rhs, solution, bcs=(), *, projection=False, graph=None,
+                 package=None, plan=None, equilibrate=False):
         self._set_space(solution, bcs)
         V = solution.function_space
         jit = _jit_forms(package)
@@ -145,7 +185,7 @@ class PreparedSerialLinear:
         self._remember_operator((lhs,))
         self._factorize(_matrix(a, keep_blocks=plan is not None),
                         require_support=solution.ufl_shape and not projection,
-                        graph=graph, package=package, plan=plan)
+                        graph=graph, package=package, plan=plan, equilibrate=equilibrate)
 
     def _set_space(self, solution, bcs):
         V = solution.function_space
@@ -167,7 +207,8 @@ class PreparedSerialLinear:
         self._matrix_inputs = [(c.x.array, c.x.array.copy(), "coefficient field") for c in fields.values()]
         self._matrix_inputs.append((coords, coords.copy(), "mesh coordinates"))
 
-    def _factorize(self, matrix, *, require_support, graph=None, package=None, plan=None):
+    def _factorize(self, matrix, *, require_support, graph=None, package=None, plan=None,
+                   equilibrate=False):
         self.algebra = algebra(package)
         self.matrix = matrix
         self.fixed = np.zeros(self.matrix.shape[0], dtype=bool)
@@ -186,12 +227,12 @@ class PreparedSerialLinear:
             plan.refactor(self.matrix, free=free, reuse_numeric=True)
             self.factor = plan
         elif graph is None:
-            self.factor = _factor(self.matrix, free, package)
+            self.factor = _factor(self.matrix, free, package, equilibrate=equilibrate)
         else:
             self.transform = T = graph.reduction(self.fixed)
             if not T.shape[1]:
                 raise SingularSystem("No independent degrees of freedom remain.")
-            self.factor = _factor(T.T @ self.matrix @ T, slice(None), package)
+            self.factor = _factor(T.T @ self.matrix @ T, slice(None), package, equilibrate=equilibrate)
         self.solve_count = 0
         self.closed = False
         self.last_solve_info = None
@@ -222,15 +263,35 @@ class PreparedSerialLinear:
             x[free] = self.factor.solve(lifted)
         else:
             lifted = T.T @ rhs
-            correction = T @ self.factor.solve(lifted)
+            reduced = self.factor.solve(lifted)
+            correction = T @ reduced
             x += correction
         residual = self.matrix @ x - b
         # Project before subtracting. Opposite face loads can cancel down
         # to roundoff; test the reduced equation against its own RHS.
         defect = residual[free] if T is None else T.T @ (self.matrix @ correction) - lifted
+        if isinstance(self.factor, EquilibratedLU) and T is None and x[self.fixed].any():
+            # Check the actual reduced equation. Including the prescribed
+            # terms a second time can swamp a small lifted load.
+            trial = x.copy()
+            trial[self.fixed] = 0.
+            defect = (self.matrix @ trial)[free] - lifted
         norm = residual_norm(defect)
         scale = max(residual_norm(lifted), np.finfo(float).tiny)
         relative = norm / scale if np.isfinite(scale) else np.inf
+        if isinstance(self.factor, EquilibratedLU):
+            # A small force error alone can hide an unsatisfied pressure row.
+            d = self.factor.scale
+            weighted = residual_norm(d * lifted)
+            balanced = residual_norm(d * defect) / max(weighted, np.finfo(float).tiny)
+            if not np.isfinite(weighted) or not balanced <= 1.e-9:
+                raise RuntimeError("AFM-SERIAL-RESIDUAL: mixed solution failed the scaled residual check.")
+            if relative > 1.e-9 and np.isfinite(relative):
+                from .._linear_roundoff import row_roundoff
+                A = (self.matrix[free][:, free] if T is None else T.T @ self.matrix @ T).tocsr()
+                action = abs(A) @ abs(x[free] if T is None else reduced)
+                relative = row_roundoff(defect, lifted, action, np.diff(A.indptr))
+            relative = max(relative, balanced)
         if not np.isfinite(x).all() or not np.isfinite(residual).all() or not relative <= 1e-9:
             raise RuntimeError("AFM-SERIAL-RESIDUAL: sparse solution failed the free residual check.")
         self.solution.x.array[:] = x
@@ -246,6 +307,8 @@ class PreparedSerialLinear:
 
     def summary(self):
         evidence = {}
+        if isinstance(self.factor, EquilibratedLU):
+            evidence["equilibration"] = "symmetric_diagonal"
         if self.graph is not None and self.last_solve_info is not None:
             x = self.solution.x.array
             diff = x[self.graph.slaves] - x[self.graph.roots]

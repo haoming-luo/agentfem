@@ -15,6 +15,7 @@ import numpy as np
 import ufl
 from basix.ufl import element
 from agentfem import models, operators, studies
+from agentfem.assembly import _cell_expression
 from dolfinx import fem
 from mpi4py import MPI
 
@@ -174,7 +175,7 @@ def run(material_input, *, seat_only=False, slip_stiffness=None, punch_stations=
         assert len(anchors) == 2
     import basix
     points,_ = basix.make_quadrature(domain.basix_cell(),4)
-    die_locations = fem.Expression(ufl.as_vector((x,z,pressures[0])),points)
+    die_locations = _cell_expression(ufl.as_vector((x,z,pressures[0])),points)
     cell_ids = np.arange(len(cells),dtype=np.int32)
     flat_ids = set()
     last_load = np.zeros(3)

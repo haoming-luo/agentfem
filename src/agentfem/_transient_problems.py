@@ -29,6 +29,14 @@ from .events import SolveEvent
 from ._operator_lifecycle import OperatorLifecycleLedger, boundary_dof_identity
 from ._solver_lifecycle import _solve_refreshed
 from .solvers import LinearSolverOptions
+from ._transient_history import (
+    configure_history as _configure_transient_history,
+    emit_frame,
+    history_selection,
+    observe_station,
+    record_history as _record_transient_history,
+    require_observed,
+)
 
 
 class _SecondOrderResultIO:
@@ -50,9 +58,16 @@ class _SecondOrderResultIO:
         progress=None,
         comm=None,
         metadata=None,
+        stop_when=None,
+        on_frame=None,
     ):
+        """Advance and collect results. Serial unbatched explicit dynamics also
+        accepts run's terminal event and frame callbacks, before stepping only.
+        """
         return _solve_transient_result(
             self,
+            stop_when=stop_when,
+            on_frame=on_frame,
             solution=self.state.u.value,
             default_fields=(
                 self.state.u.value,
@@ -70,6 +85,8 @@ class _SecondOrderResultIO:
     def save_checkpoint(self, path, *, portable: bool = False) -> Path:
         """Save second-order state, optionally portable across MPI partitions."""
 
+        if not self.checkpoint_capabilities().full_restart:
+            raise ValueError("This procedure cannot checkpoint its complete internal state.")
         return _save_transient_checkpoint(
             self,
             path,
@@ -117,6 +134,7 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
     last_output_layout: str | None = field(default=None, init=False)
     last_output_frame_times: list[float] | None = field(default=None, init=False)
     completed_steps: int = field(default=0, init=False)
+    stopped_by_event: bool = field(default=False, init=False)
     history_records: list[dict[str, float]] = field(default_factory=list, init=False)
     checkpoints: list[object] = field(default_factory=list, init=False)
     performance: PerformanceLedger = field(
@@ -248,12 +266,36 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
         comm=None,
         until_step: int | None = None,
         history=(),
+        stop_when=None,
+        on_frame=None,
     ):
-        """Run the explicit dynamics step with optional output and progress text."""
+        """Run central differences, optionally ending on an accepted station.
+
+        In serial, stop_when(TimeStep) returns a bool after commit. The event
+        closes this solve, unlike a pause at until_step. A callback failure
+        does not undo an accepted station. After an observation failure,
+        restart with a fresh step; a callback may already have written data.
+        on_frame(TimeStep) receives the initial state, every save_every steps
+        and the final accepted station exactly once, even on early termination.
+        """
 
         from . import io
         from .diagnostics import comm_of, print_on_root
 
+        require_observed(self)
+        if self.stopped_by_event:
+            raise RuntimeError("This explicit solve ended at a terminal event.")
+        callbacks = stop_when is not None or on_frame is not None
+        mesh_comm = self.state.u.function_space.mesh.comm
+        if mesh_comm.size > 1 and mesh_comm.allreduce(callbacks, op=MPI.LOR):
+            raise ValueError("Terminal events and frame callbacks require serial Explicit.")
+        if callbacks:
+            for name, callback in (("stop_when", stop_when), ("on_frame", on_frame)):
+                if callback is not None and not callable(callback):
+                    raise TypeError(f"{name} must be callable.")
+            if (type(self)._run_increments is not ExplicitDynamicsStep._run_increments
+                    or self.checkpoint_policy is not None or until_step is not None):
+                raise ValueError("Terminal events require serial unbatched Explicit without checkpoint or pause.")
         selected_comm = comm if comm is not None else comm_of(self.state.u)
         inertia_owner = _explicit_inertia_state_owner(self)
         if inertia_owner is not None:
@@ -318,13 +360,24 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
             self.residual, "initialize_accepted_state"
         ):
             self.residual.initialize_accepted_state(time=0.0)
-        _record_transient_history(self, self.completed_steps * self.dt)
+        # Pausing between retained rows must not synthesize a new measurement
+        # or advance a physical monitor twice on the same accepted state.
+        if self.completed_steps == 0 or (self.history_records and
+                self.history_records[-1]["time"] == self.completed_steps * self.dt):
+            observe_station(self, self.completed_steps * self.dt)
+
+        if on_frame is not None:
+            initial = time.TimeStep(self.completed_steps, self.completed_steps * self.dt,
+                                    self.steps, should_save=True, should_print=False)
+            emit_frame(self, on_frame, initial)
 
         def accept(info, *, checkpoint=True):
             _accept_transient_increment(
                 self, info, reporter, selected_progress, self.state, selected_comm,
-                checkpoint=checkpoint,
+                checkpoint=checkpoint, stop_when=stop_when,
             )
+            if on_frame is not None and (info.should_save or self.stopped_by_event or info.is_last):
+                emit_frame(self, on_frame, info if info.should_save else replace(info, should_save=True))
 
         if output is None:
             self._run_increments(stepper, accept, selected_progress)
@@ -363,7 +416,9 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
             self._advance_one(info.time)
             accept(info)
             if write is not None:
-                write(info)
+                write(replace(info, should_save=True) if self.stopped_by_event else info)
+            if self.stopped_by_event:
+                break
 
     def solve(self):
         self.run()
@@ -371,6 +426,8 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
 
     def load_checkpoint(self, path) -> None:
         """Restore explicit state and the accepted time/history position."""
+        if not self.checkpoint_capabilities().full_restart:
+            raise ValueError("This procedure cannot restore its complete internal state.")
 
         _load_transient_checkpoint(
             self,
@@ -488,6 +545,7 @@ class ExplicitDynamicsStep(_SecondOrderResultIO):
 
         return {
             "kind": "explicit_dynamics_step",
+            **({"stopped_by_event": True} if self.stopped_by_event else {}),
             "name": self.name,
             "study": _describe_asset(self.study) if self.study is not None else None,
             "dt": self.dt,
@@ -587,6 +645,8 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             "acceleration",
             "accepted time/history ledger",
         )
+    _initial_balance: object | None = field(default=None, init=False, repr=False)
+    _fixed_supports: tuple = field(default=(), init=False, repr=False)
     _selected_operator_policy: str = field(default="", init=False, repr=False)
     _operator_policy_reason: str = field(default="", init=False, repr=False)
     _prepared_problem: object | None = field(default=None, init=False, repr=False)
@@ -599,7 +659,18 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         default_factory=OperatorLifecycleLedger, init=False, repr=False,
     )
 
+    def _check_scheme(self) -> None:
+        # Both the effective operator and the nonlinear residual contain these
+        # coefficients as literals. Refreshing the matrix cannot change them.
+        if (self.dt, self.parameters) != self._bound_scheme:
+            self.close()
+            raise RuntimeError(
+                "AFM-DYNAMICS-OPERATOR-001: dt and integration parameters are fixed at construction. "
+                "Restore them to continue, or build a new step."
+            )
+
     def __post_init__(self) -> None:
+        self._bound_scheme = (self.dt, self.parameters)
         selected = str(self.operator_policy).strip().lower().replace("-", "_")
         allowed = {"auto", "reuse", "refresh_each_step"}
         if selected not in allowed:
@@ -653,6 +724,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         from . import io
         from .diagnostics import comm_of, print_on_root
 
+        self._check_scheme()
         selected_comm = comm if comm is not None else comm_of(self.state.u)
         _validate_checkpoint_policy(self)
         _configure_transient_history(self, history)
@@ -693,8 +765,18 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         self.last_output_start_time = (
             None if output is None else float(self.completed_steps) * float(self.dt)
         )
+        if self.completed_steps == 0 and self._initial_balance is not None:
+            self._initial_balance.apply(self)
+        else:
+            from ._second_order import _check_data
+            from .provenance import collective_call
+
+            # Support values or state may have been edited between run segments.
+            # Confirm them once here, not by recomputing the initial acceleration.
+            collective_call(lambda: _check_data(self.state, self._fixed_supports, supplied=True),
+                            comm=selected_comm, label="Dynamic segment initial data")
         _emit_transient_started(reporter, self)
-        _record_transient_history(self, self.completed_steps * self.dt)
+        observe_station(self, self.completed_steps * self.dt)
         if output is None:
             try:
                 for info in stepper:
@@ -710,8 +792,7 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             except BaseException:
                 self.close()
                 raise
-            if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
-                self.close()
+            self._finish_segment()
             _emit_transient_completed(reporter, self)
             self.performance.add("run_wall", perf_counter() - run_started)
             return self
@@ -743,11 +824,14 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
         except BaseException:
             self.close()
             raise
-        if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
-            self.close()
+        self._finish_segment()
         _emit_transient_completed(reporter, self)
         self.performance.add("run_wall", perf_counter() - run_started)
         return self
+
+    def _finish_segment(self):
+        if self.completed_steps >= self.steps or self._selected_operator_policy == "refresh_each_step":
+            self.close()
 
     def solve(self):
         self.run()
@@ -761,6 +845,13 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             path,
             self._checkpoint_fields(),
         )
+
+    def _force_time(self, time_value: float) -> float:
+        """Force station of an accepted endpoint, including checkpoint reload."""
+        if time_value == 0.:
+            return 0.
+        af = self.parameters.alpha_f
+        return (1.0 - af) * time_value + af * (time_value - self.dt)
 
     def _advance_one(self, time_value: float) -> None:
         p = self.parameters
@@ -789,9 +880,9 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
             function.x.scatter_forward()
         from ._second_order import load_trial
 
-        evaluation_time = (1.0 - p.alpha_f) * time_value + p.alpha_f * (time_value - dt)
-        with load_trial(self.update_load, evaluation_time):
+        with load_trial(self, self._force_time(time_value)):
             try:
+                self._check_scheme()
                 self._solve_problem()
             except BaseException:
                 self.state.rollback()
@@ -907,8 +998,9 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
                 if self.checkpoint_policy is None
                 else self.checkpoint_policy.summary()
             ),
-            "checkpoint_capabilities": self.checkpoint_capabilities().summary(
-                policy=self.checkpoint_policy
+            "checkpoint_capabilities": (
+                self.checkpoint_capabilities().summary(policy=self.checkpoint_policy)
+                if callable(self.checkpoint_capabilities) else None
             ),
             "history_requests": [
                 request.summary() for request in self.history_requests
@@ -923,6 +1015,44 @@ class ImplicitDynamicsStep(_SecondOrderResultIO):
                 ),
             },
         }
+
+
+class _NonlinearNewmark(ImplicitDynamicsStep):
+    """Reuse the accepted-state clock, predictors, rollback and output of Newmark."""
+
+    # U/V/A alone do not identify the nonlinear residual and its frozen preload.
+    # Hide the linear step's restart contract from checkpoint preflight.
+    checkpoint_capabilities = None
+
+    def save_checkpoint(self, path, *, portable: bool = False) -> Path:
+        raise NotImplementedError("Nonlinear Newmark does not support disk checkpoints.")
+
+    def load_checkpoint(self, path) -> None:
+        raise NotImplementedError("Nonlinear Newmark does not support disk checkpoints.")
+
+    def _solve_problem(self):
+        started = perf_counter()
+        self.problem.solve()
+        self.performance.add("nonlinear_system_solve", perf_counter() - started)
+        if not self.problem.last_solve_info.converged:
+            raise RuntimeError("Nonlinear Newmark corrector did not converge.")
+
+    def _finish_segment(self):
+        # A caller may commit history coefficients between run(until_step=i)
+        # calls. Only bindings span these pauses; no numerical tangent does.
+        if self.completed_steps >= self.steps:
+            self.close()
+
+    def close(self):
+        if self.problem._solve_workspace is not None:
+            self.problem._solve_workspace.clear()
+
+    def operator_lifecycle_summary(self):
+        summary = dict(kind="transient_nonlinear_corrector", matrix_reused=False,
+                       selected_policy="refresh_each_step", linearization="automatic")
+        if self.problem._solve_workspace is not None:
+            summary.update(self.problem._solve_workspace.summary())
+        return summary
 
 
 @dataclass
@@ -1145,8 +1275,10 @@ class FirstOrderTransientStep:
         )
 
         _emit_transient_started(reporter, self)
-        _record_transient_history(self, self.completed_steps * self.dt)
+        observe_station(self, self.completed_steps * self.dt)
         self._record_captured_histories(force=True)
+        needs_reaction = any(getattr(r, "needs_increment_reaction", False)
+                             for r in self.history_requests)
 
         def advance(info):
             current_rollback = self.current.x.array.copy()
@@ -1154,13 +1286,21 @@ class FirstOrderTransientStep:
             accepted_time = self.completed_steps * self.dt
             try:
                 if self.update_load is not None:
-                    self.update_load(info.time)
+                    from .provenance import collective_call
+
+                    collective_call(lambda: self.update_load(info.time), comm=selected_comm,
+                                    label="First-order time input")
                 self._solve_problem(solve_attempt)
-            except Exception as failure:
+                # Assemble the unmodified residual once, before T_old is overwritten.
+                # All requested boundary resultants share the same snapshot.
+                if needs_reaction:
+                    self._increment_reaction = self.problem.reaction_field()
+            except BaseException as failure:
                 if self.update_load is not None:
                     try:
-                        self.update_load(accepted_time)
-                    except Exception as restore_failure:
+                        collective_call(lambda: self.update_load(accepted_time), comm=selected_comm,
+                                        label="First-order input rollback")
+                    except BaseException as restore_failure:
                         failure.add_note(
                             f"Could not restore load at accepted time {accepted_time}: {restore_failure}"
                         )
@@ -1171,14 +1311,13 @@ class FirstOrderTransientStep:
                 raise
             self.previous.x.array[:] = self.current.x.array
             self.previous.x.scatter_forward()
-            _accept_transient_increment(
-                self,
-                info,
-                reporter,
-                selected_progress,
-                self.current,
-                selected_comm,
-            )
+            try:
+                _accept_transient_increment(
+                    self, info, reporter, selected_progress, self.current, selected_comm,
+                )
+            finally:
+                if needs_reaction:
+                    self._increment_reaction = None
             self._record_captured_histories(force=self.completed_steps == self.steps)
 
         from .solvers import _variational_sequence
@@ -1419,8 +1558,11 @@ def _solve_transient_result(
     progress,
     comm,
     metadata,
+    stop_when=None,
+    on_frame=None,
 ):
     """Shared transient solve/output/result lifecycle for all equation orders."""
+    require_observed(step)
 
     context = getattr(step, "execution_context", None)
     selected_output = output
@@ -1430,14 +1572,25 @@ def _solve_transient_result(
     if not selected_history and context is not None:
         selected_history = context.configured_history
     _validate_transient_output(selected_output)
-    _configure_transient_history(step, selected_history)
-    if selected_output is not None and step.completed_steps >= step.steps:
+    ended = step.completed_steps >= step.steps or getattr(step, "stopped_by_event", False)
+    events = {}
+    if stop_when is not None or on_frame is not None:
+        if not isinstance(step, ExplicitDynamicsStep):
+            raise ValueError("Terminal events and frame callbacks require explicit dynamics.")
+        if ended:
+            raise RuntimeError("Request terminal events and frame callbacks before completion.")
+        events = dict(stop_when=stop_when, on_frame=on_frame)
+    if selected_output is not None and ended:
         raise RuntimeError(
             "Transient field output must be requested before completion; "
             "completed steps cannot be reconstructed from final state alone."
         )
-    if selected_output is not None or step.completed_steps != step.steps:
+    if ended:
+        _configure_transient_history(step, selected_history)
+    else:
+        # Each run validates and binds requests once, before advancing.
         step.run(
+            **events,
             output=selected_output,
             fields=fields,
             history=selected_history,
@@ -1624,14 +1777,15 @@ def _accept_transient_increment(
     comm,
     *,
     checkpoint=True,
+    stop_when=None,
 ) -> None:
     """Record acceptance. A transactional batch publishes its own final station."""
 
     step.completed_steps = int(info.index)
     step.accepted_times.append(float(info.time))
-    history_every = int(getattr(step, "history_every", 1))
-    store_history = info.index % history_every == 0 or info.index == step.steps
-    _record_transient_history(step, info.time, store=store_history)
+    observe_station(step, info.time, info=info, stop_when=stop_when)
+    if stop_when is not None and step.stopped_by_event:
+        info = replace(info, should_save=True)
     _report_transient_increment(
         reporter,
         selected_progress,
@@ -1701,7 +1855,7 @@ def _emit_transient_completed(reporter, step) -> None:
         SolveEvent(
             (
                 "transient_completed"
-                if step.completed_steps >= step.steps
+                if step.completed_steps >= step.steps or getattr(step, "stopped_by_event", False)
                 else "transient_paused"
             ),
             step.name,
@@ -1719,99 +1873,6 @@ def _transient_stop_step(step, until_step: int | None) -> int:
             "until_step must lie between the completed step and total steps."
         )
     return stop
-
-
-def _record_transient_history(
-    step,
-    time_value: float,
-    *,
-    store: bool = True,
-) -> None:
-    """Advance history monitors every increment and store at their cadence.
-
-    Stateful scientific ledgers, notably external work, must consume every
-    accepted increment. ``history_every`` controls retained records only; it
-    must never change the computed balance merely by changing output cadence.
-    """
-
-    monitor = getattr(step, "history_monitor", None)
-    requests = tuple(getattr(step, "history_requests", ()))
-    if monitor is None and not requests:
-        return
-    selected_time = float(time_value)
-    if (
-        store
-        and step.history_records
-        and step.history_records[-1]["time"] == selected_time
-    ):
-        if hasattr(monitor, "restore"):
-            monitor.restore(step.history_records[-1])
-        return
-    values = {}
-    monitor_started = perf_counter()
-    if monitor is not None:
-        if isinstance(step, FirstOrderTransientStep):
-            values.update(monitor.evaluate(step.current))
-        else:
-            monitor_kwargs = {
-                "displacement": step.state.u,
-                "velocity": step.state.v,
-            }
-            if getattr(monitor, "accepts_accepted_residual", False):
-                monitor_kwargs["residual_owned"] = (
-                    None
-                    if step.completed_steps == 0
-                    else getattr(
-                        step.integrator,
-                        "last_residual_owned",
-                        None,
-                    )
-                )
-            if not store and hasattr(monitor, "advance"):
-                monitor.advance(**monitor_kwargs)
-            elif hasattr(monitor, "evaluate"):
-                values.update(monitor.evaluate(**monitor_kwargs))
-            else:
-                values.update(monitor(step, selected_time))
-    performance = getattr(step, "performance", None)
-    if monitor is not None and performance is not None:
-        performance.add(
-            "history_snapshot" if store else "history_advance",
-            perf_counter() - monitor_started,
-        )
-    if not store:
-        return
-    for request in requests:
-        if not hasattr(request, "evaluate_transient"):
-            raise TypeError(
-                f"History request {type(request).__name__} cannot be evaluated "
-                "during a transient Step."
-            )
-        name = str(request.name)
-        if name == "time" or name in values:
-            raise ValueError(
-                f"Transient history name {name!r} conflicts with an existing "
-                "history channel."
-            )
-        values[name] = request.evaluate_transient(step, selected_time)
-    frame = {"time": selected_time}
-    for name, value in values.items():
-        selected = float(value)
-        if not np.isfinite(selected):
-            raise ValueError(f"Transient history {name!r} is not finite.")
-        frame[str(name)] = selected
-    if step.history_records:
-        expected = set(step.history_records[0])
-        actual = set(frame)
-        if actual != expected:
-            raise RuntimeError(
-                "Transient history channels changed after the analysis began: "
-                f"expected {tuple(sorted(expected))}, received "
-                f"{tuple(sorted(actual))}. When restarting, pass "
-                "the same history requests used by the original Step."
-            )
-    if len(frame) > 1:
-        step.history_records.append(frame)
 
 
 def _bind_performance_ledger(consumer, ledger, visited=None) -> None:
@@ -1832,38 +1893,6 @@ def _bind_performance_ledger(consumer, ledger, visited=None) -> None:
         nested = getattr(consumer, name, None)
         if nested is not None:
             _bind_performance_ledger(nested, ledger, selected_visited)
-
-
-def _validate_transient_history(selected):
-    names = [str(getattr(request, "name", "")) for request in selected]
-    if any(not name for name in names):
-        raise ValueError("Every transient history request requires a name.")
-    if len(set(names)) != len(names):
-        raise ValueError("Transient history request names must be unique.")
-
-
-def _configure_transient_history(step, requests) -> None:
-    """Bind immutable accepted-increment requests to one transient Step."""
-
-    selected = tuple(requests)
-    if not selected:
-        context = getattr(step, "execution_context", None)
-        selected = tuple(getattr(context, "configured_history", ()))
-    if not selected:
-        return
-    _validate_transient_history(selected)
-    model = getattr(getattr(step, "execution_context", None), "model", None)
-    for request in selected:
-        validate = getattr(request, "_validate_model_units", None)
-        if validate is not None:
-            validate(getattr(model, "unit_system", None))
-    current = tuple(getattr(step, "history_requests", ()))
-    if current and current != selected:
-        raise RuntimeError(
-            "Transient history requests are fixed after execution begins; "
-            "continue with the same request objects."
-        )
-    step.history_requests = selected
 
 
 def _apply_checkpoint_retention(step, policy) -> None:
@@ -1929,6 +1958,7 @@ def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> 
     from . import checkpointing
     from .results import CheckpointRecord
 
+    require_observed(step)
     inertia_identity = _explicit_inertia_identity(step)
     inertia_owner = _explicit_inertia_state_owner(step)
     if inertia_owner is not None:
@@ -1937,7 +1967,7 @@ def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> 
         raise NotImplementedError("Numerical inertia restart is serial and nonportable.")
     # Path-dependent monitors must archive their accepted endpoint, including
     # when checkpoint cadence is independent of retained history cadence.
-    _record_transient_history(step, float(step.completed_steps) * float(step.dt))
+    observe_station(step, float(step.completed_steps) * float(step.dt))
     residual = getattr(step, "residual", None)
     auxiliary_state = (
         {"residual": getattr(residual, "checkpoint_snapshot", residual.snapshot)()}
@@ -1961,6 +1991,7 @@ def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> 
         accepted_times=step.accepted_times,
         execution_events=step.execution_events,
         history_records=step.history_records,
+        history_selection=history_selection(step, portable=portable),
         auxiliary_state=auxiliary_state,
         portable=portable,
     )
@@ -1989,6 +2020,7 @@ def _save_transient_checkpoint(step, path, state, *, portable: bool = False) -> 
 
 def _load_transient_checkpoint(step, path, state) -> None:
     """Extend file-level atomicity across auxiliary state and input restoration."""
+    require_observed(step)
     arrays = {name: fields.unwrap(value).x.array.copy() for name, value in state.items()}
     state_owner = getattr(step, "state", None)
     full_state = state_owner.snapshot() if hasattr(state_owner, "snapshot") else None
@@ -2022,7 +2054,11 @@ def _load_transient_checkpoint(step, path, state) -> None:
                 residual.restore(old_residual)
             except Exception as recovery_failure:
                 failure.add_note(f"Auxiliary checkpoint rollback failed: {recovery_failure}")
-        callbacks = [getattr(step, "update_load", None), getattr(residual, "update_time", None)]
+        # Implicit motion restores registered inputs transactionally; replaying
+        # the callback here could mutate a second station during rollback.
+        callbacks = [getattr(residual, "update_time", None)]
+        if not isinstance(step, ImplicitDynamicsStep):
+            callbacks.insert(0, getattr(step, "update_load", None))
         callbacks.extend(getattr(item, "update", None) for item in getattr(step, "prescribed", ()))
         for callback in callbacks:
             if callable(callback):
@@ -2108,23 +2144,41 @@ def _load_transient_checkpoint_impl(step, path, state) -> None:
         validate = getattr(residual, "validate_restored_station", None)
         if validate is not None:
             validate(step)
-        if getattr(step, "update_load", None) is not None:
+        if not isinstance(step, ImplicitDynamicsStep) and getattr(step, "update_load", None) is not None:
             step.update_load(restart_time)
         if hasattr(residual, "update_time"):
             residual.update_time(restart_time)
         for item in tuple(getattr(step, "prescribed", ())):
             if hasattr(item, "update"):
                 item.update(restart_time)
+        if isinstance(step, ImplicitDynamicsStep):
+            from ._second_order import _check_data
+
+            _check_data(step.state, step._fixed_supports, supplied=True)
 
     # A rank-local callback failure must make every rank enter joint rollback;
     # otherwise successful ranks can leave load_checkpoint while one rank
     # blocks restoring distributed material/nodal state.
     from .provenance import collective_call
 
-    collective_call(
-        restore_inputs,
-        comm=fields.unwrap(next(iter(state.values()))).function_space.mesh.comm,
-        label="Transient checkpoint time inputs",
+    from contextlib import nullcontext
+    from ._second_order import load_trial
+
+    # The motion trial already propagates callback failure to every rank.
+    # Keep its collectives outside the rank-local restoration checks.
+    trial = (load_trial(step, step._force_time(restart_time))
+             if isinstance(step, ImplicitDynamicsStep) else nullcontext())
+    with trial:
+        collective_call(
+            restore_inputs,
+            comm=fields.unwrap(next(iter(state.values()))).function_space.mesh.comm,
+            label="Transient checkpoint time inputs",
+        )
+    step._restart_history = metadata.get("history_selection")
+    # Rebind the ledger once at the loaded endpoint, after history validation.
+    # A run at step zero initializes its monitor from the initial state.
+    step._history_restore_pending = step.completed_steps > 0 and callable(
+        getattr(monitor, "restore", None)
     )
     # Restart never imports a previous output stream. A later solve_result
     # must not attach files that stop at a different accepted station.

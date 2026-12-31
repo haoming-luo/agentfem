@@ -317,6 +317,22 @@ def _write_samples(samples,metadata,array_fields,directory,result,vtk_view):
 __all__ = ["export_accepted_contact_points", "record_contact"]
 
 
+def contact_resultant(result, *, name):
+    """Read one named, complete contact dual in its reported sign convention."""
+    import numpy as np
+
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("Supply a nonempty contact name.")
+    rows = [q for q in result.metadata.get("constraint_duals", ())
+            if q.get("role") == "contact_constraint" and q.get("constraint_name") == name]
+    if len(rows) != 1 or not rows[0].get("complete"):
+        raise ValueError(f"Expected one complete contact constraint named {name!r}.")
+    value = np.asarray(rows[0].get("resultant"), dtype=float)
+    if value.shape not in ((2,), (3,)) or not np.isfinite(value).all():
+        raise ValueError("Expected a finite contact force vector.")
+    return value.copy()
+
+
 def record_contact(result, step, names, *, work_unit, key="contact_resultants"):
     """Record accepted tool forces, moments about the origin and accumulated work."""
     if isinstance(names, str):

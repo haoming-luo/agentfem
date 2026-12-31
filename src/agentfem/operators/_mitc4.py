@@ -29,13 +29,18 @@ def _consistent_sides(mesh):
     return np.all(counts.array[:2*edge_map.size_local] <= 1)
 
 
-def check_space(domain, trial, test, *, allow_warp=False):
+def check_space(domain, trial, test, *, allow_warp=False, q8=False):
     mesh = domain.ufl_cargo()
     if (domain.ufl_cell().cellname != "quadrilateral" or mesh.geometry.dim != 3
             or len(mesh.geometry.dofmaps) != 1
             or domain.ufl_coordinate_element().embedded_superdegree != 1):
         raise ValueError("MITC4 needs quadrilateral surface cells embedded in 3D.")
     for arg in (trial, test):
+        if q8:
+            from ..elements._quad8 import quad8_shell_element
+            if arg.ufl_function_space().ufl_element() != quad8_shell_element():
+                raise ValueError("Q8 requires two nodal serendipity vector fields.")
+            continue
         fields = arg.ufl_function_space().ufl_element().sub_elements
         if len(fields) != 2 or any(
             child.family_name != "P" or child.discontinuous
@@ -66,7 +71,8 @@ def check_space(domain, trial, test, *, allow_warp=False):
         raise ValueError("MITC4 needs consistent element winding across manifold edges.")
     if status == 2 or (status and not allow_warp):
         geometry = "" if allow_warp else "planar, "
-        raise ValueError(f"MITC4 requires {geometry}convex, nondegenerate quadrilaterals.")
+        kind = "Q8" if q8 else "MITC4"
+        raise ValueError(f"{kind} requires {geometry}convex, nondegenerate quadrilaterals.")
     return bool(status)
 
 

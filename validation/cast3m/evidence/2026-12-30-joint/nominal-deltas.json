@@ -1,0 +1,276 @@
+{
+  "commit": "058711e87d9ebfd36219dd77d0fbc8d957dd1d06",
+  "scope": "Direct Mac vs Linux installed-wheel comparison; nominalbase only. All (batch, project, run, quantity, unit) keys, dimensions and frozen reference numbers match. Raw unit labels; unspecified denotes an empty label. Absolute differences per unit, zero-based components; these descriptive maxima are not new acceptance limits.",
+  "quantity_table_sha256": {
+    "mac": "e4555bb6333a19df49759a86e6fb1e016e0a4408e2aab52723b684e08d9079b1",
+    "linux": "e4ccb2b583bc9a6b1abdf8d530fc7971a34837402fac6c5ebd27dd4fc2cc0668"
+  },
+  "units": {
+    "1": {
+      "max_abs_delta": 0.00007673469372093678,
+      "project": "flam3",
+      "quantity": "Q8_wall_factor",
+      "component": 0,
+      "mac": 242897.22319820602,
+      "linux": 242897.2232749407
+    },
+    "kg*m/s^2": {
+      "max_abs_delta": 0.0000010458752512931824,
+      "project": "elas10",
+      "quantity": "reaction_force_resultant",
+      "component": 2,
+      "mac": 3.296881914138794e-7,
+      "linux": -7.16187059879303e-7
+    },
+    "kg*m^2/s^2": {
+      "max_abs_delta": 6.752088665962219e-9,
+      "project": "elas10",
+      "quantity": "natural_load_work",
+      "component": 0,
+      "mac": 132444.7434413806,
+      "linux": 132444.74344137384
+    },
+    "MPa": {
+      "max_abs_delta": 1.4267698134062812e-11,
+      "project": "elas10",
+      "quantity": "A_Szz",
+      "component": 0,
+      "mac": -103.07166970068876,
+      "linux": -103.07166970067449
+    },
+    "N": {
+      "max_abs_delta": 0,
+      "project": "elas14",
+      "quantity": "tip_force_each",
+      "component": 0,
+      "mac": 500,
+      "linux": 500
+    },
+    "m": {
+      "max_abs_delta": 1.3772594176231223e-12,
+      "project": "nafems-le3-ortho",
+      "quantity": "tip_y_signed",
+      "component": 0,
+      "mac": 0.09105077984744997,
+      "linux": 0.09105077984882723
+    },
+    "mm": {
+      "max_abs_delta": 1.6342482922482304e-13,
+      "project": "ortho-coq4",
+      "quantity": "center_1",
+      "component": 0,
+      "mac": 8.755353767502946,
+      "linux": 8.755353767502783
+    },
+    "N/m": {
+      "max_abs_delta": 0,
+      "project": "ortho-vari-coq4",
+      "quantity": "section12",
+      "component": 0,
+      "mac": 1.1641532182693481e-10,
+      "linux": 1.1641532182693481e-10
+    },
+    "N*m": {
+      "max_abs_delta": 0,
+      "project": "ortho-vari-coq4",
+      "quantity": "moment",
+      "component": 0,
+      "mac": 0,
+      "linux": 0
+    },
+    "J": {
+      "max_abs_delta": 1.1368683772161603e-13,
+      "project": "ortho-vari-coq4",
+      "quantity": "energy23",
+      "component": 0,
+      "mac": 1.1368683772161603e-13,
+      "linux": 2.2737367544323206e-13
+    },
+    "Pa": {
+      "max_abs_delta": 0.007673468440771103,
+      "project": "flam3",
+      "quantity": "Q8_wall_pressure",
+      "component": 0,
+      "mac": 24289722.3198206,
+      "linux": 24289722.32749407
+    },
+    "s": {
+      "max_abs_delta": 0,
+      "project": "formation_pasapas_4_solution",
+      "quantity": "first_contact",
+      "component": 0,
+      "mac": 115000,
+      "linux": 115000
+    },
+    "W/m^2": {
+      "max_abs_delta": 7.712515071034431e-10,
+      "project": "formation_pasapas_4_solution_bis",
+      "quantity": "peak_flux",
+      "component": 0,
+      "mac": 37061.09162370499,
+      "linux": 37061.09162370422
+    },
+    "K": {
+      "max_abs_delta": 0,
+      "project": "formation_pasapas_4_solution",
+      "quantity": "contact_jump",
+      "component": 0,
+      "mac": 1.1368683772161603e-13,
+      "linux": 1.1368683772161603e-13
+    },
+    "rad^2/s^2": {
+      "max_abs_delta": 0.002438124269247055,
+      "project": "vibr11-solid",
+      "quantity": "eigenvalues",
+      "component": 5,
+      "mac": 14082489.931673508,
+      "linux": 14082489.934111632
+    },
+    "rad/s": {
+      "max_abs_delta": 3.2485240808455274e-7,
+      "project": "vibr11-solid",
+      "quantity": "angular_frequencies",
+      "component": 5,
+      "mac": 3752.664377701996,
+      "linux": 3752.664378026848
+    },
+    "Hz": {
+      "max_abs_delta": 5.170181793801021e-8,
+      "project": "vibr11-solid",
+      "quantity": "frequencies",
+      "component": 5,
+      "mac": 597.255085476144,
+      "linux": 597.2550855278458
+    },
+    "unspecified": {
+      "max_abs_delta": 6.996395103621955e-11,
+      "project": "vibr11-solid",
+      "quantity": "stiffness_diagonalization_error",
+      "component": 0,
+      "mac": 1.871977635484816e-9,
+      "linux": 1.9419415865210354e-9
+    }
+  },
+  "cases": {
+    "elas10": {
+      "rows": 12,
+      "max_abs_delta": {
+        "1": 8.266179419512676e-17,
+        "kg*m/s^2": 0.0000010458752512931824,
+        "kg*m^2/s^2": 6.752088665962219e-9,
+        "MPa": 1.4267698134062812e-11
+      }
+    },
+    "elas14": {
+      "rows": 2,
+      "max_abs_delta": {
+        "1": 2.4498470092837454e-11,
+        "N": 0
+      }
+    },
+    "nafems-le3": {
+      "rows": 6,
+      "max_abs_delta": {
+        "kg*m^2/s^2": 1.3144069166415306e-12,
+        "N": 0,
+        "m": 6.107614414219142e-13
+      }
+    },
+    "ortho-coq4": {
+      "rows": 7,
+      "max_abs_delta": {
+        "mm": 1.6342482922482304e-13
+      }
+    },
+    "ortho-vari-coq4": {
+      "rows": 7,
+      "max_abs_delta": {
+        "N/m": 0,
+        "N": 0,
+        "N*m": 0,
+        "J": 1.1368683772161603e-13
+      }
+    },
+    "testIC20": {
+      "rows": 7,
+      "max_abs_delta": {
+        "Pa": 0.000006879985064325987,
+        "m": 1.583941023453701e-17
+      }
+    },
+    "flam2": {
+      "rows": 8,
+      "max_abs_delta": {
+        "1": 4.2597037008818006e-11
+      }
+    },
+    "flam3": {
+      "rows": 12,
+      "max_abs_delta": {
+        "1": 0.00007673469372093678,
+        "Pa": 0.007673468440771103
+      }
+    },
+    "formation_pasapas_4_solution": {
+      "rows": 8,
+      "max_abs_delta": {
+        "1": 0,
+        "s": 0,
+        "W/m^2": 7.057678885757923e-10,
+        "m": 0,
+        "K": 0,
+        "Pa": 0.00004214048385620117
+      }
+    },
+    "formation_pasapas_4_solution_bis": {
+      "rows": 8,
+      "max_abs_delta": {
+        "1": 0,
+        "s": 0,
+        "W/m^2": 7.712515071034431e-10,
+        "m": 0,
+        "Pa": 0.0000426173210144043
+      }
+    },
+    "nafems-le3-ortho": {
+      "rows": 6,
+      "max_abs_delta": {
+        "kg*m^2/s^2": 4.120467855805998e-12,
+        "N": 0,
+        "m": 1.3772594176231223e-12
+      }
+    },
+    "vibr11-solid": {
+      "rows": 18,
+      "max_abs_delta": {
+        "1": 0,
+        "rad^2/s^2": 0.002438124269247055,
+        "rad/s": 3.2485240808455274e-7,
+        "Hz": 5.170181793801021e-8,
+        "unspecified": 6.996395103621955e-11
+      }
+    },
+    "vibr11": {
+      "rows": 18,
+      "max_abs_delta": {
+        "1": 0,
+        "rad^2/s^2": 0.000053685158491134644,
+        "rad/s": 7.777998689562082e-9,
+        "Hz": 1.2378222891129553e-9,
+        "unspecified": 7.55282988929018e-13
+      }
+    },
+    "vibr14_3d": {
+      "rows": 22,
+      "max_abs_delta": {
+        "1": 0,
+        "rad^2/s^2": 0.000008546281605958939,
+        "rad/s": 2.524984665797092e-9,
+        "Hz": 4.0188297134591267e-10,
+        "unspecified": 2.4317299476134258e-12
+      }
+    }
+  },
+  "rows": 141,
+  "scalars": 217
+}

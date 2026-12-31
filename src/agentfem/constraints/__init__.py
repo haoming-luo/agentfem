@@ -593,6 +593,10 @@ class TimeDependentDirichlet:
     location: object | None = None
 
     @property
+    def _time_binding(self):
+        return self.amplitude, self.constant
+
+    @property
     def time_effects(self) -> tuple[str, ...]:
         """A fixed DOF set with changing values modifies lifting and the RHS."""
 
@@ -982,9 +986,17 @@ def fixed(
 
     For scalar fields, ``components=None`` creates one scalar Dirichlet
     condition. For vector fields, ``components=None`` fixes every component.
-    Provide one or more component indices when only selected dofs should be
-    constrained.
+    Select individual components by index or axis name (x, y, z).
     """
+
+    return _fixed(target, location=location, on=on, value=value, components=components, name=name)
+
+
+def _fixed(
+    target, *, location, on, value, components, name, default_name=None, existing=(), dynamic=False,
+    profile=None,
+):
+    """Resolve component aliases once for both the support DOFs and their reaction names."""
 
     selected_location = _select_location(location=location, on=on)
     if selected_location is None:
@@ -993,33 +1005,42 @@ def fixed(
         )
     if getattr(target, "kind", None) == "shell":
         raise ValueError("Clamp the shell or fix shell.displacement and shell.rotation separately.")
-    label = name or f"fixed_{getattr(selected_location, 'name', 'location')}"
-    if components is None:
-        components = _all_components_or_none(target)
-
-    if components is None:
-        return ConstraintSet(
-            dirichlet=[
-                scalar_dirichlet(
-                    target, location=selected_location, value=value, name=label
-                ),
-            ]
-        )
-
-    component_ids = _component_ids(components, target=target)
-    component_values = _component_values(value, len(component_ids))
-    return ConstraintSet(
-        dirichlet=[
-            component_dirichlet(
-                target,
-                component,
-                location=selected_location,
-                value=component_value,
-                name=f"{label}_component_{component}",
-            )
-            for component, component_value in zip(component_ids, component_values)
-        ]
+    if profile is not None and (
+        not callable(profile) or not isinstance(components, (Integral, str)) or isinstance(components, bool)
+    ):
+        raise ValueError("A spatial profile requires a callable and one vector component.")
+    ids = (
+        _all_components_or_none(target) if components is None
+        else _component_ids(components, target=target)
     )
+    if not name:
+        prefix = "time_dependent_fixed" if dynamic else "fixed"
+        base = default_name or f"{prefix}_{getattr(selected_location, 'name', 'location')}"
+        used = {item.name for item in dirichlet_constraints(existing)}
+        suffixes = ("",) if ids is None else tuple(f"_component_{i}" for i in ids)
+        name, index = base, 1
+        while any(name + suffix in used for suffix in suffixes):
+            index += 1
+            name = f"{base}_{index}"
+
+    if profile is not None:
+        label = f"{name}_component_{ids[0]}"
+        data, bc = boundary.component_profile(_space(target), ids[0], selected_location, profile)
+        items = [DirichletConstraint(bc, data, label, selected_location)]
+    elif ids is None:
+        build = time_dependent_scalar_dirichlet if dynamic else scalar_dirichlet
+        items = [build(target, location=selected_location, value=value, name=name)]
+    else:
+        build = time_dependent_component_dirichlet if dynamic else component_dirichlet
+        values = (value,) * len(ids) if dynamic else _component_values(value, len(ids))
+        items = [
+            build(target, i, location=selected_location, value=v, name=f"{name}_component_{i}")
+            for i, v in zip(ids, values)
+        ]
+    # Preserve the single time-dependent constraint's update(time) interface.
+    if dynamic and len(items) == 1:
+        return items[0]
+    return ConstraintSet(dirichlet=items)
 
 
 def hold_current(target, *, on, components=None, name="hold_current"):

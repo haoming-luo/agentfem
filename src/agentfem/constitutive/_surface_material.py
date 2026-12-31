@@ -47,8 +47,9 @@ class SurfaceSectionResponse:
 @lru_cache(maxsize=32)
 def _section_rule(layers, thickness, offset):
     """Geometry of the thickness quadrature only; no material or trial state."""
-    nodes, weights = np.polynomial.legendre.leggauss(layers)
-    z, weights = offset+thickness*.5*nodes, thickness*.5*weights
+    from ..elements import thickness_quadrature
+    z, weights = thickness_quadrature(thickness, layers=layers, rule="gauss_legendre")
+    z = offset + z
     eye = np.eye(6)
     bases = np.stack([np.column_stack((eye, position*eye)) for position in z])
     for array in (z, weights, bases):

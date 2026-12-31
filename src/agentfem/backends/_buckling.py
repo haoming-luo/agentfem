@@ -12,7 +12,7 @@ from ._modal import _free_dof_layout, _run_rank_local_phase
 
 
 def solve_buckling(
-    stiffness, geometric, target, bcs, *, modes, tolerance, maximum_iterations
+    stiffness, geometric, target, bcs, *, modes, tolerance, maximum_iterations, target_factor=0.
 ):
     """Solve A phi = lambda B phi with B=-KG, possibly indefinite.
 
@@ -30,7 +30,8 @@ def solve_buckling(
         local, glob, _ = _free_dof_layout(V, bcs)
         eigenpairs, converged = critical_modes(
             stiffness.assemble_matrix(bcs=None), geometric.assemble_matrix(bcs=None), local,
-            modes=modes, tolerance=tolerance, maximum_iterations=maximum_iterations)
+            modes=modes, tolerance=tolerance, maximum_iterations=maximum_iterations,
+            target_factor=target_factor)
         pairs = []
         for i, (factor, values, error) in enumerate(eigenpairs, 1):
             mode = fem.Function(V, name=f"Buckling_mode_{i}")
@@ -41,7 +42,7 @@ def solve_buckling(
             "problem_type": "GNHEP", "backend": "scipy.sparse.linalg.eigs",
             "free_dofs": len(local), "converged_eigenpairs": converged,
             "normalization": "maximum_absolute_nodal_component_one",
-            "search": "largest_real_reciprocal",
+            "search": "nearest_target_positive_real" if target_factor else "largest_real_reciprocal",
         }
     from petsc4py import PETSc
     SLEPc = require("slepc4py.SLEPc", extra="modal", capability="linear buckling")
@@ -74,7 +75,7 @@ def solve_buckling(
         eps.setProblemType(SLEPc.EPS.ProblemType.GNHEP)
         eps.setType(SLEPc.EPS.Type.KRYLOVSCHUR)
         eps.setDimensions(min(count - 1, max(2 * modes + 8, 12)))
-        eps.setTarget(0.0)
+        eps.setTarget(target_factor)
         eps.setWhichEigenpairs(SLEPc.EPS.Which.TARGET_MAGNITUDE)
         eps.getST().setType(SLEPc.ST.Type.SINVERT)
         ksp = eps.getST().getKSP()
@@ -128,7 +129,7 @@ def solve_buckling(
             shape.x.array[:] /= norm
             shape.x.scatter_forward()
             candidates.append((lam, shape, residual))
-        candidates.sort(key=lambda item: item[0])
+        candidates.sort(key=lambda item: abs(item[0] - target_factor))
         if len(candidates) < modes:
             raise RuntimeError(
                 f"AFM-BUCKLING-004: accepted {len(candidates)} positive real modes; requested {modes}. Check compression, supports and search size."
@@ -139,7 +140,7 @@ def solve_buckling(
             "converged_eigenpairs": eps.getConverged(),
             "reason": int(eps.getConvergedReason()),
             "normalization": "maximum_absolute_nodal_component_one",
-            "search": "nearest_zero_positive_real",
+            "search": "nearest_target_positive_real" if target_factor else "nearest_zero_positive_real",
         }
     finally:
         for resource in reversed(resources):

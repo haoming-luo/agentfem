@@ -1,0 +1,933 @@
+{
+  "scope": "Boundary membership, extreme vertices and assembled Q1 loads; no displacement solve.",
+  "baseline": {
+    "commit": "770b8c457cbd8228fc0ee7cd33d50167d63396ad",
+    "wheel_sha256": "83587dfddc9bd87113cf6fb0a50de531358779beffb9ae34337f6b623a9f8247"
+  },
+  "candidate": {
+    "commit": "2cee781968042cb423a783699cd24118be466ceb",
+    "wheel_sha256": "efb42239240cc458e97046d9c926a3c039440f44652d65b6fab3886dc31a1b64"
+  },
+  "platform": {
+    "host": "macOS arm64, local MPI",
+    "python": "3.11.15",
+    "dolfinx": "0.11.0",
+    "dolfinx_mpc": "0.11.0",
+    "PETSc": [
+      3,
+      25,
+      3
+    ],
+    "mpi": "MPICH Version:      5.0.1"
+  },
+  "ranks": [
+    1,
+    2,
+    4
+  ],
+  "classifications_identical_across_ranks": true,
+  "probe_sha256": "cc26b79600076b972c1a870bcda3c644af1319e404e37e8c57ff871605d1eacf",
+  "groups": {
+    "baseline": {
+      "aspect_limit": {
+        "total": 2,
+        "counts": {
+          "over": 2
+        },
+        "not_ok": {
+          "d2-long-thin": "over",
+          "d3-long-thin": "over"
+        }
+      },
+      "required": {
+        "total": 64,
+        "counts": {
+          "ok": 43,
+          "over": 13,
+          "rejected": 8
+        },
+        "not_ok": {
+          "d2-x-plus": "over",
+          "d2-x-minus": "over",
+          "d2-x-partial": "over",
+          "d2-outside-default": "over",
+          "d2-x-shift-left-y-min": "rejected",
+          "d2-x-shift-left-1-max": "rejected",
+          "d2-y-plus": "over",
+          "d2-y-shift-left-y-min": "rejected",
+          "d2-y-shift-left-1-max": "rejected",
+          "d2-all-shift": "over",
+          "d2-jitter": "over",
+          "d3-x-plus": "over",
+          "d3-x-minus": "over",
+          "d3-x-partial": "over",
+          "d3-outside-default": "over",
+          "d3-x-shift-left-y-min": "rejected",
+          "d3-x-shift-left-1-max": "rejected",
+          "d3-y-plus": "over",
+          "d3-y-shift-left-y-min": "rejected",
+          "d3-y-shift-left-1-max": "rejected",
+          "d3-jitter": "over"
+        }
+      },
+      "resolution_limit": {
+        "total": 2,
+        "counts": {
+          "over": 2
+        },
+        "not_ok": {
+          "d2-sub-floor": "over",
+          "d3-sub-floor": "over"
+        }
+      },
+      "roundoff": {
+        "total": 4,
+        "counts": {
+          "over": 3,
+          "under": 1
+        },
+        "not_ok": {
+          "d2-ulp": "over",
+          "d2-all-shift-ulp": "over",
+          "d3-ulp": "over",
+          "d3-all-shift-ulp": "under"
+        }
+      },
+      "scale_policy": {
+        "total": 2,
+        "counts": {
+          "ok": 2
+        },
+        "not_ok": {}
+      }
+    },
+    "candidate": {
+      "aspect_limit": {
+        "total": 2,
+        "counts": {
+          "ok": 2
+        },
+        "not_ok": {}
+      },
+      "required": {
+        "total": 64,
+        "counts": {
+          "ok": 64
+        },
+        "not_ok": {}
+      },
+      "resolution_limit": {
+        "total": 2,
+        "counts": {
+          "ok": 2
+        },
+        "not_ok": {}
+      },
+      "roundoff": {
+        "total": 4,
+        "counts": {
+          "ok": 4
+        },
+        "not_ok": {}
+      },
+      "scale_policy": {
+        "total": 2,
+        "counts": {
+          "under": 2
+        },
+        "not_ok": {
+          "d2-axis-or-model": "under",
+          "d3-axis-or-model": "under"
+        }
+      }
+    }
+  },
+  "status_order": [
+    "baseline",
+    "candidate"
+  ],
+  "statuses": {
+    "d2-origin": [
+      "ok",
+      "ok"
+    ],
+    "d2-default-near": [
+      "ok",
+      "ok"
+    ],
+    "d2-explicit-zero-near": [
+      "ok",
+      "ok"
+    ],
+    "d2-explicit-wide": [
+      "ok",
+      "ok"
+    ],
+    "d2-explicit-partial": [
+      "ok",
+      "ok"
+    ],
+    "d2-origin-left-y-min": [
+      "ok",
+      "ok"
+    ],
+    "d2-origin-left-1-max": [
+      "ok",
+      "ok"
+    ],
+    "d2-origin-left-x-min": [
+      "ok",
+      "ok"
+    ],
+    "d2-x-plus": [
+      "over",
+      "ok"
+    ],
+    "d2-x-minus": [
+      "over",
+      "ok"
+    ],
+    "d2-x-partial": [
+      "over",
+      "ok"
+    ],
+    "d2-explicit-exact": [
+      "ok",
+      "ok"
+    ],
+    "d2-explicit-tight": [
+      "ok",
+      "ok"
+    ],
+    "d2-explicit-offset": [
+      "ok",
+      "ok"
+    ],
+    "d2-outside-default": [
+      "over",
+      "ok"
+    ],
+    "d2-x-shift-left-y-min": [
+      "rejected",
+      "ok"
+    ],
+    "d2-x-shift-left-1-max": [
+      "rejected",
+      "ok"
+    ],
+    "d2-x-shift-left-x-min": [
+      "ok",
+      "ok"
+    ],
+    "d2-y-plus": [
+      "over",
+      "ok"
+    ],
+    "d2-ulp": [
+      "over",
+      "ok"
+    ],
+    "d2-ulp-zero": [
+      "ok",
+      "ok"
+    ],
+    "d2-ulp-explicit": [
+      "ok",
+      "ok"
+    ],
+    "d2-y-shift-left-y-min": [
+      "rejected",
+      "ok"
+    ],
+    "d2-y-shift-left-1-max": [
+      "rejected",
+      "ok"
+    ],
+    "d2-y-shift-left-x-min": [
+      "ok",
+      "ok"
+    ],
+    "d2-all-shift": [
+      "over",
+      "ok"
+    ],
+    "d2-all-shift-ulp": [
+      "over",
+      "ok"
+    ],
+    "d2-all-shift-ulp-bound": [
+      "ok",
+      "ok"
+    ],
+    "d2-all-shift-ulp-zero": [
+      "ok",
+      "ok"
+    ],
+    "d2-global-scale": [
+      "ok",
+      "ok"
+    ],
+    "d2-axis-or-model": [
+      "ok",
+      "under"
+    ],
+    "d2-global-zero": [
+      "ok",
+      "ok"
+    ],
+    "d2-long-thin": [
+      "over",
+      "ok"
+    ],
+    "d2-sub-floor": [
+      "over",
+      "ok"
+    ],
+    "d2-jitter": [
+      "over",
+      "ok"
+    ],
+    "d2-jitter-partial": [
+      "ok",
+      "ok"
+    ],
+    "d2-jitter-zero": [
+      "ok",
+      "ok"
+    ],
+    "d3-origin": [
+      "ok",
+      "ok"
+    ],
+    "d3-default-near": [
+      "ok",
+      "ok"
+    ],
+    "d3-explicit-zero-near": [
+      "ok",
+      "ok"
+    ],
+    "d3-explicit-wide": [
+      "ok",
+      "ok"
+    ],
+    "d3-explicit-partial": [
+      "ok",
+      "ok"
+    ],
+    "d3-origin-left-y-min": [
+      "ok",
+      "ok"
+    ],
+    "d3-origin-left-1-max": [
+      "ok",
+      "ok"
+    ],
+    "d3-origin-left-x-min": [
+      "ok",
+      "ok"
+    ],
+    "d3-x-plus": [
+      "over",
+      "ok"
+    ],
+    "d3-x-minus": [
+      "over",
+      "ok"
+    ],
+    "d3-x-partial": [
+      "over",
+      "ok"
+    ],
+    "d3-explicit-exact": [
+      "ok",
+      "ok"
+    ],
+    "d3-explicit-tight": [
+      "ok",
+      "ok"
+    ],
+    "d3-explicit-offset": [
+      "ok",
+      "ok"
+    ],
+    "d3-outside-default": [
+      "over",
+      "ok"
+    ],
+    "d3-x-shift-left-y-min": [
+      "rejected",
+      "ok"
+    ],
+    "d3-x-shift-left-1-max": [
+      "rejected",
+      "ok"
+    ],
+    "d3-x-shift-left-x-min": [
+      "ok",
+      "ok"
+    ],
+    "d3-y-plus": [
+      "over",
+      "ok"
+    ],
+    "d3-ulp": [
+      "over",
+      "ok"
+    ],
+    "d3-ulp-zero": [
+      "ok",
+      "ok"
+    ],
+    "d3-ulp-explicit": [
+      "ok",
+      "ok"
+    ],
+    "d3-y-shift-left-y-min": [
+      "rejected",
+      "ok"
+    ],
+    "d3-y-shift-left-1-max": [
+      "rejected",
+      "ok"
+    ],
+    "d3-y-shift-left-x-min": [
+      "ok",
+      "ok"
+    ],
+    "d3-all-shift": [
+      "ok",
+      "ok"
+    ],
+    "d3-all-shift-ulp": [
+      "under",
+      "ok"
+    ],
+    "d3-all-shift-ulp-bound": [
+      "ok",
+      "ok"
+    ],
+    "d3-all-shift-ulp-zero": [
+      "ok",
+      "ok"
+    ],
+    "d3-global-scale": [
+      "ok",
+      "ok"
+    ],
+    "d3-axis-or-model": [
+      "ok",
+      "under"
+    ],
+    "d3-global-zero": [
+      "ok",
+      "ok"
+    ],
+    "d3-long-thin": [
+      "over",
+      "ok"
+    ],
+    "d3-sub-floor": [
+      "over",
+      "ok"
+    ],
+    "d3-jitter": [
+      "over",
+      "ok"
+    ],
+    "d3-jitter-partial": [
+      "ok",
+      "ok"
+    ],
+    "d3-jitter-zero": [
+      "ok",
+      "ok"
+    ]
+  },
+  "facets_order": [
+    "intended",
+    "baseline",
+    "candidate"
+  ],
+  "owned_exterior_facets": {
+    "d2-origin": [
+      4,
+      4,
+      4
+    ],
+    "d2-default-near": [
+      4,
+      4,
+      4
+    ],
+    "d2-explicit-zero-near": [
+      0,
+      0,
+      0
+    ],
+    "d2-explicit-wide": [
+      12,
+      12,
+      12
+    ],
+    "d2-explicit-partial": [
+      6,
+      6,
+      6
+    ],
+    "d2-x-plus": [
+      4,
+      12,
+      4
+    ],
+    "d2-x-minus": [
+      4,
+      12,
+      4
+    ],
+    "d2-x-partial": [
+      4,
+      6,
+      4
+    ],
+    "d2-explicit-exact": [
+      4,
+      4,
+      4
+    ],
+    "d2-explicit-tight": [
+      0,
+      0,
+      0
+    ],
+    "d2-explicit-offset": [
+      4,
+      4,
+      4
+    ],
+    "d2-outside-default": [
+      0,
+      12,
+      0
+    ],
+    "d2-y-plus": [
+      4,
+      12,
+      4
+    ],
+    "d2-ulp": [
+      4,
+      12,
+      4
+    ],
+    "d2-ulp-zero": [
+      0,
+      0,
+      0
+    ],
+    "d2-ulp-explicit": [
+      4,
+      4,
+      4
+    ],
+    "d2-all-shift": [
+      4,
+      12,
+      4
+    ],
+    "d2-all-shift-ulp": [
+      4,
+      12,
+      4
+    ],
+    "d2-all-shift-ulp-bound": [
+      4,
+      4,
+      4
+    ],
+    "d2-all-shift-ulp-zero": [
+      0,
+      0,
+      0
+    ],
+    "d2-global-scale": [
+      4,
+      4,
+      4
+    ],
+    "d2-axis-or-model": [
+      4,
+      4,
+      0
+    ],
+    "d2-global-zero": [
+      0,
+      0,
+      0
+    ],
+    "d2-long-thin": [
+      4,
+      12,
+      4
+    ],
+    "d2-sub-floor": [
+      4,
+      12,
+      4
+    ],
+    "d2-jitter": [
+      4,
+      12,
+      4
+    ],
+    "d2-jitter-partial": [
+      2,
+      2,
+      2
+    ],
+    "d2-jitter-zero": [
+      0,
+      0,
+      0
+    ],
+    "d3-origin": [
+      8,
+      8,
+      8
+    ],
+    "d3-default-near": [
+      8,
+      8,
+      8
+    ],
+    "d3-explicit-zero-near": [
+      0,
+      0,
+      0
+    ],
+    "d3-explicit-wide": [
+      40,
+      40,
+      40
+    ],
+    "d3-explicit-partial": [
+      20,
+      20,
+      20
+    ],
+    "d3-x-plus": [
+      8,
+      40,
+      8
+    ],
+    "d3-x-minus": [
+      8,
+      40,
+      8
+    ],
+    "d3-x-partial": [
+      8,
+      20,
+      8
+    ],
+    "d3-explicit-exact": [
+      8,
+      8,
+      8
+    ],
+    "d3-explicit-tight": [
+      0,
+      0,
+      0
+    ],
+    "d3-explicit-offset": [
+      8,
+      8,
+      8
+    ],
+    "d3-outside-default": [
+      0,
+      40,
+      0
+    ],
+    "d3-y-plus": [
+      8,
+      40,
+      8
+    ],
+    "d3-ulp": [
+      8,
+      40,
+      8
+    ],
+    "d3-ulp-zero": [
+      0,
+      0,
+      0
+    ],
+    "d3-ulp-explicit": [
+      8,
+      8,
+      8
+    ],
+    "d3-all-shift": [
+      8,
+      8,
+      8
+    ],
+    "d3-all-shift-ulp": [
+      8,
+      0,
+      8
+    ],
+    "d3-all-shift-ulp-bound": [
+      8,
+      8,
+      8
+    ],
+    "d3-all-shift-ulp-zero": [
+      0,
+      0,
+      0
+    ],
+    "d3-global-scale": [
+      8,
+      8,
+      8
+    ],
+    "d3-axis-or-model": [
+      8,
+      8,
+      0
+    ],
+    "d3-global-zero": [
+      0,
+      0,
+      0
+    ],
+    "d3-long-thin": [
+      8,
+      40,
+      8
+    ],
+    "d3-sub-floor": [
+      8,
+      40,
+      8
+    ],
+    "d3-jitter": [
+      8,
+      40,
+      8
+    ],
+    "d3-jitter-partial": [
+      3,
+      3,
+      3
+    ],
+    "d3-jitter-zero": [
+      0,
+      0,
+      0
+    ]
+  },
+  "geometry": "4 by 2 quadrilaterals, 2 mm by 5 um; 4 by 2 by 2 hexahedra, 1 mm deep. X shifts +/- 1e7 m, partial +4e6 m.",
+  "loads": "Serial [baseline, candidate], each [traction Y, pressure Y, loaded nodes], N per m in 2D, N in 3D. 1 MPa downward or inward. Sum of assembled owned entries.",
+  "loads_y": {
+    "d2-origin": [
+      [
+        -1999.9999999999993,
+        1999.9999999999993,
+        5
+      ],
+      [
+        -1999.9999999999993,
+        1999.9999999999993,
+        5
+      ]
+    ],
+    "d2-explicit-wide": [
+      [
+        -4009.999999999999,
+        -1.4210854715202004e-13,
+        12
+      ],
+      [
+        -4009.999999999999,
+        -1.4210854715202004e-13,
+        12
+      ]
+    ],
+    "d2-x-plus": [
+      [
+        -4010.000655651092,
+        -2.8421709430404007e-13,
+        12
+      ],
+      [
+        -2000.0003278255458,
+        2000.0003278255458,
+        5
+      ]
+    ],
+    "d2-x-minus": [
+      [
+        -4010.000655651092,
+        -2.8421709430404007e-13,
+        12
+      ],
+      [
+        -2000.0003278255458,
+        2000.0003278255458,
+        5
+      ]
+    ],
+    "d2-x-partial": [
+      [
+        -2004.9998621642585,
+        1999.9998621642585,
+        7
+      ],
+      [
+        -1999.9998621642585,
+        1999.9998621642585,
+        5
+      ]
+    ],
+    "d2-explicit-exact": [
+      [
+        -2000.0003278255458,
+        2000.0003278255458,
+        5
+      ],
+      [
+        -2000.0003278255458,
+        2000.0003278255458,
+        5
+      ]
+    ],
+    "d2-explicit-offset": [
+      [
+        -2000.0003278255458,
+        2000.0003278255458,
+        5
+      ],
+      [
+        -2000.0003278255458,
+        2000.0003278255458,
+        5
+      ]
+    ],
+    "d2-global-scale": [
+      [
+        -1999999999999.9995,
+        1999999999999.9995,
+        5
+      ],
+      [
+        -1999999999999.9995,
+        1999999999999.9995,
+        5
+      ]
+    ],
+    "d3-origin": [
+      [
+        -2.0,
+        1.9999999999999991,
+        15
+      ],
+      [
+        -2.0,
+        1.9999999999999991,
+        15
+      ]
+    ],
+    "d3-explicit-wide": [
+      [
+        -4.03,
+        -1.0894063429134349e-15,
+        42
+      ],
+      [
+        -4.03,
+        -1.0894063429134349e-15,
+        42
+      ]
+    ],
+    "d3-x-plus": [
+      [
+        -4.03000294850409,
+        -5.209183818417895e-06,
+        42
+      ],
+      [
+        -1.9999975477228609,
+        1.9999977322750546,
+        15
+      ]
+    ],
+    "d3-x-minus": [
+      [
+        -4.029999088051163,
+        5.408040990903529e-06,
+        42
+      ],
+      [
+        -2.00000401900299,
+        2.000003249687077,
+        15
+      ]
+    ],
+    "d3-x-partial": [
+      [
+        -2.0149987182782287,
+        1.9999991905975387,
+        27
+      ],
+      [
+        -1.9999987167085118,
+        1.9999986071747886,
+        15
+      ]
+    ],
+    "d3-explicit-exact": [
+      [
+        -2.00000401900299,
+        2.000003249687077,
+        15
+      ],
+      [
+        -2.00000401900299,
+        2.000003249687077,
+        15
+      ]
+    ],
+    "d3-explicit-offset": [
+      [
+        -2.00000401900299,
+        2.000003249687077,
+        15
+      ],
+      [
+        -2.00000401900299,
+        2.000003249687077,
+        15
+      ]
+    ],
+    "d3-global-scale": [
+      [
+        -1.9999999999999992e+18,
+        1.9999999999999987e+18,
+        15
+      ],
+      [
+        -1.9999999999999992e+18,
+        1.9999999999999987e+18,
+        15
+      ]
+    ]
+  },
+  "max_normalized_candidate_force_error": 1.8455884193338512e-06,
+  "force_error": "Max component error divided by pressure times represented bottom measure; limit 5e-6 for large origins, 1e-10 otherwise.",
+  "diagnostic": "Scale-policy cases are not required: target Y=1e-7 m is not on Y=0. With X span 2e6 and Y span 5e3, the new Y-only default correctly excludes that offset under the narrower policy; use explicit tolerance to include it."
+}

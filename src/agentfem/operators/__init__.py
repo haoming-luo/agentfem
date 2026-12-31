@@ -7,12 +7,23 @@ This package gives users K/M/C/F language while keeping weak forms available in
 ``agentfem.forms`` and low-level assembly in ``agentfem.assembly``.
 """
 
-from .geometric import geometric_stiffness
-from .beam import timoshenko_beam_operator
-from .plate import reissner_mindlin_plate_operator
-from ._linear_shell import linear_shell_operator
+from .geometric import geometric_stiffness, shell_geometric_stiffness
+from ._nodal_block import scalar_nodal_block
+from .planar_beam import PlanarBeam
+from .beam import (axial_member_operator, timoshenko_beam_operator, timoshenko_mass_operator,
+                   euler_bernoulli_beam_operator, euler_bernoulli_mass_operator,
+                   beam_geometric_stiffness)
+from .plate import reissner_mindlin_plate_operator, plate_mass_operator
+from .pipe import PlanarPipe, planar_frame_operator, planar_frame_load
+from ._linear_shell import (dkt_curvature, dkt_pressure, laminated_shell_operator,
+                            shell_drilling_operator, shell_pressure,
+                            linear_shell_operator, linear_shell_mass_operator)
+from ._solid_shell import solid_shell_stiffness
+from ._elastic_joint import elastic_joint
+from .line_shell import line_shell_operator, line_shell_load
 from ._plastic_shell import plastic_shell
 from . import elasticity
+from ._plane_projection import projected_dilatation
 from .core import (
     LumpedMassOperator,
     NonlinearOperatorContribution,
@@ -57,6 +68,7 @@ from .core import (
     xtmx,
     xtmy,
 )
+from ._director import director_shell
 from .dispatch import stiffness
 from .cell_gradient import CellGradientEnergyOperator, cell_gradient_energy
 from .cell_transfer import (
@@ -79,7 +91,9 @@ from .fiber_bending import (
 )
 from .elasticity import (
     elastic_stiffness,
+    mixed_elastic_stiffness,
     internal_force_vector,
+    stress_work_vector,
     stiffness_operator,
     thermal_expansion_vector,
     eigenstrain_vector,
@@ -111,15 +125,38 @@ from .transport import (
     transient_transport_forms,
 )
 from .thermoelastic import thermoelastic_heat_source
+from .thermal import ThermalShell, heat_power, nodal_heat_source, orthotropic_conduction
+from .poroelastic import Biot
 
 assemble_lumped_mass = lumped_mass
 assemble_lumped_operator = lumped_operator
 
 __all__ = [
+    "scalar_nodal_block",
+    "elastic_joint",
+    "solid_shell_stiffness",
     "linear_shell_operator",
+    "linear_shell_mass_operator",
+    "laminated_shell_operator",
+    "dkt_pressure",
+    "shell_pressure",
+    "shell_drilling_operator",
+    "dkt_curvature",
+    "line_shell_operator", "line_shell_load",
     "reissner_mindlin_plate_operator",
+    "plate_mass_operator",
+    "axial_member_operator",
     "timoshenko_beam_operator",
+    "timoshenko_mass_operator",
+    "euler_bernoulli_beam_operator",
+    "euler_bernoulli_mass_operator",
+    "beam_geometric_stiffness",
+    "PlanarBeam",
+    "PlanarPipe",
+    "planar_frame_operator",
+    "planar_frame_load",
     "geometric_stiffness",
+    "shell_geometric_stiffness",
     "LumpedMassOperator",
     "CellGradientEnergyOperator",
     "CellAverageGradientOperator",
@@ -162,6 +199,8 @@ __all__ = [
     "diffusion_operator",
     "direct_harmonic_system",
     "elastic_stiffness",
+    "mixed_elastic_stiffness",
+    "projected_dilatation",
     "elasticity",
     "force_vector",
     "fiber_direction_bending",
@@ -175,6 +214,7 @@ __all__ = [
     "heat_source_vector",
     "inertial_force_vector",
     "internal_force_vector",
+    "stress_work_vector",
     "incompressibility_operator",
     "intrinsic_time_scale",
     "linear_system",
@@ -182,6 +222,7 @@ __all__ = [
     "second_order_system",
     "linearize",
     "plastic_shell",
+    "director_shell",
     "load_vector",
     "lumped_mass",
     "lumped_operator",
@@ -205,6 +246,11 @@ __all__ = [
     "split_laplacian_operator",
     "thermal_expansion_vector",
     "thermoelastic_heat_source",
+    "ThermalShell",
+    "Biot",
+    "heat_power",
+    "nodal_heat_source",
+    "orthotropic_conduction",
     "eigenstrain_vector",
     "viscous_flow_operator",
     "quadratic_form",

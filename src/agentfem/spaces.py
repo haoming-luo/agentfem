@@ -10,6 +10,71 @@ import basix.ufl
 import ufl
 from dolfinx import fem
 
+__all__ = [
+    "InputNodeMap", "locate_input_nodes",
+    "triangular_shell_space", "lagrange_space", "scalar_space",
+    "vector_lagrange_space", "vector_space", "velocity_pressure_space",
+    "independent_subspace", "displacement_pressure_space",
+    "test_function", "trial_function", "named_function",
+]
+
+
+class InputNodeMap:
+    """Bind original P1/Q1 node identities once and read matching live fields.
+
+    Use input indices as in locate_input_nodes, not external node labels.
+    Order and repetitions are preserved; coincident nodes are not merged.
+    One map serves displacement, velocity and acceleration on the same space.
+    Serial only. Rebind after changing the mesh or space.
+    """
+
+    def __init__(self, space, input_node_indices):
+        if (not isinstance(space, fem.FunctionSpace) or space.component()
+                or space.ufl_element().is_mixed or space.dofmap.bs != space.dofmap.index_map_bs):
+            raise ValueError("Bind a full scalar or blocked nodal space, not a subspace or mixed space.")
+        self._space = space
+        self._blocks = locate_input_nodes(space, input_node_indices)
+
+    @property
+    def blocks(self):
+        """Read-only local DOF block indices for element and boundary operators."""
+        # A view also isolates changes to the caller's array shape and dtype.
+        return self._blocks.view()
+
+    def values(self, field):
+        """Copy a live field or lumped mass diagonal in (nodes, components) order.
+
+        A scalar has one column. A vector mass has one entry per component,
+        not one physical mass per component to be added together.
+        """
+        import numpy as np
+        from .fields import unwrap
+
+        function = unwrap(field)
+        if getattr(function, "function_space", None) is not self._space:
+            raise ValueError("Expected a live field or mass in the bound nodal space.")
+        dofs = self._space.dofmap
+        width = dofs.index_map_bs
+        values = function.x.array if isinstance(function, fem.Function) else getattr(function, "mass", None)
+        if (not isinstance(values, np.ndarray) or np.ma.isMaskedArray(values)
+                or values.dtype.kind not in "fci" or values.shape != (dofs.index_map.size_local*width,)):
+            raise ValueError("Expected one unmasked scalar per local degree of freedom.")
+        return values.reshape(-1, width)[self._blocks]
+
+    def constrained(self, *supports):
+        """Mark prescribed components in the same order as values(), not MPC slaves."""
+        import numpy as np
+        from .kernel.dofs import owned_dirichlet_dofs
+
+        bcs = [getattr(item, "bc", item) for item in supports]
+        if any(not isinstance(bc, fem.DirichletBC)
+               or not self._space._cpp_object.contains(bc.function_space) for bc in bcs):
+            raise ValueError("Use Dirichlet supports from the bound nodal space.")
+        dofs = self._space.dofmap
+        mask = np.zeros(dofs.index_map.size_local * dofs.index_map_bs, dtype=bool)
+        mask[owned_dirichlet_dofs(bcs)] = True
+        return mask.reshape(-1, dofs.index_map_bs)[self._blocks]
+
 
 def locate_input_nodes(space, input_node_indices):
     """Map original mesh input indices to scalar/block P1/Q1 DOFs, in order.
@@ -29,6 +94,20 @@ def locate_input_nodes(space, input_node_indices):
     requested = np.asarray(input_node_indices)
     if requested.ndim != 1 or requested.dtype.kind not in 'iu':
         raise ValueError("Input-node indices must be an integer vector")
+    low = _owned_vertex_ids(space)
+    order = np.argsort(low)
+    positions = np.searchsorted(low[order], requested)
+    if np.any(positions >= low.size) or not np.array_equal(low[order[positions]], requested):
+        raise ValueError("Requested input node is absent from this function space")
+    selected = np.ascontiguousarray(order[positions], dtype=np.int32)
+    return np.frombuffer(selected.tobytes(), dtype=selected.dtype)
+
+
+def _owned_vertex_ids(space):
+    """Map owned P1/Q1 blocks to mesh input IDs without matching coordinates."""
+    import numpy as np
+
+    domain = space.mesh
     element = space.element.basix_element
     maps = getattr(domain.geometry, 'cmaps', None)
     if maps is not None and len(maps) != 1:
@@ -42,22 +121,17 @@ def locate_input_nodes(space, input_node_indices):
             or any(len(dofs) != 1 for dofs in (*geometric, *field))
             or element.dim != len(vertices)):
         raise NotImplementedError("Input-node lookup requires continuous nodal P1/Q1 and degree-one geometry")
-    count = domain.topology.index_map(domain.topology.dim).size_local
-    gmap = np.asarray(domain.geometry.dofmaps[0])[:count, np.array(geometric)[:, 0]]
-    dofs = np.asarray(space.dofmap.list)[:count, np.array(field)[:, 0]]
+    gmap = np.asarray(domain.geometry.dofmaps[0])[:, np.array(geometric)[:, 0]]
+    dofs = np.asarray(space.dofmap.list)[:, np.array(field)[:, 0]]
     ids = np.asarray(domain.geometry.input_global_indices)[gmap]
     size = space.dofmap.index_map.size_local
     low, high = np.full(size, np.iinfo(np.int64).max), np.full(size, -1, dtype=np.int64)
-    np.minimum.at(low, dofs.ravel(), ids.ravel())
-    np.maximum.at(high, dofs.ravel(), ids.ravel())
+    owned = dofs < size
+    np.minimum.at(low, dofs[owned], ids[owned])
+    np.maximum.at(high, dofs[owned], ids[owned])
     if np.any(low != high) or len(np.unique(low)) != size:
         raise ValueError("Input-node identity does not define a one-to-one nodal DOF map")
-    order = np.argsort(low)
-    positions = np.searchsorted(low[order], requested)
-    if np.any(positions >= size) or not np.array_equal(low[order[positions]], requested):
-        raise ValueError("Requested input node is absent from this function space")
-    selected = np.ascontiguousarray(order[positions], dtype=np.int32)
-    return np.frombuffer(selected.tobytes(), dtype=selected.dtype)
+    return low
 
 
 def _shell_space(domain):
@@ -171,7 +245,10 @@ def displacement_pressure_space(
     pressure_degree: int = 0,
     pressure_family: str = "DG",
 ):
-    """Create the mixed ``H1`` displacement / discontinuous-pressure space.
+    """Create a mixed H1 displacement and pressure space.
+
+    CG selects continuous linear pressure explicitly. Pair selection alone
+    does not stabilize equal orders; use mixed_elastic_stiffness for P1/P1.
 
     The default ``P2/DG0`` pair provides one constant pressure unknown per
     cell.  This is AgentFEM's explicit mixed-field analogue for constant-
@@ -194,11 +271,15 @@ def displacement_pressure_space(
         int(displacement_degree),
         shape=(int(domain.geometry.dim),),
     )
-    pressure_element = _discontinuous_pressure_element(
-        cell,
-        degree=int(pressure_degree),
-        family=pressure_family,
-    )
+    if isinstance(pressure_family, str) and pressure_family.strip().upper() == "CG":
+        if (isinstance(pressure_degree, bool) or isinstance(displacement_degree, bool)
+                or pressure_degree != 1 or displacement_degree not in (1, 2)):
+            raise ValueError("CG pressure requires degree 1 with displacement degree 1 or 2.")
+        pressure_element = basix.ufl.element("Lagrange", cell, 1)
+    else:
+        pressure_element = _discontinuous_pressure_element(
+            cell, degree=int(pressure_degree), family=pressure_family,
+        )
     return fem.functionspace(
         domain,
         basix.ufl.mixed_element((displacement_element, pressure_element)),

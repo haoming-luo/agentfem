@@ -163,6 +163,39 @@
     ],
     "tasks": [
       {
+        "id": "wet-modes",
+        "title": "环腔声固耦合 / annular acoustic modes",
+        "aliases": ["环腔声固耦合", "湿模态", "annular acoustic modes", "wet modes", "Fourier annulus"],
+        "entrypoints": [
+          "agentfem.dynamics.FourierAnnulus",
+          "agentfem.dynamics.CylindricalShell",
+          "agentfem.dynamics.fourier_pressure_operators",
+          "agentfem.dynamics.condense_massless_structure"
+        ],
+        "prerequisites": "Continuous P1/Q1 pressure in (r,z), r>0. Match wet faces, not midsurfaces. An omitted wall is rigid. Choose a positive angular harmonic, supports and directions explicitly.",
+        "limitations": "Small serial systems. Wall inertia and axial displacement excluded; ends acoustically closed. A translation of every compliant wall must be restrained for harmonic one. Check each frequency against an independent reference.",
+        "snippet": "from agentfem import dynamics\nwall = dynamics.CylindricalShell(radius=R, thickness=t, young=E, poisson=nu)\nfluid = dynamics.FourierAnnulus(p, density=rho, sound_speed=c, harmonic=1, outer=wall)\nfluid.fix('outer', at='top', components='slope')\nfluid.spring('outer', at='bottom', components='radial', stiffness=k)\nwet = fluid.solve_modes(modes=2)\nfrequencies = wet.pressure.frequencies"
+      },
+      {
+        "id": "modal-band",
+        "title": "分频段模态 / interval eigenmodes",
+        "aliases": [
+          "分频段模态",
+          "模态区间",
+          "interval eigenmodes",
+          "modal band",
+          "hex20",
+          "CU20"
+        ],
+        "entrypoints": [
+          "agentfem.elements.hex20_displacement_element",
+          "agentfem.dynamics.search_modes"
+        ],
+        "prerequisites": "Serial linear modal model with physical K and M, supports and a declared mode count. For a brick choose fields.displacement(grid, element=elements.hex20_displacement_element()) before assembly.",
+        "limitations": "Small dense reference only. Interval (low, high] in Hz must contain exactly the requested count. Record intervening modes and check direction as well as frequency.",
+        "snippet": "from agentfem import dynamics\nsurvey = model.step(target=u, K=K, M=M, modes=count)\nbasis = dynamics.search_modes(survey, method=\"interval\", frequencies_hz=(low, high))\nfrequencies, residuals = basis.frequencies, basis.residual_norms"
+      },
+      {
         "id": "modal",
         "title": "模态频率 / modal frequencies",
         "aliases": [

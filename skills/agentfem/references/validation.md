@@ -21,6 +21,17 @@ Minimum validation after code changes:
 
 For modeling changes, also check units, boundary-condition type, and output
 availability.
+
+For an editability review, predict a response and an invariant before changing
+one input. Reopen the baseline and changed run by ID. A negative control must
+fail the intended check, not just return a nonzero exit. Never rescale an
+independent target to match the edited model. For example, moving a load can
+preserve its total while changing its moment or nodal distribution.
+`verify` checks file integrity. Read the recorded scientific verdict separately,
+including the names of failed checks. Use `compare --settings` only with
+model-settings snapshots. Without them, review the input diff and compare
+named physical quantities or histories from the exact two runs.
+
 For local creep/fatigue histories, retain original cell identity, quadrature
 rule/index, tensor measures, units and physical time for the same location.
 Use the supported Step's `material_points` option rather than stitching spatial

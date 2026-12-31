@@ -2348,6 +2348,7 @@ class FiniteStrainJ2StandardProblem:
     def solve(self, *, until: float = 1.0):
         """Advance the normalized load path with commit/cutback discipline."""
 
+        self.solver_options.require_residual_search()
         if self.checkpoint_policy is not None:
             checkpointing.validate_policy(self, self.checkpoint_policy)
         selected_until = float(until)
@@ -2381,6 +2382,7 @@ class FiniteStrainJ2StandardProblem:
         def emit(event) -> None:
             if reporter is not None:
                 reporter.emit(event)
+                self.solver_options.require_residual_search()
 
         accepted = self.accepted_load_factor
         entry = self._snapshot_runtime_boundary()
@@ -4440,6 +4442,8 @@ def finite_strain_j2_standard_problem(
     if not np.isclose(selected_amplitude(0.0), 0.0):
         raise ValueError("Finite-strain J2 amplitude must start at zero.")
     selected_options = newton() if solver_options is None else solver_options
+    if isinstance(selected_options, NewtonSolverOptions):
+        selected_options.require_residual_search()
     selected_options.linear_solver._require_unmanaged_preconditioner()
     if not bool(getattr(selected_options, "error_if_not_converged", True)):
         raise ValueError(

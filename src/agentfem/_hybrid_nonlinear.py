@@ -13,18 +13,11 @@ from dolfinx import fem
 from dolfinx.fem import petsc as fem_petsc
 from petsc4py import PETSc
 
+from .kernel.dofs import owned_dirichlet_dofs
 from agentfem.backends import (
     create_additive_tangent_matrix,
     fenicsx_tangent_action,
 )
-
-
-def _owned_constrained_dofs(bcs) -> tuple[int, ...]:
-    selected = []
-    for bc in bcs:
-        dofs, owned = bc.dof_indices()
-        selected.extend(int(value) for value in dofs[:owned])
-    return tuple(sorted(set(selected)))
 
 
 class PreparedHybridNonlinearProblem:
@@ -106,7 +99,7 @@ class PreparedHybridNonlinearProblem:
             else fem_petsc.create_matrix(self.preconditioner_form)
         )
         self._assemble_matrices(solution.x.petsc_vec)
-        self.constrained_local_dofs = _owned_constrained_dofs(self.bcs)
+        self.constrained_local_dofs = tuple(owned_dirichlet_dofs(self.bcs).tolist())
         self.actions = tuple(
             fenicsx_tangent_action(contribution, solution)
             for contribution in self.contributions

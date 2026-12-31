@@ -1,0 +1,321 @@
+{
+  "schema": "contact-transfer-v1",
+  "source_commit": "ade330b0e6ef57ec440847152511c05f25c77693",
+  "wheel_sha256": "68af2004ed32407bb2799f895b77f423fac03859ebc860ce47879418734be227",
+  "version": "0.6.3.dev0",
+  "platform": "macOS arm64, CPython 3.11; single MPI rank",
+  "prior_matrix_wheel_sha256": "efb42239240cc458e97046d9c926a3c039440f44652d65b6fab3886dc31a1b64",
+  "counts": {
+    "runs": 54,
+    "passes": 20,
+    "expected_rejections": 34,
+    "checks": 291,
+    "negative_checks": 76,
+    "rejected_by_design_only": 17,
+    "rejected_by_deck_only": 11,
+    "rejected_by_both": 6,
+    "nodes": 8512,
+    "gauss_points": 39100,
+    "force_passed": 54,
+    "original_force_passed": 52,
+    "maximum_absolute_error": {
+      "displacement_L": 1.817990202823694e-15,
+      "stress_P": 3.312432739149722e-13,
+      "penetration_L": 8.677892675287725e-16,
+      "reaction_P_L": 1.1366698133325704e-09,
+      "reaction_P_L2": 3.4087026534734832e-09
+    }
+  },
+  "thresholds": {
+    "original_deck_and_guard": {
+      "2D": 0.001,
+      "3D": 0.0001
+    },
+    "component": "span * (1e-12 + 1e-7*abs(design_strain))",
+    "corner_per_span": 1e-10,
+    "independent_force": "abs(error) <= 1e-8 + 1e-7 * abs(exact); both manifest and nodal sum",
+    "independent_nodes_Gauss_coordinates_L": 1e-10,
+    "independent_traction_tangential": 1e-09,
+    "independent_displacement": "1e-11 + 1e-7 * peak reference by component",
+    "independent_stress": "1e-8 + 1e-7 * abs(reference)",
+    "independent_penetration_L": 4e-13
+  },
+  "method": "Original deck/guard and all added mismatch checks replayed. Independently, p=max(stroke-clearance,0)/(height/M+1/k). M=E except intentional plane-strain controls, E/(1-nu^2). Read all signed components, Gauss stresses and geometry from CSV; check XDMF/HDF5 displacement and summed nodal reaction including rejected solutions.",
+  "scope": "Fixed plane, constant material, uniform small-strain block, Q1; pointwise and 2D edge-average. Unit-depth 2D force P L; 3D force P L^2. Deltas compare old public outputs, not an external Cast3M run. No moving tools, other platforms, MPI scaling or speedup claims.",
+  "cases": {
+    "Contact3Djeu": {
+      "candidate_case_sha256": "9d363ebeac4671dd74f2a001a9d2b027551300a815d7710ffac34f5e20c6df3a",
+      "original_case_sha256": "0645cc9cda5a92e74142241a4aecdfb20e27bb38b989112f23d66db0287e06b7",
+      "runs": 11,
+      "accepted": 4,
+      "nominal": {
+        "reaction": 9.99990000041768,
+        "reference": 9.999900000999999,
+        "guard": 1.1087407225976785e-05,
+        "old_measurements": 23,
+        "history_series": 9,
+        "added_measurements": [
+          "box_error",
+          "max_error_ux",
+          "max_error_uy",
+          "max_error_uz"
+        ],
+        "added_histories": [],
+        "history_axis_values_identical": 15,
+        "mesh_values_identical": 4280,
+        "max_abs_delta": {
+          "reaction": 5.540465863873578e-09,
+          "U": 1.3877787807814457e-17,
+          "U_magnitude": 2.7755575615628914e-17,
+          "nodal_reaction": 2.5269536463312647e-10,
+          "normal_stress": 2.6367796834847468e-14,
+          "generalized_force": 2.8055779921487556e-08,
+          "stored_energy": 4.85722573273506e-17,
+          "newton_residual": 2.9973460686471077e-10,
+          "newton_iterations": 0.0
+        },
+        "changed_values": {
+          "quantities": 18,
+          "histories": 7,
+          "fields": 1157,
+          "tables": 22950
+        },
+        "compared_values": {
+          "quantities": 35,
+          "histories": 35,
+          "fields": 3584,
+          "tables": 34792
+        }
+      }
+    },
+    "Contact2Djeu": {
+      "candidate_case_sha256": "8ac834f365d68754b61216cdb1c1bc6d4bbb0e08b582f1f788c166ff43b25e11",
+      "original_case_sha256": "7d1ff62aaac5315ff3f9e45d1221d5ee4633b2e855c4bb2708d9bcb471e810ae",
+      "runs": 11,
+      "accepted": 4,
+      "nominal": {
+        "reaction": 0.0999990000097804,
+        "reference": 0.09999900000999991,
+        "guard": 1.9999802016037278e-05,
+        "old_measurements": 22,
+        "history_series": 9,
+        "added_measurements": [
+          "box_error",
+          "max_error_ux",
+          "max_error_uy"
+        ],
+        "added_histories": [],
+        "history_axis_values_identical": 15,
+        "mesh_values_identical": 388,
+        "max_abs_delta": {
+          "reaction": 3.4035360640949364e-10,
+          "U": 1.8844789010513674e-16,
+          "U_magnitude": 1.8844789010513674e-16,
+          "nodal_reaction": 5.684881003442666e-10,
+          "normal_stress": 4.538903974893316e-14,
+          "generalized_force": 1.9242968711530306e-09,
+          "stored_energy": 9.181837148236616e-18,
+          "newton_residual": 8.804718892454868e-10,
+          "newton_iterations": 0.0
+        },
+        "changed_values": {
+          "quantities": 14,
+          "histories": 6,
+          "fields": 183,
+          "tables": 700
+        },
+        "compared_values": {
+          "quantities": 27,
+          "histories": 23,
+          "fields": 448,
+          "tables": 1364
+        }
+      }
+    },
+    "Contact2Djeufaible": {
+      "candidate_case_sha256": "a3a0f08cccd6c512e6ce4923989ee84b760d50c45fde3abc44dc530e4f7f77c6",
+      "original_case_sha256": "051e332444b309d2d38adcd3cae9525ded0b0d6bd59221bb980065f2f7cd9d26",
+      "runs": 11,
+      "accepted": 4,
+      "nominal": {
+        "reaction": 0.09999900000938476,
+        "reference": 0.09999900000999991,
+        "guard": 1.999980284953396e-05,
+        "old_measurements": 22,
+        "history_series": 9,
+        "added_measurements": [
+          "box_error",
+          "max_error_ux",
+          "max_error_uy"
+        ],
+        "added_histories": [],
+        "history_axis_values_identical": 15,
+        "mesh_values_identical": 388,
+        "max_abs_delta": {
+          "reaction": 2.038300098150536e-09,
+          "U": 2.1071469222255779e-16,
+          "U_magnitude": 2.0963049005007228e-16,
+          "nodal_reaction": 2.912825310813494e-10,
+          "normal_stress": 2.4672971998818127e-14,
+          "generalized_force": 2.038300098150536e-09,
+          "stored_energy": 1.791813496621747e-17,
+          "newton_residual": 7.423556581199544e-10,
+          "newton_iterations": 0.0
+        },
+        "changed_values": {
+          "quantities": 18,
+          "histories": 6,
+          "fields": 183,
+          "tables": 700
+        },
+        "compared_values": {
+          "quantities": 27,
+          "histories": 23,
+          "fields": 448,
+          "tables": 1364
+        }
+      }
+    },
+    "Contact2D": {
+      "candidate_case_sha256": "858b4616bba4b1f3670e5a1857df0a26c61bdd7fb50a76c8864b6819d5fd12a4",
+      "original_case_sha256": "06961da7e4c4f5cabed0a25c3caf8e37e2fa43f55920374adcef9404f8864b59",
+      "runs": 11,
+      "accepted": 4,
+      "nominal": {
+        "reaction": 0.19999800002177043,
+        "reference": 0.1999980000199998,
+        "guard": 2.333310125989683e-05,
+        "old_measurements": 22,
+        "history_series": 9,
+        "added_measurements": [
+          "box_error",
+          "max_error_ux",
+          "max_error_uy"
+        ],
+        "added_histories": [],
+        "history_axis_values_identical": 15,
+        "mesh_values_identical": 388,
+        "max_abs_delta": {
+          "reaction": 5.9537580976432025e-09,
+          "U": 1.7732126531000425e-16,
+          "U_magnitude": 1.7732126531000425e-16,
+          "nodal_reaction": 1.003948760930351e-09,
+          "normal_stress": 4.4325654258159375e-14,
+          "generalized_force": 5.9537580976432025e-09,
+          "stored_energy": 2.7315118483056677e-17,
+          "newton_residual": 2.303745688087014e-09,
+          "newton_iterations": 0.0
+        },
+        "changed_values": {
+          "quantities": 16,
+          "histories": 6,
+          "fields": 183,
+          "tables": 700
+        },
+        "compared_values": {
+          "quantities": 27,
+          "histories": 23,
+          "fields": 448,
+          "tables": 1364
+        }
+      }
+    },
+    "Contact3D": {
+      "candidate_case_sha256": "c667656804dd615d44cd5eb6b9332a84cb30806678e2e4d3a8f88df66b8424c3",
+      "original_case_sha256": "1f577682398680a231bdd8ba298a3a26ec63e189a1f80ebdbd2446bec00cd44e",
+      "runs": 10,
+      "accepted": 4,
+      "nominal": {
+        "reaction": 9.999899997591296,
+        "reference": 9.999900000999999,
+        "guard": 1.0196318109931514e-05,
+        "old_measurements": 23,
+        "history_series": 9,
+        "added_measurements": [
+          "box_error",
+          "max_error_ux",
+          "max_error_uy",
+          "max_error_uz"
+        ],
+        "added_histories": [],
+        "history_axis_values_identical": 15,
+        "mesh_values_identical": 4280,
+        "max_abs_delta": {
+          "reaction": 0.0,
+          "U": 0.0,
+          "U_magnitude": 0.0,
+          "nodal_reaction": 0.0,
+          "normal_stress": 0.0,
+          "generalized_force": 0.0,
+          "stored_energy": 0.0,
+          "newton_residual": 0.0,
+          "newton_iterations": 0.0
+        },
+        "changed_values": {
+          "quantities": 0,
+          "histories": 0,
+          "fields": 0,
+          "tables": 0
+        },
+        "compared_values": {
+          "quantities": 35,
+          "histories": 35,
+          "fields": 3584,
+          "tables": 34792
+        }
+      }
+    }
+  },
+  "case_identity": "Original unedited proposed variants, not a rerun of unchanged public project files. Identify the two scripts per project by digest. Only existing observables are used in the cross-version numerical deltas.",
+  "matrix": "Five nominal, five anisotropic stock, five zero and five negative Poisson controls. Negative cases: dimension swap, horizontal offset, nominal Poisson drift, zero Poisson drift, half stroke, soft penalty (five each), plane strain in place of plane stress (three), rigid vertical shift with legacy datum (one).",
+  "at_closure": {
+    "Contact2Djeu": {
+      "before": 1.110223024625156e-08,
+      "after": 1.1363499455886128e-09,
+      "nodal_sum": 1.1363499455886128e-09,
+      "target": 0.0,
+      "limit": 1e-08,
+      "diagnostic_pass": true,
+      "rejected_by": [
+        "deck_error",
+        "field_and_force"
+      ]
+    },
+    "Contact2Djeufaible": {
+      "before": 2.2204460492503127e-08,
+      "after": 1.1366698133325704e-09,
+      "nodal_sum": 1.1366698133325704e-09,
+      "target": 0.0,
+      "limit": 1e-08,
+      "diagnostic_pass": true,
+      "rejected_by": [
+        "deck_error",
+        "field_and_force"
+      ]
+    }
+  },
+  "rejected_diagnostics": [],
+  "baseline_wheel_sha256": [
+    "c5fa76f5a6c9b7ba72e3e3e6247920e91558e9e9af7df1f3bd308ba0182eddc7"
+  ],
+  "corroborating_prior_inputs": {
+    "distilled": {
+      "wheel_sha256": [
+        "efb42239240cc458e97046d9c926a3c039440f44652d65b6fab3886dc31a1b64"
+      ],
+      "nominal_cases_matching_original_values_histories_and_files": 5
+    },
+    "balanced": {
+      "wheel_sha256": [
+        "4c24db8dd3fc51aaf84db0876c0e8cd3e5f712fccb64a08e7ffd2f08f3d039f1"
+      ],
+      "nominal_cases_matching_original_values_histories_and_files": 5
+    },
+    "frozen": {
+      "wheel_sha256": [
+        "177adf99d597be0c6f8793078c96e7ccf0d234eb400b9be69e326a093ea456eb"
+      ],
+      "nominal_cases_matching_original_values_histories_and_files": 5
+    }
+  }
+}

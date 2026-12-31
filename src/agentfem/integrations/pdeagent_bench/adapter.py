@@ -18,6 +18,7 @@ from mpi4py import MPI
 from petsc4py import PETSc
 
 from agentfem import expressions, fields, mesh, operators, results, solvers, spaces
+from agentfem.assembly import _cell_expression
 
 from .schema import (
     BENCHMARK_COMMIT,
@@ -1240,7 +1241,7 @@ def _interpolate_auxiliary_boundary(target, boundary_source, domain) -> str:
         representation = "symbolic"
     interpolation_points = target.function_space.element.interpolation_points
     try:
-        target.interpolate(fem.Expression(auxiliary_ufl, interpolation_points))
+        target.interpolate(_cell_expression(auxiliary_ufl, interpolation_points))
     except RuntimeError as exc:
         if "different mesh" not in str(exc).lower():
             raise
@@ -1250,7 +1251,7 @@ def _interpolate_auxiliary_boundary(target, boundary_source, domain) -> str:
         )
         expressions.interpolate(primary_boundary, boundary_source)
         auxiliary_ufl = operators.auxiliary_laplacian_boundary(primary_boundary)
-        target.interpolate(fem.Expression(auxiliary_ufl, interpolation_points))
+        target.interpolate(_cell_expression(auxiliary_ufl, interpolation_points))
         representation = "same_mesh_finite_element"
     target.x.scatter_forward()
     return representation

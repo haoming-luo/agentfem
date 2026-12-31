@@ -7,13 +7,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from dolfinx import fem, geometry as geometry_api
+from dolfinx import fem
 import numpy as np
 import ufl
 
 from .. import _axisymmetric
 from .. import fields as field_api
 from ..provenance import collective_call
+from ._point_location import evaluate_owned, locate_owned, prepare_orientation
 
 
 _REDUCTIONS = {"identical", "sum", "mean", "weighted_mean"}
@@ -308,8 +309,13 @@ class HarmonicProbeResponse:
                     f"Harmonic probe {self.name!r} evaluator must return "
                     "(real_field, imaginary_field)."
                 )
-            real = _local_probe_candidate(fields[0], self.at, self.padding)
-            imaginary = _local_probe_candidate(fields[1], self.at, self.padding)
+            real_field, imag_field = map(field_api.unwrap, fields)
+            domain = real_field.function_space.mesh
+            site = _local_probe_site(domain, self.at, self.padding)
+            real = _local_probe_value(real_field, site)
+            if imag_field.function_space.mesh is not domain:
+                site = _local_probe_site(imag_field.function_space.mesh, self.at, self.padding)
+            imaginary = _local_probe_value(imag_field, site)
             if (real is None) != (imaginary is None):
                 raise RuntimeError(
                     f"Harmonic probe {self.name!r} real and imaginary ownership differ."
@@ -426,9 +432,7 @@ def harmonic_probe_response(
     )
 
 
-def _local_probe_candidate(field, point, padding: float):
-    function = field_api.unwrap(field)
-    domain = function.function_space.mesh
+def _local_probe_site(domain, point, padding: float):
     selected = np.asarray(point, dtype=domain.geometry.x.dtype)
     geometric_dimension = int(domain.geometry.dim)
     storage_dimension = int(domain.geometry.x.shape[1])
@@ -441,31 +445,16 @@ def _local_probe_candidate(field, point, padding: float):
     else:
         coordinate = np.zeros(storage_dimension, dtype=domain.geometry.x.dtype)
         coordinate[:geometric_dimension] = selected
-    topology = domain.topology
-    owned_count = int(topology.index_map(topology.dim).size_local)
-    if owned_count == 0:
-        return None
-    owned = np.arange(owned_count, dtype=np.int32)
     points = np.ascontiguousarray(coordinate.reshape(1, -1))
-    tree = geometry_api.bb_tree(
-        domain,
-        topology.dim,
-        padding=padding,
-        entities=owned,
-    )
-    candidates = geometry_api.compute_collisions_points(tree, points)
-    collisions = geometry_api.compute_colliding_cells(domain, candidates, points)
-    cells = np.asarray(collisions.links(0), dtype=np.int32)
-    cells = cells[cells < owned_count]
-    if not cells.size:
+    return points, *locate_owned(domain, points, padding)
+
+
+def _local_probe_value(function, site):
+    prepare_orientation(function.function_space)
+    points, cells, reference = site
+    if cells[0] < 0:
         return None
-    cell = int(np.min(cells))
-    value_shape = tuple(getattr(function, "ufl_shape", ()))
-    value_size = int(np.prod(value_shape, dtype=int)) if value_shape else 1
-    evaluated = np.asarray(
-        function.eval(points, np.asarray([cell], dtype=np.int32))
-    ).reshape(1, value_size)
-    return evaluated[0]
+    return evaluate_owned(function, points, cells, reference).reshape(-1)
 
 
 def _select_probe_component(value, component: int | None) -> float:

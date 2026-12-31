@@ -17,6 +17,8 @@ from typing import Iterable, Literal, Mapping
 
 import numpy as np
 
+from ._observations import _require_unmasked
+
 
 ClaimStatus = Literal["passed", "failed", "inconclusive"]
 ClaimKind = Literal["runtime", "verification", "validation"]
@@ -187,6 +189,7 @@ class VerificationClaim:
         reference: str,
         relative_tolerance: float = 0.0,
         absolute_tolerance: float = 0.0,
+        strict: bool = False,
         validity_domain: str = "",
         applicable: bool = True,
         kind: ClaimKind = "verification",
@@ -198,12 +201,14 @@ class VerificationClaim:
         example zero stress at every point). Other shapes must match exactly;
         NumPy broadcasting cannot establish correspondence between samples.
         Empty observations are inconclusive, never a vacuous verification.
+        Set ``strict=True`` for a published open bound: every absolute error
+        must be *less than* atol + rtol * abs(expected), not equal to it.
         """
 
+        _require_unmasked(actual, label="observations")
+        _require_unmasked(expected, label="reference")
         if np.iscomplexobj(actual) or np.iscomplexobj(expected):
             raise TypeError("Verification comparison requires real observations.")
-        if np.ma.is_masked(actual) or np.ma.is_masked(expected):
-            raise ValueError("Masked observations require an explicit common sample selection.")
         actual_array = np.asarray(actual, dtype=float)
         expected_array = np.asarray(expected, dtype=float)
         for tolerance in (relative_tolerance, absolute_tolerance):
@@ -216,14 +221,13 @@ class VerificationClaim:
             np.all(np.isfinite(actual_array))
             and np.all(np.isfinite(expected_array))
         )
-        accepted = nonempty and same_layout and finite and bool(
-            np.allclose(
-                actual_array,
-                expected_array,
-                rtol=relative_tolerance,
-                atol=absolute_tolerance,
-            )
-        )
+        if not isinstance(strict, bool):
+            raise TypeError("strict must be a boolean.")
+        accepted = False
+        if nonempty and same_layout and finite:
+            bound = absolute_tolerance + relative_tolerance * np.abs(expected_array)
+            compare = np.less if strict else np.less_equal
+            accepted = bool(np.all(compare(np.abs(actual_array - expected_array), bound)))
         if not applicable:
             status: ClaimStatus = "inconclusive"
             message = "The declared reference is outside its validity domain."
@@ -248,7 +252,8 @@ class VerificationClaim:
             reference=reference,
             status=status,
             criterion=(
-                f"allclose(rtol={float(relative_tolerance):g}, "
+                "abs(actual - expected) < atol + rtol * abs(expected)"
+                if strict else f"allclose(rtol={float(relative_tolerance):g}, "
                 f"atol={float(absolute_tolerance):g})"
             ),
             kind=kind,
@@ -626,7 +631,12 @@ def assess(
                 "verification.assess requires a SimulationResult-like object "
                 "with add_verification()."
             )
-        add(selected_report)
+        # A reassessment already includes previous scientific claims and
+        # replaces the old runtime checks (notably after artifact creation).
+        if isinstance(existing, VerificationReport):
+            add(selected_report, replace=True)
+        else:
+            add(selected_report)
     return selected_report
 
 
@@ -1313,6 +1323,8 @@ def _unique_claims(claims: Iterable[VerificationClaim]) -> tuple[VerificationCla
     for claim in claims:
         if not isinstance(claim, VerificationClaim):
             raise TypeError("Scientific claims must be VerificationClaim objects.")
+        if claim.name in selected and selected[claim.name].as_dict() != claim.as_dict():
+            raise ValueError(f"Conflicting verification claims named {claim.name!r}; use distinct names.")
         selected[claim.name] = claim
     return tuple(selected.values())
 

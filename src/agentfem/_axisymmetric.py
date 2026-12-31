@@ -63,7 +63,10 @@ def integration_weight(field_or_domain, study, *, full_revolution: bool = True):
     resultants have their full-revolution physical meaning.
     """
 
-    if not is_axisymmetric(study):
+    thermal = (getattr(study, "physics", None) == "heat_transfer"
+               and getattr(study, "dimension", None) == 2
+               and getattr(study, "assumption", None) == "axisymmetric")
+    if not (is_axisymmetric(study) or thermal):
         return 1.0
     domain = _domain(field_or_domain)
     radius = ufl.SpatialCoordinate(domain)[0]

@@ -105,16 +105,58 @@ def validate_model(model, *, target=None, step_options=None):
                     )
                 )
 
+    stiffness = (step_options or {}).get("K")
+    unprojected = (getattr(stiffness, "kind", None) == "elastic_stiffness_operator"
+                     and not getattr(stiffness, "metadata", {}).get("volumetric_strain"))
+    if (getattr(study, "analysis", None) == "linear_static"
+            and getattr(study, "physics", None) == "solid_mechanics"
+            and study.assumption in ("plane_strain", "axisymmetric", "three_dimensional", None)
+            and (stiffness is None or unprojected)):
+        from .materials.properties import ElasticIsotropicProperties
+
+        for unknown in (model.fields if target is None else (target,)):
+            if getattr(unknown, "kind", None) != "displacement":
+                continue
+            degree = unknown.space.ufl_element().degree
+            for index, assignment in enumerate(model.materials):
+                law = assignment.item
+                if not isinstance(law, ElasticIsotropicProperties):
+                    continue
+                nu = float(law.poisson)
+                if .49 <= nu < .5:
+                    ratio = 2 * (1 + nu) / (3 * (1 - 2 * nu))
+                    issues.append(issue(
+                        "AFM-ELASTIC-LOCKING", f"model.materials[{index}]",
+                        f"Displacement degree {degree}, K/G={ratio:.4g}: near-incompressibility "
+                        "can cause volumetric locking or oscillatory mean stress.",
+                        severity="warning",
+                        hint="Compare displacement and integration-point pressure on refined "
+                             "meshes or with a stable displacement-pressure formulation. "
+                             "For plane-strain triangles see operators.mixed_elastic_stiffness. "
+                             "Force balance alone does not establish accuracy.",
+                        poisson=nu, bulk_to_shear=ratio, degree=degree, assumption=study.assumption,
+                    ))
     selected_material = None if step_options is None else step_options.get("material")
     analysis = None if study is None else getattr(study, "analysis", None)
     required_operators = {
         "modal": ("K", "M"),
-        "second_order_dynamics": ("K", "M", "F"),
+        # For free vibration M and K define the complete system. The applied
+        # load can also be supplied by the model after this preflight.
+        "second_order_dynamics": ("K", "M"),
     }.get(analysis, ("K", "F"))
     # The linear shell stiffness already owns its section law. Registered
     # loads supply F after preflight; the provider checks their work pairs.
     if (analysis == "linear_static" and model.loads and step_options
             and getattr(step_options.get("K"), "kind", None) == "linear_shell"):
+        required_operators = ("K",)
+    if (analysis == "linear_buckling" and step_options
+            and step_options.get("reference_axial_force") is not None):
+        required_operators = ("K",)
+    if (analysis == "linear_buckling" and step_options
+            and getattr(step_options.get("K"), "kind", None) == "linear_shell"):
+        required_operators = ("K", "reference_displacement")
+    if analysis == "linear_static" and getattr(study, "is_heat_transfer", False):
+        # A registered flux, source, convection or homogeneous RHS is lowered later.
         required_operators = ("K",)
     # Explicit and implicit procedures share a Study. The resolved algorithm
     # (including a Step override) determines what a complete system means.
@@ -357,7 +399,7 @@ def _validate_mesh_study(issues, *, model, study, mesh_domain, issue) -> None:
             )
         )
         return
-    if minimum_radius > tolerance:
+    if minimum_radius > tolerance or getattr(study, "is_heat_transfer", False):
         return
 
     names = {

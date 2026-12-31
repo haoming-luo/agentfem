@@ -13,6 +13,31 @@ from tools.verify_portable_results import compare_catalogs, compare_operators
 from validation.portability.verify_stiffness import required_patches
 
 
+def test_mixed_comparison_rejects_common_wrong_answers_and_individual_drift():
+    from copy import deepcopy
+    from validation.portability.compare_mixed_patches import compare
+
+    folder = Path(__file__).resolve().parents[1] / "validation/cast3m/evidence/2026-12-30"
+    receipt = json.loads((folder / "mixed-plane-installed.json").read_text(encoding="utf-8"))
+    baseline = receipt["macos_arm64_petsc_readings"]
+    assert not any(compare([baseline, baseline]).values())
+    row = deepcopy(baseline)
+    row["alternating"]["limitT3"]["peak_Pa"] = -100000.
+    with pytest.raises(ValueError, match="physical verdict"):
+        compare([row, row])
+    row = deepcopy(baseline)
+    row["mixed"]["0.499999"]["refinement"]["P2_P1"]["40"]["peak_Pa"] += .02
+    with pytest.raises(ValueError, match="mean_Pa spread"):
+        compare([baseline, row])
+    row = deepcopy(baseline)
+    row["ther3"]["surf"]["convection"]["installed_W"] = 4500.
+    with pytest.raises(ValueError, match="power control"):
+        compare([row, row])
+    row["ther3"]["surf"]["convection"]["installed_W"] = float("nan")
+    with pytest.raises(ValueError, match="Invalid reading"):
+        compare([baseline, row])
+
+
 def test_form_pack_comparison_uses_physical_keys_not_platform_names(tmp_path):
     a, b = tmp_path / "mac", tmp_path / "windows"
     for root, suffix in ((a, ".so"), (b, ".pyd")):
@@ -121,10 +146,16 @@ def test_operator_comparison_rejects_missing_and_wrong_values(tmp_path):
 def test_operator_release_floor_is_independent_of_report_agreement(tmp_path):
     report = tmp_path / "measurements.json"
     values = dict.fromkeys(required_patches(), 1.)
-    assert len(values) == 66
+    assert len(values) == 68
+    previous = {k: v for k, v in values.items() if not k.startswith("hex20-")}
+    assert len(previous) == 66
+    report.write_text(json.dumps(previous))
+    assert not any(compare_operators(report, report).values())
+    with pytest.raises(AssertionError, match="hex20"):
+        compare_operators(report, report, require_current=True)
     report.write_text(json.dumps(values))
     assert not any(compare_operators(report, report, require_current=True).values())
-    for name in ("PK1-0.01", "triangle-2-mass_form", "tetrahedron-1-None-K"):
+    for name in ("PK1-0.01", "triangle-2-mass_form", "tetrahedron-1-None-K", "hex20-mass", "hex20-stiffness"):
         damaged = values.copy()
         damaged["unrelated"] = damaged.pop(name)
         report.write_text(json.dumps(damaged))

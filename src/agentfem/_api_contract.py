@@ -65,6 +65,7 @@ EXPERT_WORKFLOW_MODULES = (
     "diagnostics",
     "extensions",
     "feedback",
+    "finite_volume",
     "forms",
     "io",
     "integrations",

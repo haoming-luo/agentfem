@@ -127,6 +127,9 @@ developed separately from the core package.
 
 ## Reviewing editable finite-element projects
 
+Record the [eight case scores](docs/guide/case_writing.md) separately from
+installed-run results. A high writing score is not a numerical pass.
+
 Use the [case review matrix](docs/reference/benchmark_architecture.md#review-a-new-case-or-a-migration)
 before introducing a public name, combining functions or migrating an example.
 Review the physics that a reader can change, the layer that owns the operation

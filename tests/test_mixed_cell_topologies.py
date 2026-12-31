@@ -43,7 +43,7 @@ def test_mixed_facet_topology_passes_conforming_p1_affine_patch(cell_name):
     )
     trial = ufl.TrialFunction(space)
     test = ufl.TestFunction(space)
-    operator = fem.petsc.assemble_matrix(
+    operator = fem.assemble_matrix(
         fem.form(
             (
                 ufl.inner(trial, test)
@@ -52,12 +52,10 @@ def test_mixed_facet_topology_passes_conforming_p1_affine_patch(cell_name):
             * ufl.dx
         )
     )
-    operator.assemble()
-
+    matrix = operator.to_scipy()
     assert gradient_error == pytest.approx(0.0, abs=2.0e-14)
-    assert operator.getSize() == (space.dofmap.index_map.size_global,) * 2
-    assert operator.norm() > 0.0
-    operator.destroy()
+    assert matrix.shape == (space.dofmap.index_map.size_global,) * 2
+    assert np.linalg.norm(matrix.data) > 0.0
 
     topology = mesh.describe_topology_compatibility(cell_name)
     capability = {
@@ -65,6 +63,56 @@ def test_mixed_facet_topology_passes_conforming_p1_affine_patch(cell_name):
     }["conforming_p1_patch"]
     assert capability.verified
     assert "affine-gradient" in capability.scope
+
+
+def test_prism_keeps_product_modes_in_diffusion_and_elasticity():
+    """On a right unit prism x*z is a P1 mode, but its gradient is not constant."""
+    from agentfem import fields, operators
+    from agentfem.materials.properties import ElasticIsotropicProperties
+
+    def matrix(op):
+        return fem.assemble_matrix(fem.form(op.expression)).to_scipy().toarray()
+
+    domain = _reference_domain("prism")
+    t = fields.temperature(domain)
+    t.value.interpolate(lambda x: x[0]*x[2])
+    a = matrix(operators.conduction_operator(t, 1.))
+    u = t.value.x.array
+    # Integral of z² + x² over the unit triangle times [0,1].
+    assert u @ a @ u == pytest.approx(1/6 + 1/12, abs=1e-13, rel=0.)
+    assert np.linalg.matrix_rank(a, tol=1e-11) == 5
+    v = fem.functionspace(domain, ("Lagrange", 1, (3,)))
+    d = fem.Function(v)
+    d.interpolate(lambda x: np.array([x[0]*x[2], 0*x[0], 0*x[0]]))
+    m = ElasticIsotropicProperties("solid", 2., 1., 0.)
+    test = ufl.TestFunction(v)
+    k = matrix(operators.stiffness_operator(ufl.TrialFunction(v), test, m))
+    assert np.linalg.matrix_rank(k, tol=1e-11) == 12
+    assert d.x.array @ k @ d.x.array == pytest.approx(2/6 + 1/12, abs=1e-13, rel=0.)
+    work = operators.internal_force_vector(d, test, m)
+    np.testing.assert_allclose(fem.assemble_vector(fem.form(work.expression)).array,
+                               k @ d.x.array, rtol=0., atol=1.e-13)
+
+
+def test_prism_keeps_conductivity_degree_and_explicit_quadrature():
+    from agentfem import fields, operators
+
+    domain = _reference_domain("prism")
+    t = fields.temperature(domain)
+    t.value.interpolate(lambda x: x[0]*x[2])
+    x = ufl.SpatialCoordinate(domain)
+    op = operators.conduction_operator(t, x[2]**2)
+    a = fem.assemble_matrix(fem.form(op.expression)).to_scipy()
+    u = t.value.x.array
+    # z² (z² + x²): the conductivity needs two more degrees.
+    assert u @ a @ u == pytest.approx(1/10 + 1/36, abs=1e-13, rel=0.)
+    for meta in ({"quadrature_degree": 0}, {"quadrature_rule": "custom"},
+                 {"tag": "steel"}, {"tag": "steel", "quadrature_rule": "default", "quadrature_degree": -1}):
+        dx = ufl.dx(7, domain=domain, metadata=meta)
+        integrand, = operators.conduction_operator(t, 1., measure=dx).expression.integrals()
+        assert integrand.subdomain_id() == 7
+        assert integrand.metadata() == ({**meta, "quadrature_degree": 2}
+                                         if "tag" in meta else meta)
 
 
 def test_linear_prism_partition_preserves_quality_and_affine_patch():

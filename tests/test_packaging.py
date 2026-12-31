@@ -16,6 +16,17 @@ from agentfem import __version__, cli
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+def test_every_runtime_package_is_in_the_wheel_allowlist():
+    root = PROJECT_ROOT / "src"
+    config = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    declared = set(config["tool"]["setuptools"]["packages"])
+    discovered = {
+        ".".join(path.parent.relative_to(root).parts)
+        for path in (root / "agentfem").rglob("__init__.py")
+    }
+    assert not discovered - declared, sorted(discovered - declared)
+
+
 def test_standard_install_declares_scientific_and_authoring_dependencies():
     from packaging.requirements import Requirement
 
@@ -144,6 +155,12 @@ def test_release_gate_ignores_source_archive_directory_records(tmp_path):
     "validation/portability/reaction.py",
     "validation/portability/_colab_worker.py",
     "validation/portability/verify_gpu_transient.py",
+    "validation/cast3m/inputs.csv",
+    "validation/cast3m/ledger.tsv",
+    "validation/cast3m/review_cards.py",
+    "validation/cast3m/conduction/agentfem.toml",
+    "validation/cast3m/evidence/review-series.txt",
+    "validation/cast3m/evidence/2026-12-30-observations/installed.tsv",
     "validation/spatial_shell/explicit.py",
     "examples/explicit_shell_press/case.py",
     "examples/explicit_shell_press/agentfem.toml",

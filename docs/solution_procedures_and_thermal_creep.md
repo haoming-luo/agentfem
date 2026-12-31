@@ -72,11 +72,11 @@ terminal completion or failure closes it deterministically. Checkpoints store
 scientific state rather than backend handles, so the receiving Step prepares
 one new operator safely under its declared policy.
 
-Time-dependent inputs carry an explicit invalidation contract. Built-in load
-amplitudes and supported ambient-temperature histories declare that they
-change only the right-hand side. A custom callback is conservative by default,
-so `operator_policy="auto"` refreshes the effective matrix rather than risking
-a stale solve. When the callback is known to update forcing only, declare it:
+A load amplitude or ambient-temperature history normally changes only the
+right-hand side. If the same coefficient also appears in a mass, damping,
+stiffness, capacity or conduction form, `auto` rebuilds the operator.
+A custom callback also triggers a rebuild unless it declares narrower
+effects. For example, if it updates forcing only:
 
 ```python
 from agentfem import time
@@ -106,6 +106,13 @@ the complete plan and rejects a changed or anonymous callback before restoring
 any field. A v4 archive remains readable by the AgentFEM version that created
 it, but current AgentFEM does not guess whether its omitted load history is
 compatible.
+
+Load callbacks update coefficients, not the accepted displacement, velocity
+or acceleration. Use built-in laws such as `amplitudes.tabular` to resume
+a load history. An anonymous callable can run but has no restart identity.
+On implicit restart, the restored motion must satisfy the current fixed
+supports. This check does not establish that two different meshes or
+physical models are equivalent.
 
 The same policy now governs linear implicit-Euler heat transfer. A fixed
 capacity/conduction operator is prepared once while the history and source

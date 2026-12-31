@@ -61,6 +61,14 @@ example, continue directly and report the run path and a checked quantity.
 
 ## Modeling and results
 
+For a new or revised project, use the [case writing guide](docs/guide/case_writing.md).
+Keep the inputs, active physics, observation and independent check visible.
+Prefer named values with units in `case.py`. Change one value in a copy;
+do not add a parser, a second input registry or a private wrapper for a
+hypothetical use. Use `campaigns` for real sweeps. Only use `agentfem run --`
+if the case needs and declares options. Environment variables are for runtime,
+resources and backend selection, never for model or check inputs.
+
 Start with a physical Study, named mesh regions, materials and loads, then
 `model.step(...)`. Keep physics in `case.py` and operational settings in
 `agentfem.toml`. Prefer the installed public API and its provider option

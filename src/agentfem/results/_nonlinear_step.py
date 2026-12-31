@@ -98,6 +98,7 @@ def _add_nonlinear_constraint_evidence(step, result) -> None:
     try:
         equilibrium = static_force_balance(
             step,
+            axisymmetric=getattr(getattr(step, "study", None), "assumption", None) == "axisymmetric",
             constraints=assets,
             provider_duals=provider_duals,
         )

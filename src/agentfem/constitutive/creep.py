@@ -135,7 +135,10 @@ class IsotropicCreepMaterial:
 
     with ``q_new = q_trial - 3*G*dgamma``.  Differentiating this exact
     backward-Euler equation supplies the algorithmic tangent consumed by the
-    global Newton solve.
+    global Newton solve. With `time_integration="integrated"`, integrate
+    the separable time power over the active interval while retaining
+    implicit endpoint stress and temperature. This is exact at constant
+    stress and temperature; varying stress still requires time resolution.
     """
 
     elastic: (
@@ -147,6 +150,7 @@ class IsotropicCreepMaterial:
     name: str = "isotropic creep material"
     temperature_dependence: "ArrheniusPowerLawCreep | None" = None
     activation_time: float = 0.0
+    time_integration: str = "endpoint"
     stateful_constitutive: ClassVar[bool] = True
 
     def __post_init__(self):
@@ -156,6 +160,10 @@ class IsotropicCreepMaterial:
         object.__setattr__(self, "activation_time", activation)
         if not isinstance(self.creep, (PowerLawCreep, SinhCreep)):
             raise TypeError("Implicit creep requires a supported monotone rate law.")
+        if self.time_integration not in ("endpoint", "integrated"):
+            raise ValueError("time_integration must be 'endpoint' or 'integrated'.")
+        if self.time_integration == "integrated" and not isinstance(self.creep, PowerLawCreep):
+            raise ValueError("Integrated time weighting requires power-law creep.")
         if isinstance(self.creep, SinhCreep) and self.creep.exponent < 1.0:
             raise ValueError("Global Sinh creep requires exponent >= 1 for a finite zero-stress slope.")
         if self.temperature_dependence is not None and not isinstance(self.creep, PowerLawCreep):
@@ -167,6 +175,15 @@ class IsotropicCreepMaterial:
         if not isfinite(start) or not isfinite(end) or not 0.0 <= start < end:
             raise ValueError("Require finite 0 <= time_start < time_end.")
         return max(0.0, end - max(start, self.activation_time))
+
+    def _flow_duration(self, law, start: float, end: float) -> float:
+        """Duration multiplying the endpoint rate, not a physical time step."""
+        start = max(start, self.activation_time)
+        if start >= end:
+            return 0.0
+        if self.time_integration == "endpoint" or law.time_exponent == 0.0:
+            return end - start
+        return _integrated_time_weight(start, end, law.time_exponent)
 
     @property
     def requires_temperature(self) -> bool:
@@ -350,8 +367,7 @@ class IsotropicCreepMaterial:
         )
         trial_deviator = deviatoric(trial_stress)
         q_trial = von_mises(trial_stress)
-        if self.activation_time:
-            dt = max(0.0, end - max(start, self.activation_time))
+        dt = self._flow_duration(creep_law, start, end)
         if dt == 0.0:
             return ImplicitCreepUpdate(
                 stress=trial_stress,
@@ -527,8 +543,7 @@ class IsotropicCreepMaterial:
             2.0 * self.shear_modulus * deviatoric_strain
             + self.bulk_modulus * trace[:, None, None] * identity
         )
-        if self.activation_time:
-            dt = max(0.0, end - max(start, self.activation_time))
+        dt = self._flow_duration(law, start, end)
         if dt == 0.0:
             return ImplicitCreepBatchUpdate(
                 stress=trial_stress,
@@ -696,6 +711,7 @@ class IsotropicCreepMaterial:
                 else self.temperature_dependence.as_dict()
             ),
             **({"activation_time": self.activation_time} if self.activation_time else {}),
+            **({"time_integration": "integrated"} if self.time_integration == "integrated" else {}),
             "integration": "backward_euler",
             "algorithmic_tangent": "analytical_consistent",
             "maturity": ("fem_integrated_foundation" if isinstance(self.creep, PowerLawCreep)
@@ -714,6 +730,16 @@ class IsotropicPowerLawCreepMaterial(IsotropicCreepMaterial):
         super().__post_init__()
         if not isinstance(self.creep, PowerLawCreep):
             raise TypeError("Use IsotropicCreepMaterial for non-power-law flow.")
+
+
+def _integrated_time_weight(start: float, end: float, exponent: float) -> float:
+    """Integral of (t/end)**exponent on 0 <= start < end, exponent > -1."""
+    power = exponent + 1.0
+    if start == 0.0:
+        return end / power
+    duration = end - start
+    log_ratio = log1p(duration / start) if duration <= start else log(end) - log(start)
+    return end * (-expm1(-power * log_ratio) / power)
 
 
 def _flow_rate_slope(law, equivalent, time, *, coefficient=None):
@@ -1265,18 +1291,10 @@ class PowerLawCreep:
             return float(self.coefficient * stress_factor * duration)
         if start == 0.0:
             return self.constant_stress_strain(stress, end)
-        power = self.time_exponent + 1.0
-        log_ratio = (
-            log1p(duration / start) if duration <= start
-            else log(end) - log(start)
-        )
-        # Factor around the upper endpoint. The fractional power difference
-        # stays in [0, 1], without subtracting two nearly equal accumulated
-        # strains or overflowing expm1 for widely separated endpoints.
         return float(
-            self.coefficient * self.reference_time * stress_factor
-            * (end / self.reference_time) ** power
-            * (-expm1(-power * log_ratio)) / power
+            self.coefficient * stress_factor
+            * (end / self.reference_time) ** self.time_exponent
+            * _integrated_time_weight(start, end, self.time_exponent)
         )
 
     def tensor_increment(
@@ -1418,6 +1436,7 @@ def isotropic_power_law(
     reference_stress: float = 1.0,
     reference_time: float = 1.0,
     activation_time: float = 0.0,
+    time_integration: str = "endpoint",
     name: str = "isotropic power-law creep",
 ) -> IsotropicPowerLawCreepMaterial:
     """Create one Abaqus-style material record with elastic and creep data."""
@@ -1438,7 +1457,8 @@ def isotropic_power_law(
         name=f"{name} creep law",
     )
     return IsotropicPowerLawCreepMaterial(
-        elastic=elastic, creep=law, name=name, activation_time=activation_time
+        elastic=elastic, creep=law, name=name, activation_time=activation_time,
+        time_integration=time_integration,
     )
 
 
@@ -1622,6 +1642,7 @@ def isotropic_arrhenius_power_law(
     reference_time: float = 1.0,
     gas_constant: float = 8.31446261815324,
     activation_time: float = 0.0,
+    time_integration: str = "endpoint",
     name: str = "isotropic Arrhenius power-law creep",
 ) -> IsotropicPowerLawCreepMaterial:
     """Create elasticity plus a globally consumable Arrhenius creep law."""
@@ -1649,6 +1670,7 @@ def isotropic_arrhenius_power_law(
         creep=dependence.at_temperature(reference_temperature),
         temperature_dependence=dependence,
         activation_time=activation_time,
+        time_integration=time_integration,
         name=name,
     )
 

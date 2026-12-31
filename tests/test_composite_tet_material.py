@@ -153,13 +153,18 @@ def test_j2_failure_rolls_back_whole_step(independent, mean):
     u = s.state.u.x.array.copy()
     provider = s.residual.internal.material_batch.material.provider
     original = provider.update
+    trials = []
 
     def fail(point):
+        trials.append((point.time, point.time_increment))
         raise RuntimeError("injected material failure")
 
     provider.update = fail
     with pytest.raises(Exception, match="injected material failure"):
         s.run(until_step=8)
+    # The rejected trial must belong to increment 8, not a replay of station 7.
+    assert trials[0] == pytest.approx((8 * s.dt, s.dt))
+    assert s.completed_steps == 7
     assert s.residual.snapshot() == snap
     np.testing.assert_array_equal(s.state.u.x.array, u)
     provider.update = original
@@ -362,6 +367,7 @@ def test_j2_mpi_single_rank_failure_rolls_back():
     reference.solve_result()
     np.testing.assert_array_equal(s.state.u.x.array, reference.state.u.x.array)
     assert batch.snapshot() == reference.residual.internal.material_batch.snapshot()
+    assert s.history_records == reference.history_records
 
 
 @pytest.mark.parametrize("mean", [False, True])
@@ -456,6 +462,9 @@ def test_explicit_history_transaction_is_detached_and_cuda_cannot_fall_back(monk
     assert b.snapshot() == disk
     monkeypatch.setenv("AGENTFEM_J2_DEVICE", "cuda")
     monkeypatch.setitem(sys.modules, "torch", None)
-    with pytest.raises(RuntimeError, match="PyTorch"):
+    # Device selection rejects MPI before importing a single-rank backend.
+    error, message = ((RuntimeError, "PyTorch") if MPI.COMM_WORLD.size == 1
+                      else (ValueError, "CUDA J2 requires one rank"))
+    with pytest.raises(error, match=message):
         b.evaluate(u, .02)
     assert b.trial is None and b.snapshot() == disk

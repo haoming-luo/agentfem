@@ -1,0 +1,316 @@
+{
+  "commit": "3083cca3",
+  "wheel_sha256": "b1123f4bf0240a83d0daa5274dcca8ac53c8c84f9e25299123bfce9158a53381",
+  "python": "3.11.15",
+  "platform": "macOS arm64",
+  "mode": "r10c three-project rerun; installed wheel, CC=/usr/bin/clang, --local-runtime --require-verified --json; no Cast3M execution",
+  "input_manifest_sha256": "d751b18398cfed6ae9ec346590614758483f84fa3a5c1a0aeb31061b4e753404",
+  "prior_manifest_sha256": "7159465c3fc64991644f3733597e681c0e732dacf4d6c7b1500016765c78a902",
+  "prior_report_sha256": "5ba12d3a13ccdbc7c52f13d7418ec2ad33dfe4d4037f2ca4c88836ac8d722467",
+  "prior_inputs_and_results_hashes_verified": true,
+  "fixring_sha256": "e5d4b7fbf9451769109c27f0c44a4200c2c436a67bc8ea22d09a39d3744643e7",
+  "same_as_fixring": true,
+  "columns": [
+    "name",
+    "r10b_actual_or_null_if_new",
+    "actual",
+    "expected",
+    "atol",
+    "rtol",
+    "status",
+    "delta_vs_tester_r10c"
+  ],
+  "cases": [
+    {
+      "case": "chaboche2",
+      "id": "c10-01-3083cca3",
+      "input_sha256": {
+        "agentfem.toml": "e27dc3c977baacbcd22f57338c0f0aa5bb9d7116e769659ba30310e087112fcc",
+        "case.py": "180b052cd76914fc5a300fa8d5f93115be2fce3e11aef758ed6e6c4a68b67fba",
+        "specimen.py": "9487edfcf80243ff26b843b813edef3ec59625bf7456c01b3ad721fe34f29b78"
+      },
+      "exit": 0,
+      "gate_verified": true,
+      "checks": [
+        [
+          "membrane_patch",
+          2.7917668177224186e-12,
+          2.7917668177224186e-12,
+          0.0,
+          0.0005,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "archive_szz_100",
+          230.85690791378445,
+          230.84846608916828,
+          230.848466095189,
+          0.0,
+          0.0001,
+          "passed",
+          0.0
+        ],
+        [
+          "archive_szz_200",
+          -150.7910096195393,
+          -150.74505440512877,
+          -150.7450563956658,
+          0.0,
+          0.0001,
+          "passed",
+          0.0
+        ],
+        [
+          "archive_szz_300",
+          -236.32396925183153,
+          -236.32041663847752,
+          -236.3229485644268,
+          0.0,
+          0.0001,
+          "passed",
+          0.0
+        ],
+        [
+          "archive_szz_400",
+          146.7455845689136,
+          146.69058588245744,
+          146.6900665779636,
+          0.0,
+          0.0001,
+          "passed",
+          0.0
+        ],
+        [
+          "archive_szz_600",
+          239.08449131159378,
+          239.0837377100214,
+          239.0838493430581,
+          0.0,
+          0.0001,
+          "passed",
+          0.0
+        ]
+      ]
+    },
+    {
+      "case": "dy_devo4",
+      "id": "c10-02-3083cca3",
+      "input_sha256": {
+        "agentfem.toml": "12421c34bb6dd688b29d7a0d894b7797fe6bb64be84af45e75c0fcff97e5011b",
+        "case.py": "61ecc34c44057fe07c44ce358c65ecf401400a6838cc3295601b85b3e98699ff",
+        "linkage.py": "003b05d9df2cfc536634500e7ee1cdabfa2cc9efe68970c587d737da0b2fa131"
+      },
+      "exit": 0,
+      "gate_verified": true,
+      "checks": [
+        [
+          "force",
+          0.1167463564756931,
+          0.1167463564756931,
+          0.0,
+          0.710136,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "profile_force",
+          0.10454151544682849,
+          0.10454151544682849,
+          0.0,
+          1.7396399999999999,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "ux",
+          0.026824717223006635,
+          0.026824717223006635,
+          0.0,
+          0.163176,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "profile_ux",
+          0.02612394966061264,
+          0.02612394966061264,
+          0.0,
+          0.188856,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "ux_explicit",
+          0.0012983121465082192,
+          0.0012983121465082192,
+          0.00129833,
+          0.0,
+          0.009999999999999998,
+          "passed",
+          0.0
+        ],
+        [
+          "protocol_force",
+          null,
+          0.23155656185870863,
+          0.0,
+          0.710136,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "protocol_profile_force",
+          null,
+          0.18801942925726067,
+          0.0,
+          1.7396399999999999,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "protocol_ux",
+          null,
+          0.05320727297214388,
+          0.0,
+          0.163176,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "protocol_profile_ux",
+          null,
+          0.05051927985836379,
+          0.0,
+          0.188856,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "ux_devo",
+          null,
+          0.0012983318481633265,
+          0.00129833,
+          0.0,
+          0.009999999999999998,
+          "passed",
+          0.0
+        ]
+      ]
+    },
+    {
+      "case": "dy_devo8",
+      "id": "c10-03-3083cca3",
+      "input_sha256": {
+        "agentfem.toml": "6cae3154cf154ca2b6caf05cb9401122817549080ebe4c7d49ffe92fd3758e6a",
+        "case.py": "e5d4b7fbf9451769109c27f0c44a4200c2c436a67bc8ea22d09a39d3744643e7"
+      },
+      "exit": 0,
+      "gate_verified": true,
+      "checks": [
+        [
+          "max_x",
+          0.0007359706496341406,
+          0.0007359706496341406,
+          0.0,
+          0.0018,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "max_y",
+          0.0008700923264866071,
+          0.0008700923264866071,
+          0.0,
+          0.0012,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "max1_x",
+          0.0012934600201404117,
+          0.003800938622474029,
+          0.0,
+          0.005,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "max1_y",
+          0.0009626366073279512,
+          0.002398858579409793,
+          0.0,
+          0.004,
+          0.0,
+          "passed",
+          0.0
+        ],
+        [
+          "circle_end_y",
+          0.010427160344104316,
+          0.010427160344104316,
+          0.0104964,
+          0.0,
+          0.01,
+          "passed",
+          0.0
+        ],
+        [
+          "implicit_end_y",
+          null,
+          0.013202685906070672,
+          0.0132027,
+          0.0,
+          0.01,
+          "passed",
+          0.0
+        ],
+        [
+          "best_endpoint_error",
+          0.006596514604596204,
+          1.0675035657659038e-06,
+          0.0,
+          0.01,
+          0.0,
+          "passed",
+          0.0
+        ]
+      ],
+      "implicit_endpoint_relative_error": 1.0675035657659038e-06,
+      "step_sensitivity": [
+        [
+          2.5e-05,
+          0.013202685906070672
+        ],
+        [
+          1.25e-05,
+          0.011298482604591478
+        ],
+        [
+          6.25e-06,
+          0.01116678376287861
+        ]
+      ]
+    }
+  ],
+  "checks_total": 23,
+  "passed": 23,
+  "r10b_limits_retained": 17,
+  "notes": [
+    "chaboche2: end-of-increment lateral equilibrium, 10 s strain increments; retained 0.01% ONERA limit.",
+    "dy_devo4: local linkage replay is separate from native CD/Newmark.",
+    "dy_devo8: case-local orientation and velocity corrections; nominal endpoint is not evidence of time-step convergence."
+  ]
+}

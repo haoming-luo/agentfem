@@ -17,6 +17,74 @@ from dataclasses import dataclass
 import numpy as np
 
 
+def _split_quad_faces(spaces):
+    """Find split Q1 faces among volumes and their load skins by input ID.
+
+    The diagonals may run either way. This topological check does not detect
+    hanging vertices or infer ties between coincident but distinct nodes.
+    """
+    import basix
+
+    spaces = tuple(spaces)
+    if not any(s.mesh.topology.dim == 3 for s in spaces):
+        return []
+    layouts = []
+    for space in spaces:
+        if space.mesh.topology.dim in (2, 3):
+            geometry = space.mesh.geometry
+            ids = geometry.input_global_indices[geometry.dofmaps[0]]
+            layouts.append((ids, basix.cell.topology(space.element.basix_element.cell_type)[2]))
+    return _split_face_layouts(layouts)
+
+
+def _split_face_layouts(layouts):
+    """Check cell or facet layouts in Basix corner order, independent of degree."""
+    if {len(face) for _, faces in layouts for face in faces} != {3, 4}:
+        return []
+    triangles, quads = set(), []
+    for ids, faces in layouts:
+        for face in faces:
+            if len(face) == 3:
+                triangles.update(map(tuple, np.sort(ids[:, face], axis=1)))
+            else:
+                quads.extend(map(tuple, ids[:, face]))
+
+    def tri(i, j, k):
+        return tuple(sorted((i, j, k))) in triangles
+
+    # Even a single triangle creates a hanging trace along the diagonal.
+    return [(int(a), int(b), int(c), int(d)) for a, b, c, d in quads
+            if tri(a, b, d) or tri(a, c, d) or tri(a, b, c) or tri(b, c, d)]
+
+
+def _affine_trace_rows(points, faces):
+    """Equalize the two diagonal interpolants on a planar convex Q1 face.
+
+    The intersection of a bilinear trace and two linear triangle traces
+    consists of physical affine fields. Use the actual intersection, not
+    diagonal midpoints: those agree only on parallelograms.
+    """
+    from scipy.sparse import csr_matrix
+
+    rows = {}
+    for face in faces:
+        a, b, c, d = np.asarray(points[list(face)], dtype=float)
+        diagonals = np.column_stack((d-a, b-c))
+        (t, s), _, rank, sv = np.linalg.lstsq(diagonals, b-a, rcond=None)
+        gap = np.linalg.norm(diagonals @ [t, s] - (b-a))
+        # A collinear corner can round just inside (0, 1). Resolve each
+        # endpoint relative to the conditioning of the diagonal solve.
+        resolution = 128*np.finfo(float).eps*sv[0]
+        if (rank != 2 or min(t, 1-t, s, 1-s)*sv[-1] <= resolution
+                or gap > resolution):
+            raise ValueError(f"AFM-BLOCK-TRACE: expected a planar convex face at {face}.")
+        # A surface and a volume may describe the same face in different orders.
+        rows[tuple(sorted(face))] = (face, (1-t, s-1, -s, t))
+    ids, weights = map(np.asarray, zip(*rows.values()))
+    return csr_matrix((weights.ravel(), ids.ravel(), np.arange(0, ids.size+1, 4)),
+                      shape=(len(rows), len(points)))
+
+
 @dataclass(frozen=True)
 class InteriorFacetPair:
     """Two cells adjacent to one owned interior facet on the current partition."""

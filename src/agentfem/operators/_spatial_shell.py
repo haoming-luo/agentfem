@@ -11,7 +11,7 @@ import ufl
 from .. import loads
 from ..boundary_models.shell_surface import AmbiguousProjection, ToolProjector
 from ..boundary_models.contact_work import _translation_work
-from ..boundary_models._surface_response import face_response
+from ..boundary_models._surface_response import _built_in_laws, face_response
 from ..constitutive.quadrature import QuadratureField, _QuadratureExpressionEvaluator
 
 
@@ -52,18 +52,20 @@ def _field(domain, name, shape, degree):
 class _FaceForms:
     """Same virtual work for all tools; offset and axis are runtime data."""
 
-    def __init__(self, shell, test, offset, thickness_mode, ctrl=None, *, degree=4):
+    def __init__(self, shell, test, offset, thickness_mode, ctrl=None, *, degree=4, explicit=False):
         from dolfinx import fem
         domain = shell.section.domain
         self.face = face = shell.face_position(signed_offset=fem.Constant(domain, float(offset)),
                                                thickness_mode=thickness_mode)
         self.force = _field(domain, "face_traction", (3,), degree)
-        self.anchor = _field(domain, "face_trial", (3,), degree)
-        self.jac = _field(domain, "face_tangent", (3, 3), degree)
         self.measure = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": degree})
-        # The update is external to UFL. This affine expansion is evaluated at
-        # its own anchor. Derivative of the virtual face gives the moment term.
-        traction = self.force.function + self.jac.function * (face - self.anchor.function)
+        # Both paths differentiate the offset face for the physical moment.
+        # Only an implicit Newton correction needs the traction derivative.
+        traction = self.force.function
+        if not explicit:
+            self.anchor = _field(domain, "face_trial", (3,), degree)
+            self.jac = _field(domain, "face_tangent", (3, 3), degree)
+            traction += self.jac.function * (face - self.anchor.function)
         self.travel = None
         if ctrl is not None:
             self.travel = fem.Constant(domain, float(ctrl.initial_travel))
@@ -97,10 +99,11 @@ class _Face(_FaceForms):
         self.domain = domain = shell.section.domain
         self.offset = shell.section.thickness * (0.5 if pair.side == "top" else -0.5)
         super().__init__(shell, test, self.offset, pair.thickness_mode,
-                         pair.force_control if coupled else None, degree=pair.quadrature_degree)
-        self.evaluate = _QuadratureExpressionEvaluator.create(self.face, self.anchor, value_shape=(3,))
-        points = len(self.anchor.points)
-        cells = np.arange(len(self.anchor.values) // points)
+                         pair.force_control if coupled else None, degree=pair.quadrature_degree,
+                         explicit=explicit)
+        self.evaluate = _QuadratureExpressionEvaluator.create(self.face, self.force, value_shape=(3,))
+        points = len(self.force.points)
+        cells = np.arange(self.force.point_count // points)
         if pair.region is not None:
             from ..mesh import CellRegion
 
@@ -110,7 +113,7 @@ class _Face(_FaceForms):
             if not len(cells):
                 raise ValueError(f"{pair.name}: empty shell region.")
         self.index = (cells[:, None] * points + np.arange(points)).ravel()
-        self.weights = self.anchor.owned_physical_weights()[self.index]
+        self.weights = self.force.owned_physical_weights()[self.index]
         self.cells = domain.topology.original_cell_index[self.index // points]
         self.q = self.index % points
         from ..constitutive.quadrature import _material_record
@@ -130,7 +133,7 @@ class _Face(_FaceForms):
         for a in (self.cells, self.q, self.weights, *geometry):
             legacy.update(np.ascontiguousarray(a).tobytes())
         self.legacy_identity = legacy.hexdigest()
-        self.identity = _face_identity(inputs, self.cells, self.q, geometry, self.anchor)
+        self.identity = _face_identity(inputs, self.cells, self.q, geometry, self.force)
 
     def assign(self, field, values):
         if len(self.index) == field.point_count:
@@ -140,12 +143,24 @@ class _Face(_FaceForms):
             complete[self.index] = values
             field.assign(complete)
 
-    def trial(self, time, old, *, initial=False, travel=None, tangent=True):
+    def _pose(self, time, travel):
         x = self.evaluate.evaluate()
         if not np.isfinite(x).all():
             raise ValueError(f"{self.pair.name}: degenerate or nonfinite trial shell face.")
         position = self.pair.position(time, travel=travel)
-        state, K = face_response(self.projector, x[self.index], position, old, tangent=tangent)
+        # The full-domain rule is already in cell/point order. The response
+        # owns a snapshot, so do not gather a second copy of the same rows.
+        samples = x if self.pair.region is None else x[self.index]
+        return x, samples, position
+
+    def trial(self, time, old, *, initial=False, travel=None, tangent=True):
+        x, samples, position = self._pose(time, travel)
+        response = face_response(self.projector, samples, position, old, tangent=tangent)
+        return self._finish(x, position, old, response, initial=initial, travel=travel)
+
+    def _finish(self, x, position, old, response, *, initial=False, travel=None):
+        state, K = response
+        tangent = K is not None
         if not initial:
             if self.travel is not None:
                 self.travel_anchor.value = float(travel)
@@ -333,6 +348,37 @@ class SpatialShellEquilibrium:
             pending[name] = face.identity, face.trial(
                 time, previous[name], travel=travel, tangent=tangent)
         return pending
+
+    def explicit_trial(self, time, previous, dt, pool, linearize):
+        """Overlap independent mesh projections and material blocks.
+
+        Keep all DOLFINx field access, load evaluation and publication on
+        the owner thread. A worker never waits for another worker.
+        """
+        if pool is None or not self.contacts or not all(
+                f.projector.tree is not None and _built_in_laws(f.pair)
+                for f in self.contacts.values()):
+            pending = self.trial(time, previous, tangent=False)
+            self.shell.refresh(time=time, dt=dt, _pool=pool, _linearize=linearize)
+            return pending
+
+        from concurrent.futures import wait
+        jobs = {}
+        try:
+            for name, face in self.contacts.items():
+                x, samples, position = face._pose(time, None)
+                job = pool.submit(face_response, face.projector, samples, position,
+                                  previous[name], tangent=False)
+                jobs[name] = x, position, job
+            self.shell.refresh(time=time, dt=dt, _pool=pool, _linearize=linearize)
+            pending = {}
+            for name, (x, position, job) in jobs.items():
+                face = self.contacts[name]
+                pending[name] = face.identity, face._finish(x, position, previous[name], job.result())
+            return pending
+        except BaseException:
+            wait(job for _, _, job in jobs.values())
+            raise
 
     def commit(self, pending):
         self.shell._spatial_states = pending

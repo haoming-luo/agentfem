@@ -1,11 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Haoming Luo and AgentFEM contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Unit-volume affine patches for installed stress stiffness and plane-strain tangents."""
+"""Unit-volume patches for installed stiffness, inertia and plane-strain tangents."""
 import json
 from pathlib import Path
 import sys
 
 import numpy as np
+
+
+_HEX20_PATCHES = {"hex20-stiffness", "hex20-mass"}
 
 
 def verify_mumps_supports():
@@ -36,7 +39,7 @@ def patches():
     from dolfinx import fem, mesh
     from mpi4py import MPI
     import ufl
-    from agentfem import elements, forms, operators, studies
+    from agentfem import elements, fields, forms, operators, studies
     from agentfem.operators.elasticity import internal_force_vector, stiffness_operator
     from agentfem.backends._compiled_forms import CATALOG, PLANE
     from agentfem.constitutive import elasticity, hyperelasticity
@@ -99,6 +102,18 @@ def patches():
     force = internal_force_vector(u, test, mat, study=study)
     yield "tet15-force", force.expression, x, -28.8
 
+    # u = (x², 0, 0): the unit cube integrates (2x)² to 4/3 and x⁴ to 1/5.
+    # A linear brick or reduced quadrature cannot reproduce both moments.
+    domain = mesh.create_unit_cube(MPI.COMM_SELF, 2, 1, 1, cell_type=mesh.CellType.hexahedron)
+    field = fields.displacement(domain, element=elements.hex20_displacement_element())
+    field.value.interpolate(lambda p: np.vstack((p[0]**2, np.zeros_like(p[1:3]))))
+    x = field.value.x.array.copy()
+    dx = ufl.dx(degree=4)
+    K = operators.stiffness_operator(field, mat, study=studies.modal_solid(dimension=3), measure=dx)
+    M = operators.mass_operator(field, density=7.5, measure=dx)
+    yield "hex20-stiffness", K.expression, x, 1440.*4/3
+    yield "hex20-mass", M.expression, x, 7.5/5
+
 
 def verify(mode):
     if mode != "petsc":
@@ -127,9 +142,21 @@ def verify(mode):
 
     measurements = {}
     for key, form, x, exact in patches():
+        if mode != "petsc" and key in (*_HEX20_PATCHES, "tet15-stiffness"):
+            from agentfem import forms
+            from agentfem.backends import _compiled_forms as pack
+            space = form.arguments()[0].ufl_function_space()
+            normalized, _ = pack.signature(form)
+            _, kernel = pack._load(forms._operator_signature(normalized))
+            print(key, "Basix builder:", int(kernel.finite_element_hashes[0]),
+                  "consumer:", space.element.basix_element.hash(), flush=True)
         if key in measurements:
             raise ValueError(f"Duplicate patch {key}")
-        value = matrix(form, x) if len(form.arguments()) == 2 else load(form, x)
+        try:
+            value = matrix(form, x) if len(form.arguments()) == 2 else load(form, x)
+        except Exception as exc:
+            exc.add_note(f"Installed {mode} operator: {key}")
+            raise
         np.testing.assert_allclose(value, exact, rtol=1.e-11, atol=1.e-12, err_msg=key)
         measurements[key] = value
     if missing := required_patches() - measurements.keys():
@@ -140,6 +167,8 @@ def verify(mode):
 def required_patches(*, legacy=False):
     """Independent regression floor. Shrinking the build catalog cannot shrink this set."""
     names = {"tet15-stiffness", "tet15-force"}
+    if not legacy:
+        names.update(_HEX20_PATCHES)
     for strain in (-.02, .01):
         names.update((f"PK1-{strain}", f"dPK1-{strain}"))
     for cell in ("triangle", "quadrilateral", "tetrahedron", "hexahedron"):
@@ -172,7 +201,8 @@ def compare_operators(reference, candidate, *, require_current=False):
     if a.keys() != b.keys():
         raise AssertionError(f"Different operator sets: {sorted(a.keys() ^ b.keys())}")
     required = required_patches()
-    if require_current or a.keys() != required_patches(legacy=True):
+    historical = (required_patches(legacy=True), required - _HEX20_PATCHES)
+    if require_current or a.keys() not in historical:
         if missing := required - a.keys():
             raise AssertionError(f"Missing operator measurements: {sorted(missing)}")
     errors = {}

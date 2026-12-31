@@ -18,6 +18,8 @@ from typing import Iterable, Mapping
 
 import numpy as np
 
+from .._observations import _require_unmasked
+
 
 def _name(value: str, *, label: str = "name") -> str:
     selected = str(value).strip()
@@ -26,10 +28,11 @@ def _name(value: str, *, label: str = "name") -> str:
     return selected
 
 
-def _finite_array(value, *, label: str) -> np.ndarray:
+def _finite_array(value, *, label: str, dtype=float) -> np.ndarray:
+    _require_unmasked(value, label=label)
     if np.iscomplexobj(value):
         raise ValueError(f"{label} requires real values; declare real/imaginary or amplitude/phase separately.")
-    array = np.asarray(value, dtype=float)
+    array = np.asarray(value, dtype=dtype)
     if not np.all(np.isfinite(array)):
         raise ValueError(f"{label} must contain only finite values.")
     return array
@@ -418,7 +421,8 @@ class SimulationResult:
         """Register a path. Required exports must be present and keep their key.
 
         For collective publication, finish writing first and register the
-        same shared file on every rank. Ordinary registrations remain optional.
+        same shared file on every rank. Required paths refer to actual files
+        at registration. Optional relative paths remain manifest-relative.
         """
         name = _name(name)
         selected = Path(path)
@@ -428,9 +432,42 @@ class SimulationResult:
                 raise ValueError(f"AFM-ARTIFACT: {name!r} already names {existing}, not {selected}.")
             if not selected.is_file():
                 raise ValueError(f"AFM-ARTIFACT: missing file for {name!r}: {selected}.")
+            # Keep the link itself so a later retarget still fails the check.
             self._required_artifacts[name] = selected.resolve()
-        self.artifacts[name] = selected
+            self.artifacts[name] = selected.absolute()
+        else:
+            self.artifacts[name] = selected
         return selected
+
+    def add_table(self, name: str, path: str | Path, values, *, columns, required=False) -> Path:
+        """Write and register one finite numeric CSV, in the supplied column order.
+
+        For single-writer reports, not rank-local partitions or large field
+        storage. Use add_artifact after a collective writer for distributed data.
+        """
+        from io import StringIO
+        from .._atomic_text import atomic_write_text
+
+        name = _name(name)
+        target = Path(path)
+        if name in self.artifacts or any(
+            target.resolve() == Path(p).resolve() for p in self.artifacts.values()
+        ):
+            raise ValueError(f"AFM-ARTIFACT: duplicate table key or path: {name!r}.")
+        labels = tuple(columns.split(",") if isinstance(columns, str) else columns)
+        if (not labels or any(not isinstance(x, str) or not x.strip()
+                              or any(c in x for c in ',\"\r\n') for x in labels)
+                or len({x.strip() for x in labels}) != len(labels)):
+            raise ValueError("Supply distinct, nonempty CSV column labels.")
+        rows = _finite_array(values, label=name)
+        if rows.ndim != 2 or not len(rows) or rows.shape[1] != len(labels):
+            raise ValueError("Expected a nonempty matrix with one column per label.")
+        stream = StringIO()
+        np.savetxt(stream, rows, delimiter=",", header=",".join(labels), comments="")
+        atomic_write_text(target, stream.getvalue())
+        # Even an optional table was written relative to the working directory.
+        self.add_artifact(name, target.absolute(), required=required)
+        return target
 
     def add_checkpoint(self, checkpoint: CheckpointRecord) -> CheckpointRecord:
         """Register restart state without confusing it with a result field."""
@@ -506,8 +543,11 @@ class SimulationResult:
             require_nonempty=True,
         )
 
-    def add_verification(self, report):
-        """Attach scientific trust evidence without changing solver status.
+    def add_verification(self, report, *, replace: bool = False):
+        """Accumulate verification evidence without changing solver status.
+
+        Use replace=True only to intentionally discard the previous assessment.
+        Conflicting claims with the same name are rejected before mutation.
 
         ``status='completed'`` describes execution.  The verification report
         separately distinguishes computed, converged, verified, and validated
@@ -519,8 +559,45 @@ class SimulationResult:
 
         if not isinstance(report, VerificationReport):
             raise TypeError("add_verification requires a VerificationReport.")
+        previous = self.verification
+        if previous is not None and not replace:
+            from dataclasses import replace as updated
+            from ..verification import _unique_claims
+
+            if previous.scope != report.scope or (
+                previous.quality_policy and report.quality_policy
+                and previous.quality_policy != report.quality_policy
+            ):
+                raise ValueError("Incompatible verification scopes or policies; use replace=True explicitly.")
+            from ..verification import trust_rank
+            levels = (previous.minimum_trust_level, report.minimum_trust_level)
+            report = updated(
+                report, claims=_unique_claims((*previous.claims, *report.claims)),
+                computed=previous.computed and report.computed,
+                converged=previous.converged and report.converged,
+                quality_policy=previous.quality_policy or report.quality_policy,
+                minimum_trust_level=max(filter(None, levels), key=trust_rank, default=None),
+            )
         self.verification = report
         return report
+
+    def check_quantity(self, observable: str, *, expected, reference: str, name=None,
+                       absolute_tolerance=0., relative_tolerance=0., strict=False):
+        """Compare an existing named quantity, retaining earlier verification.
+
+        Use a direct VerificationClaim for other samples, validity domains
+        or additional evidence. A failed comparison does not fail the solve.
+        """
+        from ..verification import VerificationClaim, report
+
+        claim = VerificationClaim.compare(
+            name=observable if name is None else name, observable=observable,
+            actual=self.quantity(observable), expected=expected, reference=reference,
+            absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
+            strict=strict,
+        )
+        self.add_verification(report(claim))
+        return claim
 
     def add_performance(self, evidence):
         """Attach portable execution-cost evidence without changing trust."""
@@ -900,7 +977,10 @@ class SimulationResult:
                     artifact = Path(value).expanduser()
                     if not artifact.is_absolute():
                         artifact = output.parent / artifact
-                    if artifact.resolve() == output.resolve():
+                    resolved = artifact.resolve()
+                    if name in self._required_artifacts and resolved != self._required_artifacts[name]:
+                        raise ValueError(f"AFM-ARTIFACT: manifest points to a different file for {name!r}.")
+                    if resolved == output.resolve():
                         del record["artifacts"][name]
                 record["runtime"] = runtime_manifest()
                 record["provenance_seal"] = seal_manifest(

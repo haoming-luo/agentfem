@@ -159,6 +159,30 @@ def _heat_step(*, checkpoint=None, steps: int = 4, unit_system=None):
     )
 
 
+def test_heat_ledger_restores_only_once_after_loading(tmp_path, monkeypatch):
+    live = _heat_step()
+    monitor = type(live.history_monitor)
+    original = monitor.restore
+    restored = []
+
+    def record_restore(self, row):
+        restored.append(row["time"])
+        return original(self, row)
+
+    monkeypatch.setattr(monitor, "restore", record_restore)
+    live.run(until_step=2)
+    checkpoint = live.save_checkpoint(tmp_path / "paused")
+    live.run()
+    assert restored == []
+
+    resumed = _heat_step()
+    resumed.load_checkpoint(checkpoint)
+    resumed.run(until_step=3)
+    resumed.run()
+    assert restored == [2 * live.dt]
+    assert resumed.history_records == live.history_records
+
+
 @pytest.mark.parametrize('kind', ['explicit', 'implicit', 'heat'])
 def test_output_segment_reset_and_declared_units_leave_solution_unchanged(tmp_path, kind):
     from agentfem import units
@@ -291,6 +315,140 @@ def test_transient_result_accepts_shared_history_and_probe_requests():
     assert np.all(
         np.diff(simulation.histories["center_temperature"].values) <= 0.0
     )
+
+
+@pytest.mark.parametrize("history_every, stop", [(1, 3), (2, 3), (3, 3), (5, 4)])
+def test_group_observes_each_station_once_independent_of_storage(history_every, stop):
+    step = _dynamic_step(implicit=False)
+    step.history_every = history_every
+    visits = []
+
+    def measure(step, time):
+        k = step.completed_steps
+        visits.append((k, time))
+        return {"signal": k, "signed": -k}
+
+    group = results.history_group(measure, units={"signed": "N", "signal": "1"})
+    with pytest.raises(RuntimeError, match="No accepted"):
+        _ = group.current
+    step.run(history=group, stop_when=lambda info: group.current["signal"] == stop)
+    history = step.solve_result().histories["signed"]
+    np.testing.assert_array_equal(history.values, -np.array(sorted({0, *range(history_every, stop, history_every), stop})))
+    assert history.unit == "N"
+    assert visits == [(k, k*step.dt) for k in range(stop+1)]
+    with pytest.raises(TypeError):
+        group.current["signed"] = 23
+
+
+def test_observation_runs_between_stored_frames_without_stop_rule():
+    step = _dynamic_step(implicit=False)
+    step.history_every = 3
+    calls = []
+
+    def force(s, t):
+        calls.append(t)
+        return {"force": 10 - s.completed_steps}
+
+    group = results.history_group(force, units={"force": "N"})
+    step.run(history=group, until_step=2)
+    assert group.current["force"] == 8 and len(step.history_records) == 1
+    step.run(history=group)
+    assert group.current["force"] == 6
+    np.testing.assert_array_equal(calls, np.arange(5)*step.dt)
+    np.testing.assert_array_equal(step.solve_result().histories["force"].values, [10, 7, 6])
+
+
+def test_group_peaks_include_discarded_rows_and_are_scoped_to_one_solve():
+    step = _dynamic_step(implicit=False)
+    step.history_every = 3
+    signal = [-9., -4., -1., -3., -7.]
+    group = results.history_group(
+        lambda s, t: {"signed": signal[s.completed_steps]}, units={"signed": "N"},
+    )
+    step.run(history=group)
+    stored = step.solve_result().histories["signed"]
+    assert list(stored.values) == [-9., -3., -7.]
+    assert group.maximum["signed"] == -1.
+    with pytest.raises(TypeError):
+        group.maximum["signed"] = 0.
+    second = _dynamic_step(implicit=False)
+    with pytest.raises(ValueError, match="fresh history group"):
+        second.run(history=group)
+    assert second.completed_steps == 0
+
+
+@pytest.mark.parametrize("bad", [{"force": float("nan")}, {"other": 0.}])
+def test_invalid_group_payload_cannot_hide_between_stored_stations(bad):
+    step = _dynamic_step(implicit=False)
+    step.history_every = 3
+    group = results.history_group(
+        lambda s, t: bad if s.completed_steps == 2 else {"force": 2.},
+        units={"force": "N"},
+    )
+    with pytest.raises(ValueError):
+        step.run(history=group)
+    assert step.completed_steps == 2
+    with pytest.raises(RuntimeError, match="No accepted"):
+        _ = group.current
+
+
+@pytest.mark.parametrize("stop", [1, 2, 3, 4])
+def test_terminal_frame_is_unique_and_result_does_not_continue(tmp_path, stop):
+    step = _dynamic_step(implicit=False)
+    step.save_every = 2
+    visits = []
+
+    def done(info):
+        visits.append(info.index)
+        return info.index == stop
+
+    frames = []
+    step.run(stop_when=done, output=tmp_path / "end.xdmf", on_frame=frames.append)
+    result = step.solve_result()
+    assert step.completed_steps == stop
+    assert visits == list(range(1, stop+1))
+    expected = sorted({0, *range(2, stop+1, 2), stop})
+    assert [frame.index for frame in frames] == expected
+    assert all(frame.should_save for frame in frames)
+    np.testing.assert_allclose(step.last_output_frame_times, np.array(expected)*step.dt)
+    np.testing.assert_array_equal(result.histories["accepted_increment"].values, visits)
+    with pytest.raises(RuntimeError, match="terminal event"):
+        step.run()
+
+
+def test_one_call_terminal_result_includes_unscheduled_peak_and_field(tmp_path):
+    step = _dynamic_step(implicit=False)
+    step.save_every, step.history_every = 2, 4
+    visits, frames = [], []
+
+    def response(step, t):
+        visits.append(t)
+        return {"traction": [0., 10., 4., -1.][step.completed_steps]}
+
+    sensor = results.history_group(response, units={"traction": "Pa"})
+    solution = step.solve_result(
+        output=tmp_path / "event.xdmf",
+        history=sensor,
+        stop_when=lambda info: sensor.current["traction"] < 0.,
+        on_frame=lambda info: frames.append(info.index),
+    )
+    assert visits == [k*step.dt for k in range(4)]
+    assert frames == [0, 2, 3]
+    assert solution.metadata["transient"]["stopped_by_event"]
+    assert solution.metadata["transient"]["completed_steps"] == 3
+    assert sensor.maximum["traction"] == 10.
+    np.testing.assert_array_equal(solution.histories["traction"].values, [0., -1.])
+    np.testing.assert_array_equal(step.last_output_frame_times, np.array(frames)*step.dt)
+    with pytest.raises(RuntimeError, match="before completion"):
+        step.solve_result(on_frame=frames.append)
+    assert frames == [0, 2, 3]
+
+
+def test_implicit_does_not_ignore_explicit_callbacks():
+    step = _dynamic_step(implicit=True)
+    with pytest.raises(ValueError, match="require explicit"):
+        step.solve_result(stop_when=lambda info: True)
+    assert step.completed_steps == 0
 
 
 @pytest.mark.parametrize("implicit", [False, True])

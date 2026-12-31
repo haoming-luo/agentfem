@@ -51,8 +51,10 @@ def compare_records(reference: Mapping, candidate: Mapping, *,
     Admission requires completed result manifests, identical declared units and
     shapes, and identical history coordinates unless stations and an explicit
     sampling rule are supplied. Extrapolation is forbidden. Unknown units fail closed: use
-    an explicit dimensionless unit such as ``1`` where appropriate. Metadata
-    identity is reported, not equated with physical equivalence. Relative error
+    an explicit dimensionless unit such as ``1`` where appropriate.
+    ``scientific_inputs_equal`` compares only declared inputs, not physical
+    equivalence. It is None unless both manifests are complete, nonempty and
+    fingerprint-checked. It does not affect trust or tolerances. Relative error
     at zero reference norm is unavailable; absolute error remains reported.
     Set include_samples=True to retain aligned values for export.
     """
@@ -142,12 +144,17 @@ def compare_records(reference: Mapping, candidate: Mapping, *,
     status = ("incompatible" if any(c["status"] == "incompatible" for c in checks)
               else "outside_tolerance" if any(c["status"] == "outside_tolerance" for c in checks)
               else "within_tolerance")
+    from ..provenance import _declared_input_identity
+
+    left_inputs = _declared_input_identity(reference.get("scientific_inputs"))
+    right_inputs = _declared_input_identity(candidate.get("scientific_inputs"))
     return {"schema": "agentfem.result-comparison", "schema_version": "0.1.0",
             "status": status, "checks": checks,
             "reference_trust": reference.get("trust_level"),
             "candidate_trust": candidate.get("trust_level"),
-            "scientific_inputs_equal": (reference["scientific_inputs"] == candidate["scientific_inputs"]
-                if reference.get("scientific_inputs") and candidate.get("scientific_inputs") else None),
+            "scientific_inputs_scope": "declared_inputs_only",
+            "scientific_inputs_equal": (None if left_inputs is None or right_inputs is None
+                                        else left_inputs == right_inputs),
             "scope": "selected_observables_only_not_scientific_validation"}
 
 
