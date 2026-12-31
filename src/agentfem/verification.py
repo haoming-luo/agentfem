@@ -302,6 +302,7 @@ class ReferenceScope:
     fingerprint: str
     _inputs: str = field(repr=False)
     _arrays: str = field(repr=False)
+    _motion: str | None = field(default=None, repr=False)
 
     def __init__(self, *, source: str, domain: str, expected_fingerprint: str,
                  inputs: Mapping[str, object], arrays: Mapping[str, object] | None = None):
@@ -358,6 +359,58 @@ class ReferenceScope:
     @property
     def applicable(self):
         return self.fingerprint == self.expected_fingerprint
+
+    @classmethod
+    def for_prescribed_motion(cls, *, model, step, nodes, mass, support, source, domain,
+                              expected_fingerprint, inputs, arrays):
+        """Scope a fixed-step serial nodal model driven by one prescribed velocity.
+
+        Supply geometry, connectivity and problem-specific choices explicitly.
+        Register every other support by physical location, independent of order.
+        This is not a snapshot of arbitrary callbacks or external load providers.
+        """
+        import json
+        from .constraints import dirichlet_constraints
+        supports = tuple(dirichlet_constraints(model.constraints))
+        if (step.integrator.mass is not mass or step.study is not model.study
+                or sorted(map(id, supports)) != sorted(map(id, step.prescribed))
+                or len(supports) != len(model.constraints)):
+            raise ValueError("Require the step's actual mass, study and complete Dirichlet set.")
+        if (sum(bc is support for bc in supports) != 1
+                or getattr(support, "explicit_rates", None) != "velocity_control"
+                or getattr(step, "update_load", None) is not None):
+            raise ValueError("Select a registered velocity control without external load updates.")
+        if (set(inputs) & {"study", "residual", "dt", "limit", "rates", "additional_supports"}
+                or set(arrays) & {"drive", "fixed", "mass"}):
+            raise ValueError("Do not override automatically recorded inputs.")
+        clock = np.arange(step.steps + 1) * step.dt
+        records = [nodes.support_record(bc, times=clock) for bc in supports]
+        positions = [tuple(p) for record in records for p in record["positions"]]
+        if len(set(positions)) != len(positions):
+            raise ValueError("Overlapping support prescriptions.")
+        others = sorted((r for bc, r in zip(supports, records) if bc is not support),
+                        key=lambda r: r["positions"])
+        settings = dict(inputs, study=model.study.summary(), residual=step.residual.summary(),
+                        dt=step.dt, limit=step.steps, rates=support.explicit_rates)
+        if others:
+            settings["additional_supports"] = others
+        motion = support.amplitude
+        data = dict(arrays, mass=nodes.values(mass), fixed=nodes.constrained(*supports),
+                    drive=np.column_stack((motion.sample(clock), motion.sample(clock, derivative=1))))
+        scope = cls(source=source, domain=domain, expected_fingerprint=expected_fingerprint,
+                    inputs=settings, arrays=data)
+        main = next(r for bc, r in zip(supports, records) if bc is support)
+        object.__setattr__(scope, "_motion", json.dumps(dict(primary=main, others=others)))
+        return scope
+
+    def attach_to(self, result):
+        """Register declared inputs and the reference applicability, without changing checks."""
+        result.add_scientific_inputs(self.inputs)
+        if self._motion is not None:
+            import json
+            result.metadata["prescribed_motion"] = json.loads(self._motion)
+        result.metadata["experiment"] = dict(inputs=self.inputs, fingerprint=self.fingerprint,
+                                             reference=self.applicable, arrays=self.arrays)
 
     def compare(self, *, name, observable, actual, expected, absolute_tolerance=0.,
                 relative_tolerance=0., strict=False, protocol=None, required_protocol=None):

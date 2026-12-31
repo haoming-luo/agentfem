@@ -4547,6 +4547,26 @@ def fit_front_speed(
     return record
 
 
+def front_speed_protocol(fit, *, required):
+    """Compare the executed interval and fit settings with an independent protocol.
+
+    Require physical endpoints and units. Only roundoff at a few floating-point
+    spacings is normalized. Never infer the interval from the retained samples.
+    """
+    import math
+    keys = ("history", "sampling", "method", "minimum_samples", "advance_tolerance",
+            "position_tolerance", "position_unit", "time_unit", "start_position", "end_position")
+    if set(required) != set(keys) or any(k not in fit for k in keys):
+        raise ValueError("Specify the complete front measurement protocol.")
+    actual = {k: fit[k] for k in keys}
+    for k in ("start_position", "end_position"):
+        value, target = actual[k], required[k]
+        if not math.isfinite(value) or not math.isfinite(target):
+            raise ValueError("Expected finite window endpoints.")
+        if abs(value-target) <= 8*max(math.ulp(value), math.ulp(target)):
+            actual[k] = target
+    return dict(protocol=actual, required_protocol=dict(required))
+
 def interface_front_history(
     time_values,
     path_coordinate,

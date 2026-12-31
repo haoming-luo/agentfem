@@ -203,6 +203,40 @@ class BoundaryRegion:
             return np.empty(0, dtype=np.int32)
         return np.asarray(self.facet_tags.find(self.tag), dtype=np.int32)
 
+    def straight_path(self, *, origin, direction, tolerance=1e-12):
+        """Return input node IDs, coordinates and distance along a serial 2D exterior line.
+
+        Origin must be an endpoint. Connectivity, not coincident coordinates,
+        determines adjacency. Reverse the tangent and exchange endpoints to reverse.
+        """
+        from dolfinx import mesh as dm
+        grid = self.domain
+        if (grid.comm.size != 1 or grid.topology.dim != 2 or grid.geometry.dim != 2
+                or len(grid.geometry.cmaps) != 1 or grid.geometry.cmaps[0].degree != 1
+                or not self.facets.size):
+            raise ValueError("Expected a nonempty serial 2D linear boundary.")
+        base, t = np.asarray(origin, float), np.asarray(direction, float)
+        if (base.shape != (2,) or t.shape != (2,) or not np.isfinite([base, t]).all()
+                or not np.isfinite(tolerance) or tolerance < 0 or not np.linalg.norm(t) > 0):
+            raise ValueError("Require a finite origin, direction and nonnegative tolerance.")
+        t = t / np.linalg.norm(t)
+        grid.topology.create_connectivity(1, 2)
+        if not np.isin(self.facets, dm.exterior_facet_indices(grid.topology)).all():
+            raise ValueError("Only exterior facets are supported.")
+        edges = dm.entities_to_geometry(grid, 1, self.facets, False)
+        ids = np.unique(edges)
+        xy = grid.geometry.x[ids, :2]
+        s = (xy - base) @ t
+        order = np.argsort(s)
+        ids, xy, s = ids[order], xy[order], s[order]
+        if (abs(s[0]) > tolerance or np.any(np.diff(s) <= tolerance)
+                or np.any(np.abs((xy-base) @ [-t[1], t[0]]) > tolerance)):
+            raise ValueError("Expected one straight boundary starting at origin.")
+        chain = {tuple(sorted(pair)) for pair in zip(ids[:-1], ids[1:])}
+        if len(edges) != len(chain) or chain != {tuple(sorted(pair)) for pair in edges}:
+            raise ValueError("Disconnected or branched boundary.")
+        return np.asarray(grid.geometry.input_global_indices)[ids], xy, s
+
     def extreme_vertex(self, axis: str | int, *, side: str) -> tuple[float, ...]:
         """Coordinates of the unique min or max vertex on this boundary.
 

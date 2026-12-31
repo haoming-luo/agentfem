@@ -762,7 +762,7 @@ and evidence remain in the linked guides and scientific function reference.
 | class | `SourceNodeHistoryRequest` | Record U and current coordinates using source-mesh node labels. |
 | function | `finite_strain_checks(*, constraint = None, quadrature_degree: int = 4) -> FiniteStrainDiagnosticRequest` | Public AgentFEM object. |
 | function | `history(name: str, evaluate, *, coordinate = None, unit: str \| None = None, abscissa_name: str \| None = None, abscissa_unit: str \| None = None, description: str = '') -> HistoryRequest` | Create a scalar history evaluated on accepted analysis states. |
-| function | `history_group(evaluate, *, units)` | Observe several scalar channels together on a transient Step. |
+| function | `history_group(evaluate, *, units, sources = None)` | Observe several scalar channels together on a transient Step. |
 | function | `output_plan(directory, *, field: FieldOutput \| None = None, requests = (), presentation: PresentationOutput \| None = None, basename: str = 'results') -> OutputPlan` | Create a complete finite-strain output plan. |
 | function | `periodic_cell_history(constraint, *, basename: str = 'homogenized_history') -> PeriodicCellHistoryRequest` | Public AgentFEM object. |
 | function | `probe_history(name: str, *, at, field = None, component: int \| None = None, unit: str \| None = None, description: str = '') -> ProbeHistoryRequest \| DynamicHistoryRequest` | Create a point-probe history for accepted static or transient states. |
@@ -1230,6 +1230,7 @@ and evidence remain in the linked guides and scientific function reference.
 | function | `crack_tip_history(time_values, path_coordinate, damage_frames, *, threshold: float = 0.95, fit_window: int = 5, direction: str = 'increasing') -> CohesiveCrackHistory` | Build a crack history without single-failed-element speed spikes. |
 | function | `fit_crack_propagation_speed(history: CohesiveCrackHistory, *, start_position: float, end_position: float, minimum_samples: int = 3) -> CrackPropagationFit \| None` | Fit one representative speed over a fixed physical path interval. |
 | function | `fit_front_speed(*, connected, start_position, end_position, sampling = 'events', minimum_samples = 3, advance_tolerance = 0.0, position_tolerance = 0.0)` | Fit a measured, nondecreasing connected front over a traversed interval. |
+| function | `front_speed_protocol(fit, *, required)` | Compare the executed interval and fit settings with an independent protocol. |
 | function | `interface_front_history(time_values, path_coordinate, signal_frames, *, signal: str, threshold: float, fit_window: int = 5, direction: str = 'increasing') -> InterfaceFrontHistory` | Track a contiguous interface front from any increasing damage signal. |
 | function | `cohesive_front_ensemble(trace: CohesiveInterfaceTrace, *, damage_thresholds = (0.5, 0.75, 0.95), opening_thresholds = (), dissipation_thresholds = (), fit_window: int = 5, direction: str = 'increasing') -> CohesiveFrontEnsemble` | Build observer-sensitivity evidence from a portable interface trace. |
 | function | `compare_curve(reference_coordinate, reference_values, simulation_coordinate, simulation_values, *, coordinate_name: str = 'coordinate', quantity_name: str = 'value') -> ScientificComparison` | Interpolate a simulated curve onto observed coordinates and compare. |

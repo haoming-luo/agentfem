@@ -49,6 +49,28 @@ class LumpedMassOperator:
     function_space: object | None = field(default=None, repr=False, compare=False)
     scheme: str = "row_sum"
 
+    def translational_mass(self):
+        """Physical mass for a serial, full-dimensional blocked displacement diagonal.
+
+        Sum one copy per node. Reject unequal directional entries, rotations
+        and mixed blocks. The caller supplies a displacement mass, not capacity.
+        """
+        V = self.function_space
+        if (V is None or V.mesh.comm.size != 1 or V.component()
+                or V.ufl_element().is_mixed or V.mesh.topology.dim != V.mesh.geometry.dim
+                or V.dofmap.index_map_bs != V.mesh.geometry.dim
+                or V.dofmap.bs != V.dofmap.index_map_bs):
+            raise ValueError("Require a serial full-dimensional translation space.")
+        n, d = V.dofmap.index_map.size_local, V.dofmap.index_map_bs
+        a = np.asarray(self.mass)
+        if (a.shape != (n*d,) or a.dtype.kind not in 'fiu' or np.ma.isMaskedArray(self.mass)
+                or not np.isfinite(a).all() or (a < 0).any()):
+            raise ValueError("Invalid translational mass diagonal.")
+        rows = a.reshape(n, d)
+        if not (rows == rows[:, :1]).all():
+            raise ValueError("Directional inertia is not a single translational mass.")
+        return float(rows[:, 0].sum(dtype=float))
+
     @classmethod
     def assemble(cls, V, density=1.0, measure=None):
         """Assemble a row-sum lumped mass operator for a function space."""

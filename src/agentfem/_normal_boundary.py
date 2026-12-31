@@ -72,6 +72,23 @@ class P1NormalBoundary:
     stress units. Block DOFs address interleaved x,y components on one rank.
     """
 
+    @classmethod
+    def from_region(cls, on, *, field, origin, direction, start_distance=0.,
+                    tolerance=1e-12, **options):
+        """Bind a straight trace to a blocked P1 vector field, starting at an existing node."""
+        from .spaces import InputNodeMap
+        space = field.space
+        if space.mesh is not on.domain or space.dofmap.index_map_bs != 2:
+            raise ValueError("Use the selected mesh and a two-component field.")
+        ids, xy, s = on.straight_path(origin=origin, direction=direction, tolerance=tolerance)
+        matches = np.flatnonzero(abs(s-start_distance) <= tolerance)
+        if matches.size != 1:
+            raise ValueError("Start distance must select a unique path node.")
+        trace = cls(coordinates=xy, block_dofs=InputNodeMap(space, ids).blocks,
+                    start=int(matches[0]), path_coordinate=s, **options)
+        trace.input_nodes = _readonly_array(ids, dtype=np.int64)
+        return trace
+
     def __init__(self, *, coordinates, block_dofs, law, normal, quadrature_order=2,
                  start=0, path_coordinate=None, thickness=1.0):
         x = _finite_array(coordinates, name="coordinates")

@@ -84,7 +84,7 @@ class _HistoryGroup:
         return self.current
 
 
-def history_group(evaluate, *, units):
+def history_group(evaluate, *, units, sources=None):
     """Observe several scalar channels together on a transient Step.
 
     `evaluate(step, time)` returns a mapping with exactly the keys of
@@ -94,5 +94,20 @@ def history_group(evaluate, *, units):
     `group.current["name"]` in a stop rule. `group.maximum["name"]` includes
     the initial value and all accepted samples. Use a fresh group per analysis;
     external state inside an evaluator is not included in checkpoints.
+    When sources is a mapping of names to scalar HistoryRequests, their
+    values are passed to evaluate as keyword arguments at each station.
     """
-    return _HistoryGroup(evaluate, units)
+    if sources is None:
+        return _HistoryGroup(evaluate, units)
+    if not isinstance(sources, Mapping) or not callable(evaluate):
+        raise TypeError("Supply named transient history requests and a callable.")
+    bound = dict(sources)
+    if any(not isinstance(k, str) or not k.isidentifier()
+           or not callable(getattr(v, "evaluate_transient", None)) for k, v in bound.items()):
+        raise TypeError("Expected valid keyword names and transient history sources.")
+
+    def derived(step, time):
+        return evaluate(step, time, **{k: v.evaluate_transient(step, time)
+                                       for k, v in bound.items()})
+
+    return _HistoryGroup(derived, units)
