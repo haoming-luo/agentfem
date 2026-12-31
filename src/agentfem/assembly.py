@@ -40,7 +40,7 @@ def _cell_expression(expr, points):
     if not has_petsc:
         from .backends._compiled_forms import InstalledExpression
         return InstalledExpression(expr, points)
-    return fem.Expression(expr, points)
+    return fem.Expression(expr, points)  # jit-only: PETSc; serial packs use InstalledExpression above
 
 
 def make_form(ufl_form):
@@ -64,7 +64,7 @@ def make_form(ufl_form):
             space = SimpleNamespace(mesh=Mesh(domain.ufl_cargo(), domain))
         return bind(ufl_form, space)[0]
     from .forms import _shared_domains
-    return fem.form(_shared_domains(ufl_form))
+    return fem.form(_shared_domains(ufl_form))  # jit-only: PETSc; serial packs use bind above
 
 
 def assemble_vector(form):

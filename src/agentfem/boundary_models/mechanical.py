@@ -446,10 +446,11 @@ class RigidObstaclePenaltyContact:
         import dolfinx.fem.petsc as fem_petsc
         from petsc4py import PETSc
 
+        from agentfem.assembly import make_form
         from agentfem.constraints import constraint_dual
 
         test = ufl.TestFunction(solution.function_space)
-        residual = fem_petsc.assemble_vector(fem.form(self.form(solution, test)))
+        residual = fem_petsc.assemble_vector(make_form(self.form(solution, test)))
         try:
             residual.ghostUpdate(
                 addv=PETSc.InsertMode.ADD,
@@ -484,14 +485,14 @@ class RigidObstaclePenaltyContact:
         comm = solution.function_space.mesh.comm
         comm.Allreduce(local_resultant, resultant, op=MPI.SUM)
 
-        energy_local = fem.assemble_scalar(fem.form(self.energy_form(solution)))
+        energy_local = fem.assemble_scalar(make_form(self.energy_form(solution)))
         energy = float(comm.allreduce(float(energy_local), op=MPI.SUM))
         penetration = self.penetration(solution)
         penetration_l2_local = fem.assemble_scalar(
-            fem.form(penetration * penetration * self._measure(solution))
+            make_form(penetration * penetration * self._measure(solution))
         )
         contact_area_local = fem.assemble_scalar(
-            fem.form(
+            make_form(
                 ufl.conditional(ufl.gt(penetration, 0.0), 1.0, 0.0)
                 * self._measure(solution)
             )

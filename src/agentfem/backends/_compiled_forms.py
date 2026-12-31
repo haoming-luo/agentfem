@@ -327,8 +327,8 @@ class InstalledExpression(fem.Expression):
 def compile_integral(expr, space):
     """Bind a scalar or single-space diagnostic on the same mesh as the solution."""
     if dolfinx.has_petsc:
-        from ..forms import _shared_domains
-        return fem.form(_shared_domains(expr))
+        from ..assembly import make_form
+        return make_form(expr)
     return bind(expr, space)[0]
 
 
