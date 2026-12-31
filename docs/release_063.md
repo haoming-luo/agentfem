@@ -41,8 +41,9 @@ agentfem run --run-id base --require-verified
 agentfem run --run-id shifted --require-verified -- --delta 2.0
 ```
 
-The temperature should increase by two everywhere. The gradient should
-stay the same. Now omit one term from the boundary condition:
+`--delta` sets the constant term in the temperature field. Changing it
+from √1.5 to 2.0 raises every nodal temperature by about 0.775255 and
+leaves the gradient unchanged. Now omit one term from the boundary condition:
 
 ```bash
 agentfem run --run-id omitted --require-verified -- --omit-xy
