@@ -76,7 +76,11 @@ class P1NormalBoundary:
     def from_region(cls, on, *, field, origin, direction, start_distance=0.,
                     tolerance=1e-12, **options):
         """Bind a straight trace to a blocked P1 vector field, starting at an existing node."""
+        from numbers import Real
         from .spaces import InputNodeMap
+        if any(isinstance(value, bool) or not isinstance(value, Real)
+               or not np.isfinite(value) or value < 0 for value in (start_distance, tolerance)):
+            raise ValueError("Start distance and tolerance must be finite nonnegative real scalars.")
         space = field.space
         if space.mesh is not on.domain or space.dofmap.index_map_bs != 2:
             raise ValueError("Use the selected mesh and a two-component field.")

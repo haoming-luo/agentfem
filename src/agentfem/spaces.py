@@ -85,7 +85,7 @@ class InputNodeMap:
         return mask.reshape(-1, dofs.index_map_bs)[self._blocks]
 
 
-    def support_record(self, support, *, times):
+    def support_record(self, support, *, times, fixed_dt=None):
         """Record one static or amplitude-driven support, in input node order.
 
         Call on a complete node map. Positions are (map row, component), both
@@ -120,7 +120,12 @@ class InputNodeMap:
             if rates == "velocity_control":
                 samples["velocity"] = motion.sample(clock, derivative=1)
                 if clock.size > 1:
-                    samples["half_velocity"] = motion.sample(clock[1:] - np.diff(clock)/2, derivative=1)
+                    # Match the integrator's t - dt/2 exactly on fixed grids.
+                    if fixed_dt is not None and (not np.isscalar(fixed_dt) or fixed_dt <= 0
+                            or not np.array_equal(clock, np.arange(clock.size)*fixed_dt)):
+                        raise ValueError("Expected a uniform clock starting at zero.")
+                    dt = np.diff(clock) if fixed_dt is None else fixed_dt
+                    samples["half_velocity"] = motion.sample(clock[1:] - dt/2, derivative=1)
             if not all(np.isfinite(v).all() for v in samples.values()):
                 raise ValueError("Nonfinite prescribed history.")
             record.update(rates=rates, first=float(samples["value"][0]),

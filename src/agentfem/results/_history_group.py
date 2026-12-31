@@ -96,6 +96,7 @@ def history_group(evaluate, *, units, sources=None):
     external state inside an evaluator is not included in checkpoints.
     When sources is a mapping of names to scalar HistoryRequests, their
     values are passed to evaluate as keyword arguments at each station.
+    Multiple aliases of one request share one observation per station.
     """
     if sources is None:
         return _HistoryGroup(evaluate, units)
@@ -106,8 +107,10 @@ def history_group(evaluate, *, units, sources=None):
            or not callable(getattr(v, "evaluate_transient", None)) for k, v in bound.items()):
         raise TypeError("Expected valid keyword names and transient history sources.")
 
+    unique = {id(request): request for request in bound.values()}
+
     def derived(step, time):
-        return evaluate(step, time, **{k: v.evaluate_transient(step, time)
-                                       for k, v in bound.items()})
+        samples = {key: request.evaluate_transient(step, time) for key, request in unique.items()}
+        return evaluate(step, time, **{k: samples[id(v)] for k, v in bound.items()})
 
     return _HistoryGroup(derived, units)

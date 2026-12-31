@@ -4559,6 +4559,10 @@ def front_speed_protocol(fit, *, required):
     if set(required) != set(keys) or any(k not in fit for k in keys):
         raise ValueError("Specify the complete front measurement protocol.")
     actual = {k: fit[k] for k in keys}
+    for protocol in (actual, required):
+        for key in ("position_unit", "time_unit"):
+            if not isinstance(protocol[key], str) or not protocol[key].strip():
+                raise ValueError("Front comparisons require explicit position and time units.")
     for k in ("start_position", "end_position"):
         value, target = actual[k], required[k]
         if not math.isfinite(value) or not math.isfinite(target):

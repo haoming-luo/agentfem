@@ -367,7 +367,9 @@ class ReferenceScope:
 
         Supply geometry, connectivity and problem-specific choices explicitly.
         Register every other support by physical location, independent of order.
-        This is not a snapshot of arbitrary callbacks or external load providers.
+        Bind before the first step. Initial nodal fields and the prescribed
+        half-step velocities participate in identity. External callbacks and
+        additional moving supports without explicit velocities are unsupported.
         """
         import json
         from .constraints import dirichlet_constraints
@@ -380,26 +382,31 @@ class ReferenceScope:
                 or getattr(support, "explicit_rates", None) != "velocity_control"
                 or getattr(step, "update_load", None) is not None):
             raise ValueError("Select a registered velocity control without external load updates.")
-        if (set(inputs) & {"study", "residual", "dt", "limit", "rates", "additional_supports"}
-                or set(arrays) & {"drive", "fixed", "mass"}):
+        if step.completed_steps or getattr(step.residual, "external", None) is not None:
+            raise ValueError("Snapshot requires a fresh step without an external force provider.")
+        if any(getattr(bc, "amplitude", None) is not None and
+               getattr(bc, "explicit_rates", None) != "velocity_control" for bc in supports):
+            raise ValueError("Moving supports require explicit velocities for this snapshot.")
+        initial = {f"initial_{key}": nodes.values(getattr(step.state, key))
+                   for key in ("u", "v", "a")}
+        if (set(inputs) & {"study", "residual", "dt", "limit", "rates", "additional_supports", "primary_motion"}
+                or set(arrays) & ({"drive", "fixed", "mass"} | initial.keys())):
             raise ValueError("Do not override automatically recorded inputs.")
         clock = np.arange(step.steps + 1) * step.dt
-        records = [nodes.support_record(bc, times=clock) for bc in supports]
+        records = [nodes.support_record(bc, times=clock, fixed_dt=step.dt) for bc in supports]
         positions = [tuple(p) for record in records for p in record["positions"]]
         if len(set(positions)) != len(positions):
             raise ValueError("Overlapping support prescriptions.")
         others = sorted((r for bc, r in zip(supports, records) if bc is not support),
                         key=lambda r: r["positions"])
-        settings = dict(inputs, study=model.study.summary(), residual=step.residual.summary(),
+        main = next(r for bc, r in zip(supports, records) if bc is support)
+        settings = dict(inputs, primary_motion=main, study=model.study.summary(), residual=step.residual.summary(),
                         dt=step.dt, limit=step.steps, rates=support.explicit_rates)
         if others:
             settings["additional_supports"] = others
-        motion = support.amplitude
-        data = dict(arrays, mass=nodes.values(mass), fixed=nodes.constrained(*supports),
-                    drive=np.column_stack((motion.sample(clock), motion.sample(clock, derivative=1))))
+        data = dict(arrays, **initial, mass=nodes.values(mass), fixed=nodes.constrained(*supports))
         scope = cls(source=source, domain=domain, expected_fingerprint=expected_fingerprint,
                     inputs=settings, arrays=data)
-        main = next(r for bc, r in zip(supports, records) if bc is support)
         object.__setattr__(scope, "_motion", json.dumps(dict(primary=main, others=others)))
         return scope
 

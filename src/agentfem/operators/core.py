@@ -53,10 +53,12 @@ class LumpedMassOperator:
         """Physical mass for a serial, full-dimensional blocked displacement diagonal.
 
         Sum one copy per node. Reject unequal directional entries, rotations
-        and mixed blocks. The caller supplies a displacement mass, not capacity.
+        and mixed blocks. Scalar 1D spaces are ambiguous with thermal capacity;
+        require a full 2D or 3D displacement block.
         """
         V = self.function_space
         if (V is None or V.mesh.comm.size != 1 or V.component()
+                or V.mesh.geometry.dim not in (2, 3)
                 or V.ufl_element().is_mixed or V.mesh.topology.dim != V.mesh.geometry.dim
                 or V.dofmap.index_map_bs != V.mesh.geometry.dim
                 or V.dofmap.bs != V.dofmap.index_map_bs):
