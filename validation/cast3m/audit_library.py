@@ -63,6 +63,12 @@ def _inspect(data, case, errors, hints, *, distribution=False):
     for node in ast.walk(tree):
         if distribution and isinstance(node, ast.Assert):
             errors.append(f"{case}:{node.lineno}: assert disappears with python -O")
+        # Inspect the imported object, not the value of any host variable.
+        # Runtime choices and hidden model overrides require different verdicts.
+        if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load):
+            source = _name(node, aliases)
+            if source in {"os.getenv", "os.getenvb", "os.environ", "os.environb"}:
+                hints.append(f"{case}:{node.lineno}: review environment dependency {source}")
         if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
             name = _name(node, aliases)
             if _private(name):

@@ -73,6 +73,25 @@ raise RuntimeError("must not execute")
     assert any("numpy.linalg.solve" in hint for hint in review["signals"])
 
 
+def test_environment_sources_prompt_review_without_scoring_or_running(tmp_path):
+    script = """import os as runtime
+from os import getenv as option, environ as settings
+load = option("LOAD", 10)
+window = settings.get("WINDOW", 1)
+threads = runtime.environ["OMP_NUM_THREADS"]
+note = 'os.getenv("not an input")'
+raise RuntimeError("never run a case to inspect it")
+"""
+    report = audit(_site(tmp_path, {"rod": script}))
+    signals = report["review"]["signals"]
+    assert sorted(s for s in signals if "environment dependency" in s) == [
+        "rod:3: review environment dependency os.getenv",
+        "rod:4: review environment dependency os.environ",
+        "rod:5: review environment dependency os.environ",
+    ]
+    assert not report["errors"]
+
+
 def test_private_api_invalid_python_and_orphans_are_all_reported(tmp_path, capsys):
     root = _site(tmp_path, {
         "private": "from agentfem.models import _foo as f\nimport agentfem as af\naf._engine.run()",

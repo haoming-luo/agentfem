@@ -54,13 +54,39 @@ doubles. Then halve the stroke below first contact. The unloaded solution
 may converge, but must fail the original reaction check. Include both runs
 when reviewing a new interface.
 
-Use `result.add_scientific_inputs(...)` for the actual choices, with units or
-scales. When comparing saved runs, `scientific_inputs_equal: null` means
+When a workflow needs machine-readable inputs, pass the existing values to
+`result.add_scientific_inputs(...)`; do not maintain a second set of defaults.
+When comparing saved runs, `scientific_inputs_equal: null` means
 insufficient declarations. Even a match refers only to the declared inputs.
 Bind tables to files created by the run. File verification checks integrity;
 `agentfem run --require-verified` also requires passing numerical claims.
 
-## Review card · v1
+## Explicit engineering inputs
+
+Treat a standard `case.py` like an engineering input deck. Give each
+dimension, material property, support, load, preset, measurement window and
+output choice one clear source with units or a dimensionless scale. For
+example, set `young = 2.1e11  # Pa` once and pass `young=young` to the law.
+Changing that assignment in a copy must change the model without editing
+a second table, a launcher or the independent reference.
+
+- Prefer named assignments and direct public operations. Formulas, named
+  tables with a recorded revision and helpers that express real physics are
+  welcome. Do not add `argparse`, a private wrapper or a duplicate parameter
+  registry for hypothetical extensions.
+- Use [campaigns](../results_and_campaigns.md) for actual sweeps. Only when
+  a workflow needs command-line options, pass them after `agentfem run --`
+  and retain the arguments and effective values. An ordinary case can earn
+  full credit without any flags. Reject invalid inputs before solving.
+- Environment variables may configure the runtime, resources or backend.
+  Neither `getenv`, an alias, a launcher nor an imported helper may silently
+  select a load, mesh, time path, measurement, output policy or pass limit.
+  A runtime option that changes the experiment is an engineering input.
+
+## Review card · v2.3
+
+Keep previous reviews under their original rubric. Record the rubric version
+with new reviews. The eight dimensions and 32-point maximum are unchanged.
 
 Read the script before running it. Give **one point per evidenced item** in
 each row. Count an inapplicable item only if the reason is clear from the
@@ -71,13 +97,24 @@ in another script earns no credit. Length and comment count carry no points.
 | Dimension | 1 | 2 | 3 | 4 |
 | --- | --- | --- | --- | --- |
 | A · Scope | Object and question | Dimension or frame | Units or scales | Idealization and limits |
-| G · Discretization | Dimensions or source | Critical regions | Elements and mesh controls | Orientation, integration or resolution |
+| G · Discretization | Dimensions or source | Critical regions | Elements, orientation, integration and mesh controls | Stable physical selections |
 | M · Fields and laws | Unknowns | Law or equation | Parameters and units | Assignment, state or validity |
-| B · Conditions | Supports or initial state | Excitation | Location and sign | Free motion, interactions or coupling |
-| S · Procedure | Analysis type | Path and order | Sampling, increments or termination | State transfer or method assumptions |
-| O · Observations | Quantity | Location, layer or frame | Units, sign and reduction | Traceable saved output |
-| V · Verification | Independent basis | Target or formula | Normalization and limit | Rejection or explicit scope |
-| E · Editability | Inputs grouped | Physical decisions visible | Shared operations reused | Clear controls and run/output path |
+| B · Conditions | Supports and initial state | Excitation and path | Location, sign, free motion and coupling | Independent supports bind regardless of order |
+| S · Procedure | Analysis and method | Order and state transfer | Sampling, increments and termination | Output cadence cannot move physical events |
+| O · Observations | Quantity, location, layer and frame | Units, sign, reduction and trace | Field and unit bound once | Platform manages standard output lifecycle |
+| V · Verification | Independent basis and target | Formula, normalization, limit and rejection | Discriminating control | Separate model and measurement scope |
+| E · Editability | Named inputs with units; one edit takes effect | Physical decisions visible | Reuse public operations; no duplicate input machinery | Routine edits independent of internal layout |
+
+**E1** asks where an engineer edits the value and whether it reaches the
+model. **E3** asks whether the case leaves shared work to the platform.
+Judge actual responsibilities, not length or the presence of a keyword.
+An optional parser serving a real workflow neither earns nor loses a point.
+
+Score a hidden override once, under **E1**. A silent change cannot earn
+32/32. Flag hidden decisions **H**, contradictory execution **F**, or a
+false pass **V** as applicable. Only deduct a separate point for a defect
+that persists after the override is removed. An environment read is a
+review lead, not an automatic deduction.
 
 Record the eight scores in **A G M B S O V E** order, total out of 32, source
 digest, a literal excerpt, a concrete gap, action and remaining limitation.
@@ -122,6 +159,25 @@ that scaling test does not make the half-load result a match to the
 full-load reference.
 
 ## Handoff
+
+For demonstration status, require all 32 items, no holds, passing claims
+within the stated scope and an independent reader's edit checks. Mark missing
+evidence pending. Do not regrade a frozen review in place.
+
+1. Run the default twice with the same installation and backend: clear
+   candidate overrides, then set conflicting values including old aliases.
+   Compare effective inputs, signed results and individual verdicts. Record
+   the names tested, not the host environment.
+2. In a copy, edit one named assignment in `case.py`. Predict a change and an
+   invariant first. Run both versions without case flags. Keep the input diff
+   or snapshots, run IDs, values with units and signed measurements. No
+   second registration is required. A reference outside its scope must not
+   pass; keep unaffected checks. Separately test invalid input and a changed
+   measurement window where applicable, even if the readings coincide.
+3. Change only the output interval. Check the saved frames really changed,
+   while the solution, accepted history, peak and stopping step did not.
+   When applicable, add a field and verify its location, units and sign;
+   add an independent support and swap registration order to check binding.
 
 Record the exact version and input, run the installed project in a fresh
 directory, and compare physical values, histories, fields and claim definitions.

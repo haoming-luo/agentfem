@@ -17,6 +17,10 @@ Use the [writing guide](../../docs/guide/case_writing.md) and the
 measure what a reader can establish about the model, not agreement with
 a reference. Keep the source digest, excerpt, change and open limitation.
 The card reader never imports a case or assigns points by counting keywords.
+For new [input reviews](../../docs/guide/case_writing.md#explicit-engineering-inputs),
+inspect environment dependency signals from `audit_library` and trace any
+aliases, launchers and local helpers. The scan covers direct references in
+`case.py` only; it cannot establish whether a value changes the physics.
 See the [installed recheck](evidence/2026-12-30-observations/README.md)
 for the earlier 136 projects, the three open discrepancies and the
 [earlier edits](evidence/2026-12-29-editability/README.md) for the
