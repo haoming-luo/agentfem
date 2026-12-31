@@ -318,9 +318,22 @@ def _standalone_component(function, component, *, name, warp=True):
     return result
 
 
+def _warp_role(field):
+    """Declared geometry role, independent of derived-field registration."""
+    role = getattr(field, "_agentfem_processing", {}).get(
+        "warp_compatible", getattr(field, "_agentfem_warp_compatible", None))
+    if role is not None:
+        return bool(role)
+    # Protect standard bare DOLFINx rate fields on the legacy writer path.
+    # An explicit role always wins, even if the user has renamed the field.
+    if getattr(field, "name", None) in ("Velocity", "V", "Acceleration", "Velocity_Midstep"):
+        return False
+    return None
+
+
 def _warp_vector(field):
-    return (len(getattr(field, "ufl_shape", ())) == 1
-            and getattr(field, "_agentfem_processing", {}).get("warp_compatible", True))
+    # Preserve the legacy displacement-first contract for unmarked functions.
+    return len(getattr(field, "ufl_shape", ())) == 1 and _warp_role(field) is not False
 
 
 @dataclass(frozen=True)
@@ -479,6 +492,7 @@ def displacement(domain, *, degree: int = 1, dim: int | None = None, value=0.0, 
                            element=element)
     if element is not None and field.space.value_shape != (domain.geometry.dim,):
         raise ValueError("Displacement element must have one component per geometric dimension.")
+    field.value._agentfem_warp_compatible = True
     return UnknownField(
         name=field.name,
         kind="displacement",

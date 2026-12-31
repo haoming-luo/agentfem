@@ -299,7 +299,7 @@ class SecondOrderDynamicsState:
         velocity_name: str = "Velocity",
         acceleration_name: str = "Acceleration",
     ):
-        return cls(
+        motion = cls(
             u=fields.wrap(spaces.named_function(V, displacement_name)),
             v=fields.wrap(spaces.named_function(V, velocity_name)),
             a=fields.wrap(spaces.named_function(V, acceleration_name)),
@@ -308,6 +308,14 @@ class SecondOrderDynamicsState:
             v_next=fields.wrap(spaces.named_function(V, velocity_name)),
             a_next=fields.wrap(spaces.named_function(V, acceleration_name)),
         )
+        # Rates share the displacement space but cannot move the display mesh.
+        # Record this at creation, independent of user-supplied field names.
+        for rate in (motion.v, motion.a, motion.v_mid, motion.v_next, motion.a_next):
+            rate.value._agentfem_warp_compatible = False
+        for vector in (motion.u, motion.u_next):
+            if len(vector.ufl_shape) == 1:
+                vector.value._agentfem_warp_compatible = True
+        return motion
 
     def predict_displacement(self, dt: float) -> None:
         time.central_difference_predict_displacement(
@@ -414,6 +422,8 @@ def second_order_state(field_or_space, **kwargs) -> SecondOrderDynamicsState:
     selected = SecondOrderDynamicsState.create(V, **kwargs)
     if source is not None:
         selected.u = fields.wrap(source)
+        if len(selected.u.ufl_shape) == 1 and fields._warp_role(selected.u.value) is None:
+            selected.u.value._agentfem_warp_compatible = True
         selected.u_next.assign(source)
     return selected
 

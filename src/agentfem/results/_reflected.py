@@ -81,6 +81,9 @@ class ReflectedP1View:
             raise ValueError("Nodal field name must be a nonempty string.")
         data = _real(values, (self._nodes, 2), "nodal vectors")
         field = fem.Function(self._space, name=name)
+        # Reflection preserves vector parity, not physical dimensions. Only
+        # the documented displacement field may move the display mesh.
+        field._agentfem_warp_compatible = name in ("Displacement", "U")
         target = field.x.array.reshape(-1, 2)
         target[self._blocks[:self._nodes]] = data
         mirror = self._blocks[self._nodes:]
@@ -111,8 +114,12 @@ class ReflectedP1View:
         first_piola callback receives live block-order displacement and returns
         full cell tensors in the view's original cell order. The two shear
         components need not coincide. Only display stress units are converted.
+        Pass the returned pairs directly to frames(). Even without a saved U,
+        the accepted displacement supplies the mesh for deformed or cell-only
+        output. No other vector may substitute for it.
         """
         from ..units import _STRESS_SCALES
+        from ._series_observation import _DisplayPairs
 
         if not fields or len(set(fields)) != len(fields):
             raise ValueError("Request distinct fields for the display frame.")
@@ -140,7 +147,10 @@ class ReflectedP1View:
                     tensors, component=indices[key], scale=scale, name=name), unit))
             else:
                 raise ValueError("Choose U, V, P11, P12, P21 or P22.")
-        return tuple(pairs)
+        if "U" in fields:
+            return tuple(pairs)
+        geometry = self.nodal_vector(nodes.values(state.u), name="Displacement")
+        return _DisplayPairs(pairs, geometry)
 
     def cell_scalar(self, values, *, name, parity=1):
         """Reflect a DG0 component in input-cell order: +1 even, -1 odd (e.g. XY shear)."""

@@ -148,24 +148,27 @@ view = results.ReflectedP1View(X, cells, axis=1)
 nodes = spaces.InputNodeMap(u.space, np.arange(len(X)))
 
 def display(info):
-    u, v = step.state.u, step.state.v
-    P = bulk.first_piola(nodes.dof_values(u))
-    return (
-        (view.nodal_vector(nodes.values(u), name="Displacement"), "m"),
-        (view.nodal_vector(nodes.values(v), name="Velocity"), "m/s"),
-        (view.tensor_component(P, component=(0, 1), name="P12"), "Pa"),
-    )
+    return view.motion_fields(step.state, "U", "V", "P12", nodes=nodes,
+                              unit_system=model.unit_system,
+                              first_piola=bulk.first_piola, stress_unit="MPa")
 
 output = results.UnifiedXDMFTimeSeries(run.artifact("fields.xdmf"),
                                       deformation_scale=1.).frames(display)
 result = step.solve_result(history=monitors, output=output if save_fields else None)
 ```
 
-The first field here is displacement. The writer records its magnitude
-in the same units and attaches the closed series. Do not warp deformed
-coordinates a second time. The shear changes sign on reflection, a normal
-component does not. `dof_values` is a read-only **live** solver-order view;
-`values` is a detached copy in input-node order.
+Select fields in any order and return the pairs directly to `frames()`.
+The mesh uses the accepted displacement, never velocity. With scale 1 its
+coordinates are X + U, even if you request only `"V"` or `"P12"`. With
+scale 0 they stay at X. Selecting `"U"` saves U and UMAG in length units;
+omitting it saves neither. Do not warp deformed coordinates a second time.
+The shear changes sign on reflection; a normal component does not.
+
+For custom fields, provide a declared displacement or a raw nodal vector
+named `Displacement` or `U` as the primary. A rate without a displacement
+cannot deform the mesh. When building fields manually, `dof_values` is a
+read-only **live** solver-order view; `values` is a detached copy in input
+node order.
 
 To gate several claims against a previously frozen input record, construct
 `verification.ReferenceScope(source=..., domain=..., expected_fingerprint=...,
