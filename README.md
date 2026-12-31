@@ -24,8 +24,8 @@ checks in a separate directory.
 The solver and viewer run without WSL or a compiler. Use the same project
 on Linux and macOS. [Run on a workstation and bring back the results](docs/release_060.md).
 
-**[Inside 0.6.2 · From Material Points to GPU Solvers](docs/release_062.md)** · Add a custom
-equation, check each field and see how CPU and GPU work together in one model.
+**[Inside 0.6.3 · Engineering verification](docs/release_063.md)** · Inspect the
+model, change a load and check the result against an independent reference.
 
 [Install with an agent](#install-with-an-ai-agent) · [Manual setup](#install) · [First model](#run-your-first-model) · [Examples](#release-examples) · [Documentation](https://haoming-luo.github.io/agentfem/) · [中文快速入门](docs/get_started/zh.md)
 
@@ -276,15 +276,15 @@ Cite the [software version you used](CITATION.cff). For the methods, also cite t
 ([DOI](https://doi.org/10.5281/zenodo.22847132)).
 
 <details>
-<summary>BibTeX · AgentFEM 0.6.2 and technical report</summary>
+<summary>BibTeX · AgentFEM 0.6.3 and technical report</summary>
 
 ```bibtex
 @software{luo2026agentfem062,
   author  = {Luo, Haoming},
   title   = {AgentFEM},
   year    = {2026},
-  version = {0.6.2},
-  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.6.2}
+  version = {0.6.3},
+  url     = {https://github.com/haoming-luo/agentfem/releases/tag/v0.6.3}
 }
 ```
 

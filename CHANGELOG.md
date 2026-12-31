@@ -6,6 +6,17 @@ experimental formulation to a validated one.
 
 ## [Unreleased]
 
+## [0.6.3]
+
+- Trace engineering checks to source inputs, named quantities, units and
+  independent references across the Cast3M verification library.
+- Extend mixed plane strain, section and laminate mechanics, constrained
+  modes, thermal contact and cell-centred heat transfer.
+- Run the experimental single-point director Q4 shell on a serial CPU with
+  native support. Check inertia, contact work and restart on flat sheets.
+- Select velocity or stress for display independently of the displacement
+  that moves the mesh. Preserve distinct displacement traces across a joint.
+
 ## [0.6.2]
 
 - Extend a model with a UFL weak form. Use named mixed fields, nonlinear
