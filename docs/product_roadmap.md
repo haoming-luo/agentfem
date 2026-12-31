@@ -3,10 +3,12 @@
 ## 0.6.3 · Cast3M engineering verification
 
 Reproduce the physics, independently check the reported values, and make a
-wrong model fail even when the solver converges. The starting inventory in
-`validation/cast3m/inputs.csv` is **78 previous inputs plus 42 + 44 new
-inputs in this release**. Add new batches before freeze. Count physical
-families, decks, runs and checks separately. The inventory is not a score.
+wrong model fail even when the solver converges. **Intake closed at batch
+16: 164 decks (78 + 42 + 44).** The frozen `validation/cast3m/ledger.tsv`
+counts inputs by filename and SHA-256, not successful runs. Further batches,
+new formulations, extra teaching projects and unrelated tuning go to the
+next cycle. Only incorrect results, output, claims or broken existing
+workflows justify code changes during qualification.
 
 | Gate | Release condition |
 | --- | --- |
@@ -16,12 +18,12 @@ families, decks, runs and checks separately. The inventory is not a score.
 | Product | Freeze one source revision. Qualify installed macOS and Linux, supported native Windows workloads or early refusal, affected MPI and restart paths. Preserve the PDE and shell contracts. |
 | First use | Two new agents independently modify three different installed projects each. Predict a change, run it, reopen the exact result and distinguish a failed check from a failed calculation. |
 
-Test engineering owns the source cards and new batches. The platform team
+Test engineering owns the frozen source cards. The platform team
 owns shared numerical fixes and independent verification. Integration owns
 shell regressions, CI and distribution checks. No case-specific solver or
 change to a physical limit is a substitute for a missing capability.
 
-**Before freeze, in order:**
+**Exit decision, in order:**
 
 1. Preserve the [combined replay](https://github.com/haoming-luo/agentfem/tree/058711e87d9ebfd36219dd77d0fbc8d957dd1d06/validation/portability)
    for batches 15–16 and the ten cell-centred heat controls. Count the 14
@@ -35,6 +37,15 @@ change to a physical limit is a substitute for a missing capability.
    including the download ZIPs. Recheck supported Windows forms, macOS/Linux
    numerical parity, restart, MPI and the PDE/shell regressions. Repeat the
    independent first-use gate for changed workflows before signing off.
+
+Stop development after this pass. Freeze the candidate when the table
+above is green and each exception has a named reason and an explicit
+disposition. Unsupported features must fail clearly. A known comparison
+miss may be excluded from the advertised scope, never relabelled as a
+pass. Unexplained regressions, silent field corruption, missing evidence
+for a supported path or an unreviewed exception mean **hold**. Correct the
+blocker and repeat affected checks on the fixed revision; do not start a
+new case campaign. Release authorization is a separate decision.
 
 ## 0.6.2 candidate · verified PDE extensions and optional GPU execution
 

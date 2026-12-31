@@ -4,11 +4,32 @@ Use an installed AgentFEM to reproduce an observable, not just an exit
 code. [Release gates](../../docs/product_roadmap.md) · [Input inventory](inputs.csv)
 · [Installed results and open differences](evidence/2026-12-28/README.md).
 
-The 0.6.3 inventory starts with 78 earlier decks and 86 additions. These
-are inputs, not independent physical problems or passes. New batches belong
-to this release. Identify a deck by path **and digest** at
+The 0.6.3 [acceptance ledger](ledger.tsv) closes intake at batch 16:
+78 earlier decks and 86 additions. These are inputs, not independent
+physical problems or passes. Identify a deck by path **and digest** at
 [Cast3M 66c53ced](https://github.com/cast3m/cast3m/tree/66c53ced90cd00ae9cda59f99693a7b8d7daca39/dgibi).
 A same-name archive can have a different specimen, material or history.
+
+### Reading the ledger
+
+Each line points to a frozen receipt. `checked` means the listed model
+checks held **within that receipt's scope**. It is not a paired Cast3M
+run or a platform certification. `rejected` retains failed measurements.
+The assignments identify the intake, not the person who signed off.
+
+| Receipt | Decks | How to find the evidence |
+| --- | ---: | --- |
+| installed | 140 | [Project:variant](evidence/2026-12-30-observations/installed.tsv), 142 paths. Read the failed names as well as the verdict. |
+| control | 1 | [ther4](evidence/2026-12-30-traces/installed.json), regular Q2 only. |
+| joint | 13 | [Project:nominalbase](evidence/2026-12-30-joint/mac-058711e8.json), 14 projects, including two for vibr11. |
+| rebuilt-grid | 10 | [Cell heat](evidence/2026-12-30-joint/cell-heat.json), by deck name. No original grid claimed. |
+
+Semicolons separate paths. The other four installed paths are the
+alternative `cea` history, `limitT3` and `mixed` diagnostics, and an
+auxiliary cantilever. None adds an input. Keep the limitT3 stress rejection
+separate from testICT3. The [trace review](evidence/2026-12-30-traces/README.md)
+retains the ther3 and dyna8 discrepancies. Run
+`python -m pytest -q tests/test_cast3m_ledger.py` to check the freeze and joins.
 
 ## Review the editable model
 
@@ -26,7 +47,7 @@ for the earlier 136 projects, the three open discrepancies and the
 [earlier edits](evidence/2026-12-29-editability/README.md) for the
 individual changes and deliberate wrong inputs.
 
-## Next 71 inputs
+## Ownership of the last 71 inputs
 
 [Assignments](extension.csv) split the 71 inputs left after the first
 15 additions: 24 platform, 47 tester 001. Each input appears once.
