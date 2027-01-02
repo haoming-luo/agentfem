@@ -305,7 +305,7 @@ Cite the [software version you used](CITATION.cff). For the methods, also cite t
 
 ## Author
 
-Haoming Luo initiated AgentFEM and released it as open source in July 2026. His interests include computational mechanics, materials engineering, finite-element simulation, and AI-assisted scientific computing. He is currently with Xi’an TPRI, with education and research experience at NWPU, INSA Lyon, and École Polytechnique.
+[Haoming Luo (罗昊鸣)](https://github.com/haoming-luo) initiated AgentFEM and released it as open source in July 2026. His interests include computational mechanics, materials engineering, finite-element simulation, and AI-assisted scientific computing. He is currently with Xi’an TPRI, with education and research experience at NWPU, INSA Lyon, and École Polytechnique.
 
 The project is also motivated by engineering needs in materials evaluation,
 defect inspection, and simulation analysis for power-generation equipment.
