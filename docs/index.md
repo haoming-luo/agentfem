@@ -150,4 +150,4 @@ independent reference. Advanced users can work directly with UFL, DOLFINx,
 PETSc, MPI, and custom constitutive implementations when a problem requires a
 lower layer.
 
-AgentFEM was initiated by Haoming Luo and open-sourced on GitHub in July 2026.
+[Haoming Luo (罗昊鸣)](https://github.com/haoming-luo) started AgentFEM and released it as open source on GitHub in July 2026.

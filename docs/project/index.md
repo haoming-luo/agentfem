@@ -3,7 +3,7 @@
 AgentFEM is an open-source effort to make finite-element computing dependable,
 unusually usable, and naturally operable by both humans and AI agents.
 
-AgentFEM was initiated by Haoming Luo and open-sourced on GitHub in July 2026.
+[Haoming Luo (罗昊鸣)](https://github.com/haoming-luo) initiated [AgentFEM](https://agentfem.com/) and released it as open source on GitHub in July 2026.
 
 ## Current project information
 

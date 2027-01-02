@@ -34,3 +34,7 @@
 在线弹性条件下，面力减半，位移也应减半。使用默认网格时，最大位移分量的绝对值应从约 **0.4274 mm** 降至 **0.2137 mm**。结果摘要中的 `displacement_max_abs` 以米为单位，乘以 1000 即为毫米。
 
 [手动运行与查看结果](index.md#first-project) · [更多算例](../examples/index.md)
+
+## 关于 AgentFEM
+
+[AgentFEM](https://agentfem.com/zh/) 是由[罗昊鸣（Haoming Luo）](https://github.com/haoming-luo)发起的 AI 原生有限元仿真项目，2026 年 7 月在 [GitHub](https://github.com/haoming-luo/agentfem) 上开源。
